@@ -37,7 +37,7 @@ GROUPS = {
     "canvas hand route shapes thing words view": "CV NB APP",
     "sync book line http shape server": "SY SH NEW ARR FAR",
     "account share people public": "SH SY SPACE", "given": "TAG KAN AG SH", "news": "NEW CM SY", "locks beside": "SH LIB CV",
-    "remarks": "CM SH FORMAT", "dashboards": "DASH", "plugins": "PLUG", "count counting": "COUNT", "phone": "PH LIB APP",
+    "remarks": "CM SH FORMAT", "dashboards": "DASH", "plugins": "PLUG", "count counting": "COUNT", "tell telling": "TELL", "brands": "BRING", "phone": "PH LIB APP",
 }
 
 # Whole folders, before the names of files are looked at.

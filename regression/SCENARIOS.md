@@ -1060,6 +1060,20 @@ With the real server, as Syncing. A stand-in says who has paid.
 | UPD-13 | Files that GitHub built | Pack the app without saying which server | It talks to ours. A copy you build yourself has none until you name one | `packing::what_people_download_knows_our_server` |
 | UPD-14 | Nothing personal in the public code | Look into every file, also zipped ones, for the home folder of this computer | It is in none of them | `packing::no_file_names_the_folders_of_this_computer` |
 
+## Feedback
+
+| Code | Scenario | Steps | Expected | Checked by |
+|---|---|---|---|---|
+| TELL-1 | Without an account | Press Feedback in the sidebar, write two lines, Send | It arrives once, with the words, the kind, the version and the system, and nothing that says who sent it | `telling::a_bug_goes_out_without_an_account` |
+| TELL-2 | Closed by mistake | Write half a sentence, Escape, open it again | The words and the choice are still there, and nothing of it is in the note | `telling::what_was_typed_stays_when_the_window_closes` |
+| TELL-3 | Something is missing | Send nothing, a wrong email, 5,001 letters | It says what is wrong and sends nothing | `telling::it_says_what_is_missing` |
+| TELL-4 | Offline | Send without a connection, quit, start again with one | It says that it waits, keeps it on the disk and sends it once | `telling::offline_it_waits_also_for_the_next_start` |
+| TELL-5 | A server in trouble | It answers 503, then takes it. Another time it refuses with a reason | The same one is tried again. A refused one stays in the window with the reason | `telling::a_server_in_trouble_gets_it_later_and_one_that_refuses_says_why` |
+| TELL-6 | A picture | Add a large photo that says where it was taken, take it out, paste one | It is at most 1,800 px and says nothing that can't be seen | `telling::a_picture_goes_along_small_and_without_what_nobody_sees` |
+| TELL-7 | Never in the way | Look at the sidebar, wait, find it with the search, send with Ctrl and Return | It is a line over the foot of the sidebar, opens only when asked, and works with keys alone | `telling::it_is_in_the_sidebar_in_the_search_and_never_in_the_way` |
+| TELL-8 | A copy without our server | Build it yourself | There is no Feedback in it | `telling::a_copy_without_a_server_has_nobody_to_tell` |
+| TELL-9 | Signed in, with the real server | Send with a picture | The email is filled in, and all of it is on the server | `telling::the_real_server_takes_it_from_somebody_signed_in` |
+
 ## Counting
 
 | Code | Scenario | Steps | Expected | Checked by |

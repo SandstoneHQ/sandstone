@@ -40,6 +40,8 @@ pub enum Over {
     Leave(Box<crate::leave::Leave>),
     /// What is counted, and the switch for it.
     Count,
+    /// Telling us something.
+    Tell,
     /// What is in a file.
     File(Box<crate::see::See>),
 }
@@ -91,6 +93,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         Over::Plug(w) => Some(crate::plug::window::view(s, w, t, win)),
         Over::Leave(w) => Some(crate::leave::view(s, w, t, win)),
         Over::Count => Some(crate::count::view(s, t, win)),
+        Over::Tell => Some(crate::tell::view(s, t, win)),
         Over::File(w) => Some(crate::see::view(s, w, t, win)),
         Over::Offer(id) => Some(shop::view_offer(s, t, *id, win)),
     }

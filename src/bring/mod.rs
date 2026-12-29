@@ -45,6 +45,11 @@ impl Source {
         ["Evernote", "Notion", "Obsidian", "Apple Notes", "Markdown files"][self as usize]
     }
 
+    pub fn logo(self) -> &'static rune::Icon {
+        use crate::brands::{EVERNOTE, MARKDOWN, NOTION, OBSIDIAN, PAD};
+        [&EVERNOTE, &NOTION, &OBSIDIAN, &PAD, &MARKDOWN][self as usize]
+    }
+
     /// The folder everything goes in.
     fn folder(self) -> &'static str {
         ["From Evernote", "From Notion", "From Obsidian", "From Apple Notes", "Imported notes"][self as usize]

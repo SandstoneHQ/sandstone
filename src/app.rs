@@ -81,6 +81,7 @@ pub struct App {
     pub exporting: Option<export::Exporting>,
     pub updates: Option<update::Updates>,
     pub count: crate::count::Count,
+    pub tell: crate::tell::Tell,
     /// When the window goes, once somebody has closed it.
     closing: Option<f64>,
     /// Folders whose folders are shown.
@@ -292,6 +293,7 @@ impl App {
         }
         let plugs = crate::plug::Plugs::new(store.plugins().unwrap_or_default(), store.own().unwrap_or_default(), kept("plugins-list", &mut store));
         let count = crate::count::read(kept("count", &mut store), kept("counted", &mut store));
+        let tell = crate::tell::read(kept("feedback", &mut store));
         let saver = Saver::new(store);
         let mut app = App {
             notes,
@@ -315,6 +317,7 @@ impl App {
             exporting: None,
             updates: None,
             count,
+            tell,
             closing: None,
             unfolded,
             sections,
@@ -705,6 +708,7 @@ impl App {
         shown |= crate::news::poll(self, tx);
         shown |= crate::remind::poll(self, clock, tx);
         shown |= crate::count::poll(self, clock, tx) | crate::sample::alone(self);
+        crate::tell::poll(self, clock, tx);
         shown |= shelf::waited(self, clock, tx);
         drag::poll(self, clock, tx);
         shown |= actions::waited(self, clock, tx);

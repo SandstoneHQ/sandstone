@@ -373,7 +373,7 @@ fn home(s: &App, t: Theme) -> El {
         .child(icon(&icons::PLUG, 20.0).color(t.ink)).child(text("Agents").font(t.ui()).color(t.ink));
     let busy = agents::view::busy(s, t).map(|b| row().w_full().h(44.0).items_center().child(b));
     let body = col().w_full().px(20.0).pb(end(s)).child(head).children(crate::picks::bar(s, t, false)).children(crate::bring::view::progress(s, t)).children(last).children(crate::count::notice(s, t)).child(label(t, "Library")).child(side::rows(s, t))
-        .child(col().w_full().pt(20.0).children(busy).child(agents).child(sync));
+        .child(col().w_full().pt(20.0).children(busy).child(agents).child(sync).children(crate::tell::line(s, t)));
     col().key("home").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).always_bounce_y(true).child(body)
 }
 

@@ -38,6 +38,7 @@ pub fn view(s: &App, t: Theme) -> El {
         .children(picks::bar(s, t, false))
         .children(crate::bring::view::progress(s, t))
         .children(crate::count::notice(s, t))
+        .children(crate::tell::line(s, t))
         .child(foot)
 }
 

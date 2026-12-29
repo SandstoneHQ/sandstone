@@ -200,7 +200,7 @@ fn seen(s: &mut App) {
 }
 
 /// Nobody else writes to these notes between what `f` reads and what it writes, not even another window.
-fn alone<R>(x: &mut dyn Store, f: impl FnOnce(&mut dyn Store) -> Result<R, String>) -> Result<R, String> {
+pub(crate) fn alone<R>(x: &mut dyn Store, f: impl FnOnce(&mut dyn Store) -> Result<R, String>) -> Result<R, String> {
     let mut tell = |w: &str| x.sync().is_some_and(|(db, _)| db.execute_batch(w).is_ok());
     let locked = tell("BEGIN IMMEDIATE");
     let done = f(x);

@@ -345,6 +345,7 @@ fn from(t: Theme, win: (f32, f32)) -> El {
         row().key(format!("bring-{i}")).w_full().min_h(58.0).px(14.0).py(9.0).gap(14.0).items_center().radius(10.0).border(1.0, t.line).hover_fill(t.wash).press_fill(t.chosen)
             .role("button").label(format!("{}. {about}", source.name())).focusable(true).focus_ring(2.0, 1.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| pick(s, source, tx))
+            .child(icon(source.logo(), 34.0))
             .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(source.name()).font(theme::UI_ON).color(t.ink)).child(ui::small(t, about).w_full().wrap()))
             .child(icon(&icons::CHEV, 16.0).color(t.soft))
     }).collect::<Vec<_>>();
@@ -363,8 +364,8 @@ fn how(source: Source, t: Theme, win: (f32, f32)) -> El {
             .child(text(*words).font(theme::UI).color(t.ink).wrap().grow(1.0).min_w(0.0).pt(2.0))
     }).collect::<Vec<_>>();
     let w = col().w_full().px(26.0).pt(26.0).pb(22.0)
-        .child(text(format!("Import from {}", source.name())).font(theme::UI_TITLE).color(t.ink))
-        .child(text(under).font(theme::UI).color(t.soft).wrap().w_full().mt(7.0))
+        .child(row().w_full().gap(12.0).items_center().pr(if t.phone { 28.0 } else { 0.0 }).child(icon(source.logo(), 34.0)).child(text(format!("Import from {}", source.name())).font(theme::UI_TITLE).color(t.ink).grow(1.0).min_w(0.0).wrap()))
+        .child(text(under).font(theme::UI).color(t.soft).wrap().w_full().mt(12.0))
         .child(col().w_full().gap(14.0).mt(20.0).mb(24.0).children(rows))
         .child(row().w_full().gap(8.0).justify_end()
             .child(ui::plain(t, "bring-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, tx)))

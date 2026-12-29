@@ -89,6 +89,7 @@ pub static ALL: &[Action] = &[
     new(Everywhere, "go_vim", "Vim keys in notes, on or off", "", "", Some(&icons::KEYS), |s, tx| yes(vim::toggle(s, tx))),
     new(Everywhere, "go_update", "Check for updates", "", "", Some(&icons::RENEW), |s, tx| yes(update::look(s, tx))),
     new(Everywhere, "go_count", "What we count", "", "", Some(&icons::SHIELD), |s, tx| yes(crate::count::open(s, tx))),
+    new(Everywhere, "go_feedback", "Send feedback", "", "", Some(&icons::COMMENT), |s, tx| crate::tell::can(s) && yes(crate::tell::open(s, tx))),
     over(new(Notes, "notes_search", "Search", "mod+k", "/", None, |s, tx| yes(find::open(s, tx)))),
     new(Notes, "notes_read", "Open", "enter", "", None, write),
     over(new(Notes, "notes_create", "New note", "mod+n", "n", Some(&icons::NEW), |s, tx| yes(s.new_note(tx)))),

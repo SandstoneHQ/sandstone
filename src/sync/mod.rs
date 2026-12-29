@@ -47,7 +47,7 @@ pub struct Sync {
     /// When to ask for that again, because somebody was in the middle of something.
     again: Option<f64>,
     /// Answers to what was asked with `App::call`, and what to do with them.
-    answers: (Sender<Answered>, Receiver<Answered>),
+    answers: (Sender<Then>, Receiver<Then>),
     /// There has been no connection for a while, and something has waited for a while. A moment of either is nothing
     /// to tell somebody about.
     pub away: bool,
@@ -63,8 +63,7 @@ pub struct Sync {
 }
 
 /// What to do with an answer. What it was for may be gone by then.
-type Then = Box<dyn FnOnce(&mut App, Result<Value, Fail>, &mut Tx) + Send>;
-type Answered = (Result<Value, Fail>, Then);
+type Then = Box<dyn FnOnce(&mut App, &mut Tx) + Send>;
 
 impl App {
     /// Asks the server for something without holding up the window.
@@ -74,16 +73,21 @@ impl App {
 
     /// Something larger to send is put together out of the way too.
     pub fn call_with(&mut self, method: &'static str, path: String, body: impl FnOnce() -> Option<Value> + Send + 'static, then: impl FnOnce(&mut App, Result<Value, Fail>, &mut Tx) + Send + 'static) {
-        let (tell, wake) = (self.sync.answers.0.clone(), self.sync.waker.clone());
         let api = self.sync.place.clone().map(|p| Api::new(p, self.sync.secret.clone()));
-        let done = move |r| {
-            let _ = tell.send((r, Box::new(then) as Then));
+        self.away(move || match api {
+            Some(api) => api.ask(method, &path, body().as_ref()),
+            None => Err(Fail { code: 0, words: http::NOBODY.into() }),
+        }, then);
+    }
+
+    /// Something that takes a while, out of the way of the window, and what to do with what comes of it.
+    pub(crate) fn away<R: Send + 'static>(&self, work: impl FnOnce() -> R + Send + 'static, then: impl FnOnce(&mut App, R, &mut Tx) + Send + 'static) {
+        let (tell, wake) = (self.sync.answers.0.clone(), self.sync.waker.clone());
+        drop(std::thread::Builder::new().name("ask".into()).spawn(move || {
+            let r = work();
+            let _ = tell.send(Box::new(move |s: &mut App, tx: &mut Tx| then(s, r, tx)) as Then);
             if let Some(w) = wake { w() }
-        };
-        match api {
-            Some(api) => drop(std::thread::Builder::new().name("ask".into()).spawn(move || done(api.ask(method, &path, body().as_ref())))),
-            None => done(Err(Fail { code: 0, words: http::NOBODY.into() })),
-        }
+        }));
     }
 }
 
@@ -428,8 +432,8 @@ pub(crate) fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
         if clock + 1e-4 >= at { arrived(s, clock, tx) } else { tx.wake_at(at) }
     }
     let mut shown = false;
-    while let Ok((r, then)) = s.sync.answers.1.try_recv() {
-        then(s, r, tx);
+    while let Ok(then) = s.sync.answers.1.try_recv() {
+        then(s, tx);
         shown = true;
     }
     while let Some(n) = s.sync.line.as_ref().and_then(|l| l.news.try_recv().ok()) {
