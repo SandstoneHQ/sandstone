@@ -10,22 +10,45 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  mac:
+  # Each kind of Mac on its own computer, which takes half as long as one after the other.
+  kind:
+    strategy:
+      matrix:
+        kind: [aarch64, x86_64]
     runs-on: macos-15
-    # Two kinds of Mac and then the pictures, on a small computer.
-    timeout-minutes: 150
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.kind }}-apple-darwin && rustup default stable
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target/aarch64-apple-darwin
-            target/x86_64-apple-darwin
-          key: mac-${{ hashFiles('Cargo.lock') }}
-      - run: bin/pack
+            target/${{ matrix.kind }}-apple-darwin
+          key: mac-${{ matrix.kind }}-${{ hashFiles('Cargo.lock') }}
+      - run: ONLY=build MAC_KINDS=${{ matrix.kind }} bin/pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kind-${{ matrix.kind }}
+          path: target/${{ matrix.kind }}-apple-darwin/release/sandstone
+          if-no-files-found: error
+  mac:
+    needs: kind
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: kind-aarch64
+          path: target/aarch64-apple-darwin/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: kind-x86_64
+          path: target/x86_64-apple-darwin/release
+      - run: ONLY=pack bin/pack
       - name: MAC-01 it opens, draws and stays open
         run: |
           mkdir -p target/pictures

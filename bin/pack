@@ -25,12 +25,15 @@ if [ "$(uname -s)" = Darwin ]; then
     kinds="${MAC_KINDS:-aarch64 x86_64}"
     set --
     for k in $kinds; do set -- "$@" --target "$k-apple-darwin"; done
-    RUSTFLAGS="$quiet" cargo build --release "$@"
+    # GitHub builds each kind on its own Mac, with ONLY=build, and puts them together on a third, with ONLY=pack.
+    [ "${ONLY:-}" = pack ] || RUSTFLAGS="$quiet" cargo build --release "$@"
+    [ "${ONLY:-}" != build ] || exit 0
     app="$pack/Sandstone.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$pack/icon.iconset"
     set --
     for k in $kinds; do set -- "$@" "target/$k-apple-darwin/release/sandstone"; done
     lipo -create "$@" -output "$app/Contents/MacOS/Sandstone"
+    chmod 755 "$app/Contents/MacOS/Sandstone"
     nameless "$app/Contents/MacOS/Sandstone"
     for size in 16 32 128 256 512; do
         sips -z $size $size packaging/icon.png --out "$pack/icon.iconset/icon_${size}x${size}.png" >/dev/null
