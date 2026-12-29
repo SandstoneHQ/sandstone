@@ -218,3 +218,18 @@ Opening the longest note took 10.5 ms before this was measured, and the window s
 - The lines were made ready on the thread of the window, 1.4 ms. The thread that reads the note does it now.
 
 The window stands still for 1.7 ms now. The rest of the time the note is being read, and everything else goes on.
+
+## Version 1.0.0
+
+29 December 2026, `cargo run --profile perf --example measure`, and the same with `--library`, while other programs kept the
+computer busy. Medians of two to four runs. One more run had 7.3 ms for a letter in the long note, and the three after it did not.
+
+| | |
+| --- | --- |
+| Search in 10,000 notes, one word | 2.9 to 3.0 ms |
+| Search in 10,000 notes, three words | 5.1 to 5.6 ms, 95% under 7.3 to 9.1 |
+| A letter in the search box until the answers are drawn | 12.4 to 13.7 ms |
+| A letter, 100,070 words, in the middle | 1.5 to 1.6 ms |
+| Open that note from the list, until it is drawn | 5.0 to 6.9 ms |
+| Memory with that note open, whole process | 121 MB |
+| Memory with 10,000 notes, whole process | 137 to 139 MB |

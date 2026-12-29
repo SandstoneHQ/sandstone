@@ -58,7 +58,8 @@ def first_page(w):
     w.picture("hello")
     w.do("key tab", "key tab", "key enter", "wait .4")
     w.picture("import")
-    w.do("key esc", "wait .3", "click 455 487", "wait .3", "type From the first page", "wait .8")
+    # By keys: with a server the page has a line more, and the button stands higher.
+    w.do("key esc", "wait .3", "key shift Tab", "key enter", "wait .3", "type From the first page", "wait .8")
     w.picture("wrote")
     written(w, ["From the first page"])
 
@@ -687,8 +688,8 @@ def another_calendar(w):
         w.start()
         w.do("key esc", "wait .3", "type gc", "wait .7")
         w.picture("month")
-        # The first thing that is coming up, on every day of the year.
-        w.do("click 1102 218", "wait .5")
+        # The first thing that is coming up, on every day of the year. A program with a server has a line more above it.
+        w.do(f"click 1102 {248 if w.has_server() else 218}", "wait .5")
         w.picture("event")
         w.do("key tab", "key enter", "wait 1.2")
         w.picture("note")

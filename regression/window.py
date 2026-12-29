@@ -57,6 +57,10 @@ class Window:
             shutil.rmtree(self.dir, ignore_errors=True)
             raise
 
+    def has_server(self):
+        """A packed program knows our server and offers to sign in. A build of a programmer has none."""
+        return b"https://api.usesandstone.com" in Path(self.exe).read_bytes()
+
     def begin(self, env, size):
         d = self.dir / "display"
         self.until(lambda: d.exists() and d.read_text().strip(), "the hidden screen")
