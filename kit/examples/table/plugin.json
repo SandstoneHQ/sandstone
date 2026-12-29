@@ -1,0 +1,14 @@
+{
+  "id": "table.sandstone",
+  "name": "Table",
+  "version": "0.9.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "Sort notes as rows.",
+  "icon": "table",
+  "color": "#0f7fae",
+  "page": true,
+  "folders": true,
+  "wants": { "notes": "change" },
+  "why": { "notes": "To show them as rows, and to change their status and day." }
+}

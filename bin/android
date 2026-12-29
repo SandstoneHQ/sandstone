@@ -1,0 +1,54 @@
+#!/bin/bash
+# Builds Sandstone for an Android phone, and puts it on the one that is connected.
+#   bin/android            builds, installs and opens it
+#   bin/android --build    only builds target/android/Sandstone.apk
+#
+# Needs the Android SDK with its NDK, Java, Kotlin's compiler, and Rust with the target aarch64-linux-android.
+# Where they are when they aren't on the PATH: ANDROID_HOME, KOTLINC, RUSTC. ANDROID_SERIAL chooses the phone.
+# The key it signs with is only for trying it out, and stays in KEY: a phone only takes a new version with the same one.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+kotlinc=${KOTLINC:-kotlinc}
+key=${KEY:-$HOME/.config/sandstone/test/android.keystore}
+newest() { ls -1d "$@" 2>/dev/null | sort -V | tail -1; }
+ndk=$(newest "$sdk"/ndk/*)/toolchains/llvm/prebuilt/$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64/bin
+tools=$(newest "$sdk"/build-tools/*)
+jar=$(newest "$sdk"/platforms/android-*)/android.jar
+for f in "$ndk/aarch64-linux-android26-clang" "$tools/aapt2" "$tools/d8" "$jar"; do
+    [ -e "$f" ] || { echo "Missing: $f. Install the platform, the build tools and the NDK in Android Studio."; exit 1; }
+done
+target=aarch64-linux-android
+export CC_aarch64_linux_android=$ndk/aarch64-linux-android26-clang AR_aarch64_linux_android=$ndk/llvm-ar
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CC_aarch64_linux_android
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+IFS=. read -r a b c <<< "$version"
+
+cargo build --release --target $target -p sandstone-android
+so=${CARGO_TARGET_DIR:-target}/$target/release/libsandstone_android.so
+
+out=target/android
+rm -rf "$out" && mkdir -p "$out"/{dex,apk/lib/arm64-v8a}
+# The part of Rune that is Kotlin comes with the same revision.
+rune=$(dirname "$(cargo metadata --format-version 1 --locked | python3 -c 'import json, sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"] == "rune"))')")
+"$tools/aapt2" compile --dir android/res -o "$out/res.zip"
+"$tools/aapt2" link -I "$jar" --manifest android/AndroidManifest.xml --version-name "$version" --version-code $((a * 10000 + b * 100 + c)) -o "$out/open.apk" "$out/res.zip"
+"$kotlinc" -nowarn -cp "$jar" -jvm-target 11 -d "$out/host.jar" "$rune"/android/src/main/java/dev/rune/*.kt android/kotlin/*.kt
+std=$(dirname "$(dirname "$(readlink -f "$(command -v "$kotlinc")")")")/lib/kotlin-stdlib.jar
+"$tools/d8" --release --lib "$jar" --min-api 26 --output "$out/dex" "$out/host.jar" "$std"
+cp "$out"/dex/classes*.dex "$out/apk/"
+"$ndk/llvm-strip" --strip-all -o "$out/apk/lib/arm64-v8a/libsandstone_android.so" "$so"
+(cd "$out/apk" && zip -q ../open.apk classes*.dex && zip -q -0 ../open.apk lib/arm64-v8a/*.so)
+"$tools/zipalign" -f -P 16 4 "$out/open.apk" "$out/even.apk"
+if [ ! -f "$key" ]; then
+    mkdir -p "$(dirname "$key")"
+    keytool -genkeypair -noprompt -keystore "$key" -storepass android -keypass android -alias try -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Sandstone test" 2>/dev/null
+fi
+"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/Sandstone.apk" "$out/even.apk"
+rm -rf "$out"/{open.apk,even.apk,res.zip,host.jar,dex,apk}
+echo "Made $out/Sandstone.apk, $(du -h "$out/Sandstone.apk" | cut -f1)"
+[ "${1:-}" != --build ] || exit 0
+
+adb=$sdk/platform-tools/adb
+"$adb" install -r "$out/Sandstone.apk"
+"$adb" shell am start -n com.usesandstone.sandstone/dev.rune.RuneActivity

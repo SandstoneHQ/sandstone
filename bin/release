@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Puts a version where people and the app get it, signed. docs/releasing.md says how a release goes.
+
+    bin/release                       what GitHub built from the tag of the version in Cargo.toml
+    bin/release --files FOLDER        files built somewhere else
+    bin/release --folder OUT ...      into a folder instead of online, for trying it out
+"""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SEED = pathlib.Path("~/.config/sandstone-release/seed").expanduser()
+BUCKET = "sandstone-releases"
+# The file, what the install line calls the system, and what the app calls it.
+FILES = [
+    ("Sandstone-macos.zip", ["macos arm64", "macos x86_64"], ["darwin-aarch64", "darwin-x86_64"]),
+    ("Sandstone-linux-x86_64.tar.gz", ["linux x86_64"], []),
+    ("Sandstone-linux-x86_64.tar.zst", [], ["linux-x64-zst"]),
+]
+
+
+def run(*words, **more):
+    return subprocess.run([str(w) for w in words], check=True, text=True, **more)
+
+
+def built(version, folder):
+    """Fetches what GitHub built from the tag of this version."""
+    commit = run("git", "rev-list", "-n", "1", "v" + version, cwd=ROOT, capture_output=True).stdout.strip()
+    runs = json.loads(run("gh", "run", "list", "--workflow", "packages.yml", "--commit", commit, "--json", "databaseId,conclusion", cwd=ROOT, capture_output=True).stdout)
+    good = [r for r in runs if r["conclusion"] == "success"]
+    if not good:
+        sys.exit(f"GitHub has not finished building v{version}, or it failed. Look with gh run list")
+    run("gh", "run", "download", good[0]["databaseId"], "--dir", folder / "from", cwd=ROOT)
+    for f in (folder / "from").rglob("Sandstone-*"):
+        shutil.move(f, folder / f.name)
+    return folder
+
+
+def signer():
+    """Rune's own tool, from the revision the app is built with."""
+    tool = ROOT / "target/tools/bin/rune-update-sign"
+    if not tool.exists():
+        rev = re.search(r'rune-update = .*?rev = "(\w+)"', (ROOT / "Cargo.toml").read_text())[1]
+        run("cargo", "install", "--git", "https://github.com/anomalyco/rune", "--rev", rev, "rune-update", "--features", "manifest-sign", "--bin", "rune-update-sign", "--root", ROOT / "target/tools", "--locked")
+    return tool
+
+
+def main():
+    ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument("--files", type=pathlib.Path)
+    ask.add_argument("--folder", type=pathlib.Path)
+    said = ask.parse_args()
+    version = re.search(r'^version = "(.*)"$', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+    notes = ROOT / "docs/releases" / f"{version}.md"
+    if not notes.exists():
+        sys.exit(f"Write what is new in {notes} first.")
+
+    def put(name, path):
+        if said.folder:
+            to = said.folder / name
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, to)
+        else:
+            run("npx", "--yes", "wrangler", "r2", "object", "put", f"{BUCKET}/{name}", "--file", path, "--remote", cwd=ROOT.parent.parent / "sandstone-landing", stdout=subprocess.DEVNULL)
+        print("Put", name)
+
+    with tempfile.TemporaryDirectory(prefix="sandstone-") as tmp:
+        tmp = pathlib.Path(tmp)
+        files = said.files or built(version, tmp)
+        lines, targets = [], []
+        for name, people, app in FILES:
+            f = files / name
+            if not f.exists():
+                print("No", name)
+                continue
+            data = f.read_bytes()
+            lines += [f"{p} {version} /releases/{version}/{name} {len(data)} {hashlib.sha256(data).hexdigest()}\n" for p in people]
+            targets += [x for t in app for x in ("--target", f"{t}={f}@{version}/{name}")]
+            put(f"{version}/{name}", f)
+        a, b, c = (int(x) for x in version.split("."))
+        run(signer(), "manifest", "--app", "sandstone", "--artifact", "desktop", "--channel", "stable", "--version", version,
+            "--sequence", a * 1_000_000 + b * 1_000 + c, *targets, "--key-file", SEED, "--notes-file", notes, "--out", tmp / "latest.json")
+        (tmp / "latest.txt").write_text("".join(lines))
+        # The lists come last, when everything they name is in place.
+        put("latest.txt", tmp / "latest.txt")
+        put("latest.json", tmp / "latest.json")
+    print(version, "is out." if not said.folder else f"is in {said.folder}.")
+
+
+main()

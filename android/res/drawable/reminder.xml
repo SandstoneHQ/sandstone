@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The arch, for the bar at the top of the phone, which shows only the shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group android:translateX="2" android:translateY="1.1" android:scaleX="0.1" android:scaleY="0.1">
+        <path android:fillColor="#ffffff" android:pathData="M20,196 V96 A80,80 0 0 1 180,96 V196 H132 V128 A32,32 0 0 0 68,128 V196 Z" />
+    </group>
+</vector>

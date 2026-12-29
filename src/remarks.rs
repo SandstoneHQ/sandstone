@@ -1,0 +1,508 @@
+//! Comments on words of a note, or on something on a canvas. The first one of a thread knows the words it is about
+//! and a few on each side of them, because the note goes on changing under it. The rest are answers to it.
+
+use std::ops::Range;
+
+use rune::{Align, Color, El, Side, Span, TextEdit, TextHighlight, Tx, col, el, icon, row, text, text_input};
+use rune_json::Value;
+
+use crate::app::App;
+use crate::doc::Sel;
+use crate::library::Undo;
+use crate::store::Write;
+use crate::sync::book::Comment;
+use crate::sync::wire::Level;
+use crate::theme::{self, Theme};
+use crate::{editor, icons, list, menu, people, popup, ui, when};
+
+/// How many letters around the words are kept.
+const AROUND: usize = 24;
+const HERE: &str = "remark";
+/// The thing on a canvas that the open thread is about.
+pub(crate) const ON: &str = "remark-on";
+/// How wide a thread is.
+const W: f32 = 320.0;
+
+#[derive(Default)]
+pub struct Remarks {
+    pub open: Option<Open>,
+    /// Where the threads of the open note are: the first comment, the block, and the words in it.
+    spots: Vec<(u64, u64, Range<usize>)>,
+}
+
+/// The thread on the screen.
+pub struct Open {
+    /// `None` until the first comment is sent.
+    pub root: Option<u64>,
+    /// What a new one is about, as it will be kept.
+    about: Comment,
+    pub edit: TextEdit,
+    /// A comment of one's own that is written anew.
+    changing: Option<u64>,
+    spot: Option<(u64, Range<usize>)>,
+    rect: Option<[f32; 4]>,
+}
+
+fn quoted(s: &str) -> String {
+    rune_json::to_string(&Value::from(s)).unwrap_or_default()
+}
+
+impl Comment {
+    fn said(&self, k: &str) -> String {
+        self.data.get(k).and_then(|v| rune_json::parse_owned(v).ok()).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+    }
+
+    fn id_at(&self, k: &str) -> Option<u64> {
+        u64::from_str_radix(&self.said(k), 16).ok()
+    }
+
+    pub fn text(&self) -> String {
+        self.said("text")
+    }
+
+    /// The words it is about.
+    pub fn words(&self) -> String {
+        self.said("words")
+    }
+
+    /// The first comment of the thread it is in, when it isn't that one itself.
+    pub fn to(&self) -> Option<u64> {
+        self.id_at("to")
+    }
+
+    /// What it is about on a canvas.
+    pub fn thing(&self) -> Option<u64> {
+        self.id_at("thing")
+    }
+
+    pub fn done(&self) -> bool {
+        self.data.get("done").is_some_and(|d| d == "true")
+    }
+}
+
+/// The note or the canvas that is on the screen, and what this person may do there.
+fn here(s: &App) -> Option<(u64, Level)> {
+    if let Some((id, space)) = s.drawing() {
+        return Some((id, s.allowed(id, space, None)));
+    }
+    let h = s.open.as_ref().filter(|h| s.in_notes() && h.trashed.is_none() && !s.aside())?;
+    Some((h.id, s.allowed(h.id, h.space, h.folder)))
+}
+
+/// Somebody can say something about what is on the screen.
+pub fn may(s: &App) -> bool {
+    here(s).is_some_and(|x| x.1 >= Level::Comment)
+}
+
+/// The threads of a note, the oldest first.
+pub fn threads(s: &App, note: u64) -> impl Iterator<Item = &Comment> {
+    s.sync.comments.iter().filter(move |c| c.note == note && c.to().is_none())
+}
+
+fn answers(s: &App, root: u64) -> Vec<&Comment> {
+    let mut all: Vec<&Comment> = s.sync.comments.iter().filter(|c| c.to() == Some(root)).collect();
+    all.sort_by_key(|c| (c.at, c.id));
+    all
+}
+
+fn is_mine(s: &App, c: &Comment) -> bool {
+    c.by == 0 || s.is_me(c.by)
+}
+
+/// Where the words are now. The letters that were around them tell which of the same words they are, and where they
+/// are when they changed themselves. The line may have been split or joined since, or be in another place.
+fn find(s: &App, c: &Comment) -> Option<(u64, Range<usize>)> {
+    let (block, words) = (c.id_at("block")?, c.words());
+    let at: usize = c.data.get("at").and_then(|a| a.parse().ok()).unwrap_or(0);
+    let (before, after) = (c.said("before"), c.said("after"));
+    if words.is_empty() {
+        return None;
+    }
+    let own = s.doc.get(block).and_then(|b| near(&b.edit.text, &words, at, &before, &after));
+    if let Some((true, r)) = own {
+        return Some((block, r));
+    }
+    let mut others = s.doc.blocks().iter().filter(|b| b.id != block);
+    // A few letters on both sides are enough to be sure.
+    if before.len() + after.len() >= 8
+        && let Some(x) = others.clone().find_map(|b| near(&b.edit.text, &words, at, &before, &after).filter(|x| x.0).map(|x| (b.id, x.1)))
+    {
+        return Some(x);
+    }
+    let long = words.chars().count() > 5;
+    own.map(|x| (block, x.1)).or_else(|| others.find_map(|b| b.edit.text.find(&words).filter(|_| long).map(|i| (b.id, i..i + words.len()))))
+}
+
+/// The best place in one line, and whether the letters around it are the same.
+fn near(t: &str, words: &str, at: usize, before: &str, after: &str) -> Option<(bool, Range<usize>)> {
+    // Of the same words more than once, those with the same letters around them, then the nearest.
+    let fits = |i: usize| t[..i].bytes().rev().zip(before.bytes().rev()).take_while(|(a, b)| a == b).count()
+        + t[i + words.len()..].bytes().zip(after.bytes()).take_while(|(a, b)| a == b).count();
+    let same = t.match_indices(words).map(|(i, _)| (fits(i), std::cmp::Reverse(i.abs_diff(at)), i)).max();
+    let same = same.map(|(n, _, i)| (n * 2 >= before.len() + after.len(), i..i + words.len()));
+    if same.as_ref().is_some_and(|x| x.0) {
+        return same;
+    }
+    // The words themselves changed, and perhaps the same ones are somewhere else in the line.
+    let between = || {
+        let from = if before.is_empty() { 0 } else { t.find(before)? + before.len() };
+        let to = if after.is_empty() { t.len() } else { from + t[from..].find(after)? };
+        (from < to && to - from < words.len() * 3 + 60).then_some((!before.is_empty() || !after.is_empty(), from..to))
+    };
+    between().or(same)
+}
+
+/// The note or a comment changed.
+pub(crate) fn again(s: &mut App) {
+    if s.sync.comments.is_empty() && s.remarks.open.is_none() {
+        return s.remarks.spots.clear();
+    }
+    let note = s.open.as_ref().map(|h| h.id);
+    s.remarks.spots = threads(s, note.unwrap_or(0)).filter(|c| !c.done() && c.thing().is_none()).filter_map(|c| find(s, c).map(|(b, r)| (c.id, b, r))).collect();
+    if let Some(mut o) = s.remarks.open.take() {
+        if o.about.note != note.unwrap_or(0) && s.drawing().is_none_or(|c| c.0 != o.about.note) || o.root.is_some_and(|r| s.sync.comments.iter().all(|c| c.id != r)) {
+            return;
+        }
+        o.spot = find(s, &o.about);
+        s.remarks.open = Some(o);
+        s.hang_stale = true;
+    }
+}
+
+/// What is drawn over the words of a block: a line under those with a comment, and more for the open one.
+pub fn lines(s: &App, t: Theme, id: u64) -> Vec<Span> {
+    if s.aside() {
+        return Vec::new();
+    }
+    s.remarks.spots.iter().filter(|x| x.1 == id).map(|(_, _, r)| Span::new(r.start, r.end).underline(t.green)).collect()
+}
+
+pub fn marks(s: &App, t: Theme, id: u64) -> Option<TextHighlight> {
+    let (b, r) = s.remarks.open.as_ref()?.spot.as_ref()?;
+    (*b == id && !s.aside()).then(|| TextHighlight::new(r.clone(), t.green.alpha(0.16)).pad(1.0).radius(3.0).key(HERE))
+}
+
+/// Finds out where the thread goes, once the words have their places.
+pub(crate) fn place(s: &mut App, tx: &mut Tx) {
+    if s.remarks.open.as_ref().is_none_or(|o| o.spot.is_none()) {
+        return;
+    }
+    tx.read_highlights_after_layout("page", [HERE], |s: &mut App, batch, tx| {
+        let rect = batch.highlights.first().and_then(|h| h.as_ref()).map(|h| h.window_rect);
+        let view = batch.viewport_rect.unwrap_or_default();
+        let rect = rect.filter(|r| r[1] + r[3] > view[1] && r[1] < view[1] + view[3]);
+        match &mut s.remarks.open {
+            Some(o) if o.rect != rect => o.rect = rect,
+            _ => tx.live_only(),
+        }
+    });
+}
+
+/// A press on letter `at` of a block. The caret goes there anyway.
+pub(crate) fn pressed(s: &mut App, block: u64, at: Option<usize>, tx: &mut Tx) {
+    let hit = at.and_then(|at| s.remarks.spots.iter().filter(|x| x.1 == block && x.2.contains(&at)).min_by_key(|x| x.2.len()).map(|x| x.0));
+    match hit {
+        Some(root) if s.remarks.open.as_ref().is_none_or(|o| o.root != Some(root)) => show(s, root, tx),
+        Some(_) => {}
+        None => shut(s),
+    }
+}
+
+/// Closes the thread, unless there are words in it that weren't sent.
+fn shut(s: &mut App) {
+    s.remarks.open.take_if(|o| o.edit.text.trim().is_empty());
+}
+
+pub fn close(s: &mut App, tx: &mut Tx) {
+    if s.remarks.open.take().is_some() && s.in_notes() {
+        editor::take_back(s, tx);
+    }
+}
+
+pub(crate) fn show(s: &mut App, root: u64, tx: &mut Tx) {
+    let Some(about) = s.sync.comments.iter().find(|c| c.id == root).cloned() else { return };
+    let spot = find(s, &about);
+    s.remarks.open = Some(Open { root: Some(root), about, edit: TextEdit::new(""), changing: None, spot, rect: None });
+    place(s, tx);
+}
+
+/// From the list: to the words, wherever in the note they are.
+pub fn go(s: &mut App, root: u64, tx: &mut Tx) {
+    popup::close(s, tx);
+    if s.stage().is_some() {
+        if let Some(thing) = s.sync.comments.iter().find(|c| c.id == root).and_then(Comment::thing) && let Some(g) = s.stage_mut() { g.show(thing) }
+        return show(s, root, tx);
+    }
+    show(s, root, tx);
+    if let Some((b, _)) = s.remarks.open.as_ref().and_then(|o| o.spot.clone()) {
+        tx.scroll_center_highlight_unless_visible_in("page", editor::row_of(s, b), HERE);
+    }
+    s.hang_stale = true;
+}
+
+/// A comment on what is selected.
+pub fn start(s: &mut App, tx: &mut Tx) -> bool {
+    let Some((note, level)) = here(s) else { return false };
+    if level < Level::Comment {
+        s.refuse();
+        return true;
+    }
+    let mut about = Comment { note, ..Comment::default() };
+    if s.drawing().is_some() {
+        let thing = s.stage().and_then(|x| x.2.chosen_thing());
+        let Some((thing, called)) = thing else {
+            s.say("Select something on the canvas first", None, tx);
+            return true;
+        };
+        about.data.insert("thing".into(), quoted(&format!("{thing:x}")));
+        about.data.insert("words".into(), quoted(&called));
+    } else if let Some(data) = selected(s) {
+        about.data = data;
+    } else {
+        s.say("Select the words it is about first", None, tx);
+        return true;
+    }
+    let spot = find(s, &about);
+    editor::let_go(s);
+    s.remarks.open = Some(Open { root: None, about, edit: ui::typing(""), changing: None, spot, rect: None });
+    place(s, tx);
+    tx.focus_when_shown("say", false);
+    true
+}
+
+/// The selected words, and what is needed to find them again. Of more than one line, those of the first.
+fn selected(s: &App) -> Option<std::collections::BTreeMap<String, String>> {
+    let ((i, from), (j, to)) = s.doc.ordered(s.doc.selection()?)?;
+    let b = &s.doc.blocks()[i];
+    let t = &b.edit.text;
+    let to = if i == j { to } else { t.len() };
+    let words = t.get(from..to)?;
+    let (from, words) = (from + words.len() - words.trim_start().len(), words.trim());
+    if words.is_empty() {
+        return None;
+    }
+    let to = from + words.len();
+    let before = &t[t.ceil_char_boundary(from.saturating_sub(AROUND))..from];
+    let after = &t[to..t.floor_char_boundary((to + AROUND).min(t.len()))];
+    Some([("words", quoted(words)), ("before", quoted(before)), ("after", quoted(after)), ("block", quoted(&format!("{:x}", b.id))), ("at", from.to_string())]
+        .into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+}
+
+pub(crate) fn put(s: &mut App, c: Comment) {
+    s.saver.write(Write::Comment(c.clone()));
+    match s.sync.comments.iter_mut().find(|x| x.id == c.id) {
+        Some(x) => *x = c,
+        None => s.sync.comments.push(c),
+    }
+    again(s);
+}
+
+fn send(s: &mut App, tx: &mut Tx) {
+    let (at, by) = (when::now(), s.me().map_or(0, |m| m.id));
+    let Some(o) = &mut s.remarks.open else { return };
+    let words = o.edit.text.trim().to_owned();
+    if words.is_empty() {
+        return;
+    }
+    o.edit = ui::typing("");
+    let text = quoted(&words);
+    let c = match (o.changing.take(), o.root) {
+        (Some(id), _) => {
+            let Some(mut c) = s.sync.comments.iter().find(|c| c.id == id).cloned() else { return };
+            c.data.insert("text".into(), text);
+            c
+        }
+        (None, None) => {
+            (o.about.id, o.about.by, o.about.at) = (crate::doc::new_id(), by, at);
+            o.about.data.insert("text".into(), text);
+            o.root = Some(o.about.id);
+            o.about.clone()
+        }
+        (None, Some(root)) => {
+            let data = [("to".to_owned(), quoted(&format!("{root:x}"))), ("text".to_owned(), text)].into_iter().collect();
+            Comment { id: crate::doc::new_id(), note: o.about.note, by, at, data }
+        }
+    };
+    put(s, c);
+    tx.focus("say", false);
+}
+
+/// Everything in it is settled, or it isn't after all.
+fn settle(s: &mut App, root: u64, done: bool, tx: &mut Tx) {
+    let Some(mut c) = s.sync.comments.iter().find(|c| c.id == root).cloned() else { return };
+    let was = c.clone();
+    c.data.insert("done".into(), done.to_string());
+    put(s, c);
+    close(s, tx);
+    s.say(if done { "Comment resolved" } else { "Comment open again" }, Some(Undo::Comment(was)), tx);
+}
+
+fn remove(s: &mut App, id: u64, tx: &mut Tx) {
+    let Some(i) = s.sync.comments.iter().position(|c| c.id == id) else { return };
+    let was = s.sync.comments.remove(i);
+    s.saver.write(Write::DropComment(id));
+    if was.to().is_none() {
+        close(s, tx);
+    }
+    again(s);
+    s.say("Comment deleted", Some(Undo::Comment(was)), tx);
+}
+
+// Drawing.
+
+/// The button in the bar, while there is something to read.
+pub fn button(s: &App, t: Theme) -> Option<El> {
+    let (note, _) = here(s)?;
+    let n = threads(s, note).filter(|c| !c.done()).count();
+    if n == 0 && threads(s, note).next().is_none() {
+        return None;
+    }
+    let b = row().key("remarks-open").h(t.tall(30.0)).px(7.0).gap(5.0).radius(8.0).items_center().hover_fill(t.wash).press_fill(t.chosen).role("button").label("Comments").help("Comments")
+        .focusable(true).focus_ring(2.0, 0.0, t.ink).preserve_focus_on_press(true)
+        .child(icon(&icons::COMMENT, 17.0).color(t.soft)).children((n > 0).then(|| text(n.to_string()).font(theme::UI_SMALL).color(t.soft)));
+    Some(list::lit(b, matches!(s.menu, Some(popup::Menu::Remarks { .. })), t).on_press(|s: &mut App, tx: &mut Tx| {
+        shut(s);
+        popup::open(s, popup::Menu::Remarks { at: popup::At::Key("remarks-open".into()) }, tx);
+    }))
+}
+
+/// How much of the bar that takes.
+pub fn width(s: &App) -> f32 {
+    if here(s).is_some_and(|x| threads(s, x.0).next().is_some()) { 46.0 } else { 0.0 }
+}
+
+/// Every thread, the open ones first.
+pub fn menu(s: &App, t: Theme) -> El {
+    let note = here(s).map_or(0, |x| x.0);
+    let (done, new): (Vec<&Comment>, Vec<&Comment>) = threads(s, note).partition(|c| c.done());
+    let one = |c: &&Comment| {
+        let id = c.id;
+        let n = answers(s, id).len();
+        let more = match n { 0 => String::new(), 1 => "1 answer".into(), n => format!("{n} answers") };
+        row().key(format!("thread{id:x}")).w_full().px(9.0).py(8.0).gap(10.0).items_start().radius(8.0).hover_fill(t.wash).role("button").label(format!("{}: {}", name(s, c), c.text()))
+            .focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| go(s, id, tx))
+            .child(face(s, c))
+            .child(col().grow(1.0).min_w(0.0).gap(1.0)
+                .child(row().w_full().gap(7.0).items_center().child(text(name(s, c)).font(theme::UI_STRONG).color(t.ink).min_w(0.0).shrink().truncate())
+                    .child(text(day(s, c)).font(theme::UI_SMALL).color(t.soft)).child(el().grow(1.0)).children((n > 0).then(|| text(more).font(theme::UI_SMALL).color(t.soft))))
+                .child(text(c.text()).font(theme::UI).color(t.ink).w_full().wrap().max_lines(2))
+                .children((!c.words().is_empty()).then(|| text(format!("\u{201c}{}\u{201d}", c.words())).font(theme::UI_SMALL).color(t.soft).w_full().truncate())))
+    };
+    let both = !done.is_empty() && !new.is_empty();
+    let head = |w: &'static str| row().w_full().h(30.0).px(9.0).items_center().child(text(w).font(theme::UI_LABEL).color(t.soft));
+    menu::sheet(t).w(320.0).role("dialog").label("Comments")
+        .child(col().key("threads").w_full().max_h(420.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(new.iter().map(one).collect::<Vec<_>>())
+            .children(both.then(|| menu::line(t)))
+            .children((!done.is_empty()).then(|| head("Resolved"))).children(done.iter().map(one).collect::<Vec<_>>())))
+}
+
+fn name(s: &App, c: &Comment) -> String {
+    if is_mine(s, c) { "You".into() } else { s.called(c.by) }
+}
+
+fn day(s: &App, c: &Comment) -> String {
+    when::short(c.at, when::now(), s.offset)
+}
+
+fn face(s: &App, c: &Comment) -> El {
+    people::mark(s, if is_mine(s, c) { s.me().map_or(0, |m| m.id) } else { c.by }, 24.0)
+}
+
+fn said(s: &App, t: Theme, c: &Comment, alone: bool, may: Level) -> El {
+    let (id, mine) = (c.id, is_mine(s, c));
+    let small = |key: String, i: &'static rune::Icon, name: &'static str| el().key(key).size(t.tap(24.0), t.tap(22.0)).my(if t.phone { -6.0 } else { 0.0 }).radius(6.0).center().hover_fill(t.wash).role("button").label(name).help(name)
+        .focusable(true).focus_ring(2.0, 0.0, t.ink).child(icon(i, 15.0).color(t.soft));
+    // The first one stays while others have answered it.
+    let goes = alone && (mine && may >= Level::Comment || may == Level::Edit);
+    row().w_full().gap(10.0).items_start().child(face(s, c))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0)
+            .child(row().w_full().h(22.0).gap(7.0).items_center().child(text(name(s, c)).font(theme::UI_STRONG).color(t.ink).min_w(0.0).shrink().truncate())
+                .child(text(day(s, c)).font(theme::UI_SMALL).color(t.soft)).child(el().grow(1.0))
+                .children((mine && may >= Level::Comment).then(|| small(format!("say-edit{id:x}"), &icons::PEN, "Change").on_press(move |s: &mut App, tx: &mut Tx| {
+                    let words = s.sync.comments.iter().find(|c| c.id == id).map(Comment::text).unwrap_or_default();
+                    if let Some(o) = &mut s.remarks.open {
+                        (o.edit, o.changing) = (ui::typing(&words), Some(id));
+                    }
+                    tx.focus("say", false);
+                })))
+                .children(goes.then(|| small(format!("say-drop{id:x}"), &icons::TRASH, "Delete").on_press(move |s: &mut App, tx: &mut Tx| remove(s, id, tx)))))
+            .child(text(c.text()).font(theme::UI).color(t.ink).w_full().wrap().selectable(true)))
+}
+
+pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
+    let o = s.remarks.open.as_ref().filter(|_| s.over.is_none() && !s.aside())?;
+    let (_, may) = here(s)?;
+    let root = o.root.and_then(|r| s.sync.comments.iter().find(|c| c.id == r));
+    let rest = root.map(|r| answers(s, r.id)).unwrap_or_default();
+    let field = text_input(&o.edit, theme::UI).key("say").grow(1.0).min_w(0.0).max_h(160.0).py(if t.phone { 11.0 } else { 7.0 }).color(t.ink).caret(t.accent, t.selection)
+        .placeholder(if root.is_some() { "Reply" } else { "Add a comment" }, t.soft).label(if root.is_some() { "Reply" } else { "Add a comment" })
+        .on_edit_opt(|s: &mut App| s.remarks.open.as_mut().map(|o| &mut o.edit))
+        .on_input_key(|s: &mut App, ev, tx| {
+            let esc = ev.key == rune::Key::Escape;
+            if esc { close(s, tx) }
+            esc
+        })
+        .on_submit(send);
+    let write = row().w_full().gap(7.0).items_end()
+        .child(row().grow(1.0).min_w(0.0).min_h(t.tall(36.0)).px(11.0).items_center().radius(8.0).border(1.0, if o.edit.focused { t.soft } else { t.line }).child(field))
+        .child(ui::primary(t, "say-send", if o.changing.is_some() { "Save" } else { "Send" }).h(t.tall(36.0)).preserve_focus_on_press(true).on_press(send));
+    let done = root.is_some_and(Comment::done);
+    // It goes to the side of the words with more room.
+    let room = o.rect.filter(|_| o.about.thing().is_none()).map_or(win.1 - 100.0, |r| r[1].max(win.1 - r[1] - r[3]));
+    let all = root.map(|r| col().key("say-all").w_full().max_h(t.most((room - 160.0).clamp(60.0, 340.0))).scroll(rune::ScrollSpec { stick_bottom: true })
+        .child(col().w_full().gap(12.0).child(said(s, t, r, rest.is_empty(), may)).children(rest.iter().map(|c| said(s, t, c, true, may)).collect::<Vec<_>>())));
+    let lost = root.is_some_and(|r| r.thing().is_none() && o.spot.is_none() || r.thing().is_some_and(|x| s.stage().is_none_or(|(_, _, g)| g.place(x).is_none())));
+    let body = menu::sheet(t).key("remark").w(W).px(14.0).py(14.0).gap(12.0).role("dialog").label("Comment")
+        .children(lost.then(|| text(format!("The words it was about are gone: \u{201c}{}\u{201d}", o.about.words())).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
+        .children(all)
+        .children((may >= Level::Comment && !done).then_some(write))
+        .children(root.filter(|_| may >= Level::Comment).map(|r| {
+            let id = r.id;
+            ui::outline(t, "say-done", if done { "Open again" } else { "Resolve" }).w_full().h(t.tall(34.0)).on_press(move |s: &mut App, tx: &mut Tx| settle(s, id, !done, tx))
+        }));
+    if t.phone {
+        return Some(crate::phone::sheet(s, t, "remark", body.key("remark-body"), close));
+    }
+    let body = match (o.about.thing().filter(|_| !lost), o.rect) {
+        // On a canvas it goes beside the thing, wherever that is in the window.
+        (Some(_), _) => body.anchored_fit(ON, Side::Right, Align::Start, 12.0),
+        (None, Some(r)) => body.anchored_rect_fit(r, Side::Bottom, Align::Start, 8.0),
+        // Its words went out of the window with the page.
+        (None, None) if o.spot.is_some() => return None,
+        _ => body.anchored_fit("remarks-open", Side::Bottom, Align::End, 6.0),
+    };
+    Some(body)
+}
+
+/// A mark on something of a canvas with an open thread.
+pub fn on_thing(s: &App, t: Theme, thing: u64) -> Option<El> {
+    let c = s.sync.comments.iter().find(|c| c.thing() == Some(thing) && c.to().is_none() && !c.done())?;
+    let (root, n) = (c.id, 1 + answers(s, c.id).len());
+    Some(row().key(format!("remark{root:x}")).h(24.0).min_w(24.0).px(6.0).gap(4.0).center().radius(8.0).fill(t.lift).border(1.0, t.line).shadow(2.0, 6.0, Color::BLACK.alpha(0.12))
+        .role("button").label("Comments").help("Comments").focusable(true).focus_ring(2.0, 0.0, t.ink)
+        .on_press(move |s: &mut App, tx: &mut Tx| show(s, root, tx))
+        .child(icon(&icons::COMMENT, 14.0).color(t.green)).child(text(n.to_string()).font(theme::UI_LABEL).color(t.ink)))
+}
+
+/// The way to a first comment on the one thing that is selected.
+pub(crate) fn first(t: Theme) -> El {
+    row().key("cv-comment").h(26.0).w(26.0).center().radius(8.0).fill(t.lift).border(1.0, t.line).shadow(2.0, 6.0, Color::BLACK.alpha(0.12)).hover_fill(t.wash)
+        .role("button").label("Comment").help("Comment").focusable(true).focus_ring(2.0, 0.0, t.ink).preserve_focus_on_press(true)
+        .on_press(|s: &mut App, tx: &mut Tx| { start(s, tx); }).child(icon(&icons::COMMENT, 15.0).color(t.soft))
+}
+
+/// The same in a bar with other tools.
+pub(crate) fn tool(s: &App, t: Theme) -> El {
+    row().key("cv-comment").h(t.tall(32.0)).min_w(t.tall(32.0)).px(7.0).center().radius(8.0).hover_fill(t.wash).role("button").label("Comment").help("Comment").help_keys(s.keys.caps("notes_comment")).focusable(true)
+        .focus_ring(2.0, 0.0, t.ink).preserve_focus_on_press(true).on_press(|s: &mut App, tx: &mut Tx| { start(s, tx); }).child(icon(&icons::COMMENT, 17.0).color(t.ink))
+}
+
+/// What the open thread is about on a canvas, for the place it goes beside.
+pub(crate) fn about(s: &App) -> Option<u64> {
+    s.remarks.open.as_ref()?.about.thing()
+}
+
+/// Whether there is a selection that a comment can be about, for the bar over it.
+pub fn is_on(s: &App, sel: Sel) -> bool {
+    s.doc.ordered(sel).is_some_and(|(a, b)| a != b) && may(s)
+}

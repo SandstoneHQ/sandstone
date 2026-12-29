@@ -1,0 +1,33 @@
+dashboard "Emails sent" {
+  refresh 15m
+
+  let good = where(data, last_event == "delivered" or last_event == "opened" or last_event == "clicked")
+  let bounced = where(data, last_event == "bounced")
+
+  number "Emails" { show count(data) }
+  number "Arrived" { show count(good) / count(data); format percent }
+  number "Opened" { show count(data, last_event == "opened" or last_event == "clicked") }
+  number "Bounced" { show count(bounced) }
+
+  pie "What happened" { rows group(data, human(last_event)); by name; show count }
+  rank "By subject" { rows group(data, subject); by name; show count }
+
+  table "The last ones" {
+    rows data
+    most 10
+    column "When" created_at
+    column "To" to
+    column "Subject" subject
+    column "State" human(last_event)
+  }
+
+  // Made-up numbers, to see how it looks.
+  from resend { json { "data": [
+    { "created_at": "2026-12-24 09:12:42", "last_event": "delivered", "subject": "Your code", "to": ["ines@example.com"] },
+    { "created_at": "2026-12-24 08:50:10", "last_event": "opened", "subject": "Welcome", "to": ["pavle@example.com"] },
+    { "created_at": "2026-12-23 17:31:00", "last_event": "delivered", "subject": "Your receipt", "to": ["mara@example.com"] },
+    { "created_at": "2026-12-23 11:02:09", "last_event": "bounced", "subject": "Your code", "to": ["old@example.com"] },
+    { "created_at": "2026-12-22 15:44:31", "last_event": "opened", "subject": "Your receipt", "to": ["leo@example.com"] },
+    { "created_at": "2026-12-22 10:20:55", "last_event": "delivered", "subject": "Welcome", "to": ["ana@example.com"] }
+  ] } }
+}

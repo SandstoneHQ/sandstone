@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Runs every scenario in SCENARIOS.md, and says which passed.
+
+  regression/run              everything
+  regression/run LIB WIN-03   only scenarios whose code starts with one of these
+  regression/run --changed    only what the files changed since the last commit can break, for a quick look while working
+  regression/run --release    everything, then the tests again at five hours of the day, before a new version goes out
+  regression/run --windows  only the scenes in a real window, with SANDSTONE_BIN=… for a packed program
+  regression/run --list       checks that the list and the tests agree, and runs nothing
+
+It also fails when a test exists that no scenario mentions, or a scenario names a test that is gone, so the list
+can't fall behind the app. Pictures from the real window are left in target/regression.
+"""
+import atexit, inspect, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+APP = HERE.parent
+sys.path.insert(0, str(HERE))
+import scenes
+from window import Window
+
+OUT = APP / "target/regression"
+ROW = re.compile(r"^\| ([A-Z]+-\d+) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|$")
+
+
+# What else to play when a file changes. A file that isn't here plays everything.
+GROUPS = {
+    "vim motion": "VIM KEY WRITE", "seek": "FIND VIM", "way": "WAY KEY PH PROJ", "find words": "FIND", "tags when": "TAG FIND", "links": "LINK FIND",
+    "pictures": "PIC FILE VIM", "files see read office old rtf xml pages": "FILE PIC BRING", "tables": "TABLE VIM MOVE", "code": "FORMAT WRITE", "carry": "MOVE", "past": "PAST",
+    "web": "READ", "trash": "TRASH LIB", "spaces shelf sections side": "SPACE FOLD SEC LIB", "quick": "QUICK", "update": "UPD", "edges": "EDGE",
+    "themes theme looks": "LOOK DRAW", "shortcuts keys walk": "KEY VIM", "drag tray fingers": "FOLD MOVE LIB PH TASK", "plan planned plans": "TASK KAN AG OUT SY PH REM", "remind reminders later kotlin": "REM TASK", "starter starters": "NEXT", "project projects": "PROJ", "who vcf": "WHO LINK TASK", "bring html md evernote apple zip view export": "BRING OUT HELLO",
+    "ics outside ours connect calendars": "CAL SAVE",
+    "mod shop kanban calendar tasks table stage inset": "APP KAN CAL TASK ROWS CV NB",
+    "agents acts mcp ops setup wire write": "AG FAR", "client far key elsewhere": "FAR AG",
+    "canvas hand route shapes thing words view": "CV NB APP",
+    "sync book line http shape server": "SY SH NEW ARR FAR",
+    "account share people public": "SH SY SPACE", "given": "TAG KAN AG SH", "news": "NEW CM SY", "locks beside": "SH LIB CV",
+    "remarks": "CM SH FORMAT", "dashboards": "DASH", "plugins": "PLUG", "count counting": "COUNT", "phone": "PH LIB APP",
+}
+
+# Whole folders, before the names of files are looked at.
+FOLDERS = {"src/dash/": "DASH", "src/pieces/": "DASH PLUG", "src/plug/": "PLUG", "kit/": "PLUG"}
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def tidy():
+    """One folder for everything temporary, gone at the end. /tmp is often memory, so what a killed run left goes too."""
+    top = Path(tempfile.gettempdir())
+    for d in top.glob("sandstone-[0-9]*"):
+        pid = d.name.rsplit("-", 1)[1]
+        if pid.isdigit() and not alive(int(pid)):
+            shutil.rmtree(d, ignore_errors=True)
+    mine = top / f"sandstone-{os.getpid()}"
+    # A short name, because the path of a socket has to stay under 108 letters.
+    mine.mkdir()
+    atexit.register(shutil.rmtree, mine, True)
+    os.environ["TMPDIR"] = tempfile.tempdir = str(mine)
+
+
+def scenarios():
+    seen = {}
+    for line in (HERE / "SCENARIOS.md").read_text().splitlines():
+        if m := ROW.match(line):
+            code, name, _, _, by = m.groups()
+            assert code not in seen, f"{code} is in the list twice"
+            seen[code] = (name, re.findall(r"`([^`]+)`", by))
+    return seen
+
+
+def build():
+    r = subprocess.run(["cargo", "test", "--no-run", "--message-format", "json"], cwd=APP, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("It doesn't build:\n" + "\n".join(json.loads(x)["message"]["rendered"] for x in r.stdout.splitlines()
+                                                    if '"compiler-message"' in x and '"level":"error"' in x))
+    programs = {}
+    for x in map(json.loads, r.stdout.splitlines()):
+        if x.get("reason") == "compiler-artifact" and x["profile"]["test"] and x["executable"]:
+            programs["unit" if "lib" in x["target"]["kind"] else x["target"]["name"]] = x["executable"]
+    programs.pop("sandstone", None) if "unit" in programs else None
+    return programs
+
+
+def in_order(program):
+    out = subprocess.run([program, "--list", "--format", "terse"], capture_output=True, text=True, cwd=APP).stdout
+    return [x.removesuffix(": test") for x in out.splitlines() if x.endswith(": test")]
+
+
+def run_tests(name, program, only):
+    r = subprocess.run([program, "--test-threads", "4", *(["--exact", *only] if only else [])], capture_output=True, text=True,
+                       cwd=APP, env=os.environ | {"RUST_BACKTRACE": "0"})
+    got = {}
+    for m in re.finditer(r"^test (\S+)(?: - .*)? \.\.\. (ok|FAILED|ignored)", r.stdout, re.M):
+        got[f"{name}::{m[1]}"] = "" if m[2] == "ok" else "failed"
+    for m in re.finditer(r"^---- (\S+) stdout ----\n(.*?)(?=^---- |^failures:|\Z)", r.stdout, re.M | re.S):
+        got[f"{name}::{m[1]}"] = m[2].strip()
+    return got
+
+
+def play(name):
+    shutil.rmtree(OUT / name, ignore_errors=True)
+    f, w = getattr(scenes, name), None
+    try:
+        w = Window(OUT / name, **getattr(f, "window", {}))
+        f(w)
+        return {f"window::{name}": ""}
+    except Exception as e:
+        if w:
+            try:
+                w.picture("failed")
+            except Exception:
+                pass
+        return {f"window::{name}": f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=-3)}"}
+    finally:
+        if w:
+            w.stop()
+            shutil.rmtree(w.dir, ignore_errors=True)
+
+
+def main():
+    began, args = time.monotonic(), sys.argv[1:]
+    only_list, changed, release, windows = ("--" + x in args for x in ("list", "changed", "release", "windows"))
+    args = [a for a in args if not a.startswith("--")]
+    listed = scenarios()
+    programs = build()
+    tests = {f"{n}::{t}" for n, p in programs.items() for t in in_order(p)}
+    tests |= {f"window::{n}" for n, f in inspect.getmembers(scenes, inspect.isfunction)
+              if list(inspect.signature(f).parameters) == ["w"] and n != "words" and n[0] != "_"}
+    named = {t for _, by in listed.values() for t in by}
+    wrong = [f"no scenario mentions {t}" for t in sorted(tests - named)]
+    wrong += [f"{c} names {t}, which doesn't exist" for c, (_, by) in listed.items() for t in by if t not in tests]
+    wrong += [f"{c} has nothing that checks it" for c, (_, by) in listed.items() if not by]
+    if wrong or only_list:
+        print("\n".join(wrong) or f"{len(listed)} scenarios, {len(tests)} checks. The list and the checks agree.")
+        sys.exit(bool(wrong))
+    if changed:
+        files = subprocess.run("git diff --name-only HEAD; git ls-files -o --exclude-standard", shell=True, cwd=APP, capture_output=True, text=True).stdout.split()
+        group = lambda f: next((g.split() for d, g in FOLDERS.items() if f.startswith(d)), None) or next((g.split() for names, g in GROUPS.items() if Path(f).stem in names.split()), None)
+        near = {f: group(f) for f in files if f.endswith((".rs", ".toml", ".dash"))}
+        args = [] if None in near.values() else sorted({c for g in near.values() for c in g} | {"SAVE"})
+        print("Playing", " ".join(args) or "everything")
+    picked = {c: v for c, v in listed.items() if not args or any(c.startswith(a) for a in args)}
+    if not picked:
+        sys.exit("No scenario has that code.")
+    if windows:
+        # With SANDSTONE_BIN, this plays them with a program that was packed, before anybody else gets it.
+        picked = {c: (name, by) for c, (name, all_by) in picked.items() if (by := [t for t in all_by if t.startswith("window::")])}
+    want = {t for _, by in picked.values() for t in by}
+    subprocess.run(["cargo", "build"], cwd=APP, check=True, capture_output=True)
+    tidy()
+    OUT.mkdir(parents=True, exist_ok=True)
+    got = {}
+    # Windows mostly wait, so there are more of them than would fit if they worked.
+    with ThreadPoolExecutor(max(4, min(8, (os.cpu_count() or 4) // 2))) as pool:
+        jobs = [pool.submit(run_tests, n, p, [t.split("::", 1)[1] for t in want if t.startswith(n + "::")] if args else [])
+                for n, p in programs.items() if any(t.startswith(n + "::") for t in want)]
+        jobs += [pool.submit(play, t.split("::", 1)[1]) for t in sorted(want) if t.startswith("window::")]
+        for j in jobs:
+            got |= j.result()
+    # On a busy computer something can take longer than anybody waits for it. Alone it gets one more try, which is
+    # said, because a check that fails by chance is worth a look.
+    once = sorted(t for t in want if got.get(t))
+    for t in once[:15]:
+        group, test = t.split("::", 1)
+        print(f"Once more, with {os.getloadavg()[0]:.0f} programs busy on {os.cpu_count()} cores: {t}\n    " + (got[t].splitlines() or [""])[0][:200])
+        got |= play(test) if group == "window" else run_tests(group, programs[group], [test])
+    failed = 0
+    for code, (name, by) in picked.items():
+        bad = [(t, got.get(t, "didn't run")) for t in by if got.get(t, "didn't run")]
+        failed += bool(bad)
+        if bad:
+            print(f"FAILED {code} {name}")
+            for t, why in bad:
+                print(f"  {t}\n    " + "\n    ".join(why.splitlines()[:14]))
+    (OUT / "result.json").write_text(json.dumps({"passed": len(picked) - failed, "failed": failed, "twice": once, "checks": got}, indent=1))
+    late = 0
+    if release:
+        # Changing where on Earth we are changes the hour. Samples dated "today" once failed just after midnight.
+        for zone in ("UTC+23", "UTC+18", "UTC+12", "UTC+6", "UTC-1"):
+            os.environ["TZ"] = zone
+            time.tzset()
+            with ThreadPoolExecutor(4) as pool:
+                bad = [f"{t}: {why}" for r in pool.map(lambda x: run_tests(*x, []), programs.items()) for t, why in r.items() if why]
+            late += bool(bad)
+            print(f"At {time.strftime('%H:%M')}: " + ("\n  ".join(["FAILED", *bad]) if bad else "all pass"))
+    print(f"{len(picked) - failed} of {len(picked)} scenarios passed in {time.monotonic() - began:.0f} s. Pictures: {OUT}")
+    sys.exit(bool(failed or late))
+
+
+main()

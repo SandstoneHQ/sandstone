@@ -1,0 +1,592 @@
+//! Every checkbox there is, how each stands, and how one is drawn and ticked away from its note. Ticking one there ticks it in
+//! its note. The app Tasks is made with the kit, in `kit/examples/tasks`, and says which of them are where on its page.
+
+use std::collections::{HashMap, HashSet};
+
+use rune::{El, Tx, col, el, icon, row, text};
+
+use crate::app::App;
+use crate::doc::{Changes, Data, Kind, new_id};
+use crate::library::title;
+use crate::plan::{self, Now, Plan, Stands, Who};
+use crate::popup::At;
+use crate::store::{Head, Save, Write};
+use crate::theme::{self, Theme};
+use crate::{icons, planned, plug, ui, when};
+
+/// A checkbox: the note, the block, and its place in the note.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tick {
+    pub note: u64,
+    pub data: Data,
+    pub pos: f64,
+    /// What is between it and the checkbox before, as far as that says which is a part of which: a paragraph, or the
+    /// list item that is furthest out.
+    pub gap: Option<Kind>,
+}
+
+/// How a task stands now. Worked out for all of them at once, because a list that comes back says it for its parts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Seen {
+    done: bool,
+    who: Who,
+    /// The task whose day it goes by: itself, or the one it is a part of.
+    root: Option<usize>,
+    level: u8,
+}
+
+/// Ticked here a moment ago.
+struct Held {
+    before: Kind,
+    /// Those that were ticked by the same press.
+    press: u64,
+}
+
+#[derive(Default)]
+pub struct Tasks {
+    /// In the order of the notes, and in each as they are in it.
+    pub all: Vec<Tick>,
+    seen: Vec<Seen>,
+    /// The day and minute that `seen` is about.
+    asof: (i32, u16),
+    /// Where each is in `all`.
+    at: HashMap<u64, usize>,
+    /// They have been read since the app opened.
+    pub read: bool,
+    /// Which reading of them is wanted, and what `Saver::turn` was when it was asked for.
+    pub asked: u64,
+    turn: Option<u64>,
+    asked_turn: u64,
+    /// They stay where they are until the page is opened again, so that nothing jumps away under the pointer.
+    held: HashMap<u64, Held>,
+    presses: u64,
+}
+
+const NOTE: f32 = 32.0;
+const ROW: f32 = 38.0;
+/// The note that gets a task that isn't in one.
+const MINE: &str = "My tasks";
+
+pub(crate) fn plan_in(k: Kind) -> Plan {
+    if let Kind::Todo { plan, .. } = k { plan } else { Plan::NONE }
+}
+
+/// The kinds of the tasks of one note with what is between them, and where each task is in that.
+pub(crate) fn list(all: &[Tick]) -> (Vec<Kind>, Vec<usize>) {
+    let (mut kinds, mut at) = (Vec::with_capacity(all.len()), Vec::with_capacity(all.len()));
+    for t in all {
+        kinds.extend(t.gap);
+        at.push(kinds.len());
+        kinds.push(t.data.kind);
+    }
+    (kinds, at)
+}
+
+/// The place in `all` of the tasks of the note that `i` is in.
+pub(crate) fn note_of(all: &[Tick], i: usize) -> std::ops::Range<usize> {
+    let note = all[i].note;
+    let a = all[..i].iter().rposition(|t| t.note != note).map_or(0, |j| j + 1);
+    let b = all[i..].iter().position(|t| t.note != note).map_or(all.len(), |j| i + j);
+    a..b
+}
+
+/// Which of these are ticked now.
+pub(crate) fn done(all: &[Tick], now: Now) -> Vec<bool> {
+    let mut out = Vec::with_capacity(all.len());
+    while out.len() < all.len() {
+        let r = note_of(all, out.len());
+        let (kinds, at) = list(&all[r]);
+        out.extend(at.iter().map(|i| plan::ticked(&kinds, *i, now)));
+    }
+    out
+}
+
+impl Tasks {
+    /// Where a task is in `all`.
+    pub fn place(&self, id: u64) -> Option<usize> {
+        self.at.get(&id).copied().filter(|i| self.all.get(*i).is_some_and(|t| t.data.id == id))
+    }
+
+    /// What it was before it was ticked here, or what it is.
+    fn kind(&self, i: usize) -> Kind {
+        self.held.get(&self.all[i].data.id).map_or(self.all[i].data.kind, |h| h.before)
+    }
+
+    fn look(&mut self, now: Now) {
+        self.asof = (now.day(), now.minute());
+        self.seen = vec![Seen::default(); self.all.len()];
+        let mut a = 0;
+        while a < self.all.len() {
+            let r = note_of(&self.all, a);
+            let (mut kinds, at) = list(&self.all[r.clone()]);
+            for (i, at) in r.clone().zip(&at) {
+                kinds[*at] = self.kind(i);
+            }
+            // The nearest tasks further out, for each.
+            let mut over: Vec<(u8, usize)> = Vec::new();
+            for (i, at) in r.clone().zip(&at) {
+                match self.all[i].gap.map(|g| g.level()) {
+                    Some(None) => over.clear(),
+                    Some(Some(l)) => over.retain(|o| o.0 < l),
+                    None => {}
+                }
+                let level = kinds[*at].level().unwrap_or(0);
+                over.retain(|o| o.0 < level);
+                let own = plan_in(kinds[*at]).day.is_some();
+                let root = if own { Some(i) } else { over.last().and_then(|o| self.seen[o.1].root) };
+                let was = plan::ticked(&kinds, *at, now);
+                self.seen[i] = Seen { done: was != self.held.contains_key(&self.all[i].data.id), who: plan::people(&kinds, *at), root, level };
+                over.push((level, i));
+            }
+            a = r.end;
+        }
+    }
+}
+
+impl App {
+    /// Reads them again. The page stays as it is until they come.
+    pub fn ask_tasks(&mut self) {
+        self.save_now();
+        self.apps.tasks.asked += 1;
+        self.apps.tasks.asked_turn = self.saver.turn();
+        self.saver.ticks(self.apps.tasks.asked);
+    }
+
+    /// Whether nothing changed since they were read. If something did, this gives the turn to read them for.
+    pub(crate) fn tasks_known(&mut self) -> Option<u64> {
+        self.save_now();
+        let turn = self.saver.turn();
+        (!self.apps.tasks.read || self.apps.tasks.turn != Some(turn)).then_some(turn)
+    }
+
+    /// They were read for a plugin. What was asked for before is older than this.
+    pub(crate) fn tasks_read(&mut self, turn: u64, all: Vec<Tick>) {
+        self.apps.tasks.asked += 1;
+        self.apps.tasks.asked_turn = turn;
+        self.tasks_came(self.apps.tasks.asked, all);
+    }
+
+    pub fn tasks_came(&mut self, n: u64, all: Vec<Tick>) -> bool {
+        let now = self.wall();
+        let t = &mut self.apps.tasks;
+        if t.asked != n {
+            return false;
+        }
+        t.at = all.iter().enumerate().map(|(i, x)| (x.data.id, i)).collect();
+        (t.all, t.read, t.turn) = (all, true, Some(t.asked_turn));
+        t.look(now);
+        self.saver.known(self.apps.tasks.all.iter().map(|t| t.data.id), self.apps.tasks.all.iter().map(|t| t.note));
+        crate::remind::look(self);
+        true
+    }
+}
+
+/// Pages say how late things are, so they look again when a minute has passed.
+pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
+    if !(plug::shows_tasks(s) || matches!(s.apps.page, super::Page::Project(_) | super::Page::Projects) || s.open.as_ref().is_some_and(|h| h.card.is_some())) || s.apps.tasks.all.is_empty() {
+        return false;
+    }
+    let now = s.wall();
+    tx.wake_at(clock + 60.0 - (now.at + now.offset).rem_euclid(60) as f64 + 0.2);
+    if s.apps.tasks.asof == (now.day(), now.minute()) {
+        return false;
+    }
+    s.apps.tasks.look(now);
+    plug::tasks_changed(s);
+    true
+}
+
+/// The plan of a task, in the note that is open or on the page.
+pub fn plan_of(s: &App, note: u64, block: u64) -> Option<Plan> {
+    if s.open.as_ref().is_some_and(|h| h.id == note) && s.doc.get(block).is_some() {
+        return s.doc.plan(block);
+    }
+    s.apps.tasks.place(block).map(|i| plan_in(s.apps.tasks.all[i].data.kind))
+}
+
+pub fn put_plan(s: &mut App, note: u64, block: u64, p: Plan, tx: &mut Tx) {
+    let Some(Kind::Todo { level, done, plan: was }) = kind_of(s, note, block) else { return };
+    // One that comes back is never done for good.
+    let done = done && p.every.is_none();
+    let today = s.wall().day();
+    s.plugs.redated(crate::pieces::Mark::Task(block), was.due(today), p.due(today));
+    put_kinds(s, note, &[(block, Kind::Todo { level, done, plan: p })], tx);
+}
+
+fn kind_of(s: &App, note: u64, block: u64) -> Option<Kind> {
+    let open = s.open.as_ref().filter(|h| h.id == note).and_then(|_| s.doc.get(block)).map(|b| b.kind);
+    open.or_else(|| s.apps.tasks.place(block).map(|i| s.apps.tasks.all[i].data.kind))
+}
+
+/// Writes what tasks of one note are now, there and on the page.
+fn put_kinds(s: &mut App, note: u64, new: &[(u64, Kind)], tx: &mut Tx) {
+    let known = s.apps.tasks.turn == Some(s.saver.turn());
+    let mut out = Vec::new();
+    for t in s.apps.tasks.all.iter_mut().filter(|t| t.note == note) {
+        if let Some((_, k)) = new.iter().find(|x| x.0 == t.data.id) {
+            t.data.kind = *k;
+            out.push((t.data.clone(), t.pos));
+        }
+    }
+    // The note that is open has it too, with changes that may not be saved yet.
+    if s.open.as_ref().is_some_and(|h| h.id == note) && new.iter().any(|x| s.doc.get(x.0).is_some()) {
+        s.doc.set_kinds(new, tx.clock());
+        s.changed(tx);
+        s.save_now();
+    } else if !out.is_empty() {
+        written(s, note, out);
+    }
+    // Here they are already as they were just written.
+    if known { s.apps.tasks.turn = Some(s.saver.turn()) }
+    let now = s.wall();
+    s.apps.tasks.look(now);
+    plug::tasks_changed(s);
+}
+
+/// A task on one of its days, for the calendar.
+#[derive(Clone, Copy)]
+pub struct Dated<'a> {
+    pub tick: &'a Tick,
+    pub day: i64,
+    pub minute: Option<u16>,
+    pub done: bool,
+    pub late: bool,
+    /// A later time of one that comes back. It can't be ticked or moved yet.
+    pub again: bool,
+}
+
+/// Tasks with a day of their own, in these notes and until `to`. What is done is gone, except what was ticked just now.
+pub fn dated(s: &App, has: impl Fn(u64) -> bool, to: i64) -> Vec<Dated<'_>> {
+    let k = &s.apps.tasks;
+    let now = s.wall();
+    let mut out = Vec::new();
+    for (i, (t, x)) in k.all.iter().zip(&k.seen).enumerate() {
+        if x.root != Some(i) || x.done && !k.held.contains_key(&t.data.id) || !has(t.note) {
+            continue;
+        }
+        let p = plan_in(k.kind(i));
+        let Some(mut d) = p.due(now.day()) else { continue };
+        let one = Dated { tick: t, day: i64::from(d), minute: p.minute, done: x.done, late: !x.done && matches!(p.stands(now), Stands::Late(_)), again: false };
+        out.push(one);
+        // One that waits until it is done has no other days yet.
+        let Some(e) = p.every.filter(|e| !e.after()) else { continue };
+        for _ in 0..400 {
+            let next = e.next(d);
+            if next <= d || i64::from(next) > to { break }
+            d = next;
+            if d > now.day() { out.push(Dated { day: i64::from(d), done: false, late: false, again: true, ..one }) }
+        }
+    }
+    out
+}
+
+/// One of them on a day that a plugin has it on.
+pub fn on_day(s: &App, id: u64, day: i64, again: bool, now: Now) -> Option<Dated<'_>> {
+    let k = &s.apps.tasks;
+    let i = k.place(id)?;
+    let p = plan_in(k.kind(i));
+    let done = !again && k.seen.get(i)?.done;
+    Some(Dated { tick: &k.all[i], day, minute: p.minute, done, late: !again && !done && matches!(p.stands(now), Stands::Late(_)), again })
+}
+
+/// Opens the note of a task, with the caret in it.
+pub fn go(s: &mut App, note: u64, block: u64, tx: &mut Tx) {
+    s.read_note(note, tx);
+    s.remind.then = Some((note, block));
+}
+
+/// A task as a plugin is told about it.
+pub(crate) struct Told {
+    pub id: u64,
+    pub note: u64,
+    /// The one with a day that it is a part of.
+    pub of: Option<u64>,
+    /// Of its own, or of the one it is a part of.
+    pub day: Option<i32>,
+    pub minute: Option<u16>,
+    pub level: u8,
+    pub done: bool,
+    /// Ticked a moment ago on the page that is open.
+    pub held: bool,
+    pub late: bool,
+    pub theirs: bool,
+    pub given: bool,
+    pub text: String,
+}
+
+/// Those of some notes, as they are in them. Without what is ticked already, unless `all` is wanted: then only the parts of something
+/// that is still open are ticked, and what was ticked a moment ago. `here` says that it is for the page that is open.
+pub(crate) fn told(s: &App, has: impl Fn(u64) -> bool, all: bool, words: bool, here: bool) -> Vec<Told> {
+    let (k, now) = (&s.apps.tasks, s.wall());
+    let me = s.me().map_or(0, |m| m.id);
+    let mut last = (0, false);
+    // Elsewhere a tick is a tick at once.
+    let real = if here || k.held.is_empty() { Vec::new() } else { done(&k.all, now) };
+    let is_done = |i: usize| real.get(i).copied().unwrap_or(k.seen[i].done);
+    k.all.iter().zip(&k.seen).enumerate().filter_map(|(i, (t, x))| {
+        if last.0 != t.note { last = (t.note, has(t.note)) }
+        if !last.1 { return None }
+        let (held, done) = (here && k.held.contains_key(&t.data.id), is_done(i));
+        // The parts of something open are shown with it, ticked or not.
+        if done && !all && !held && x.root.is_none_or(|r| r == i || is_done(r)) { return None }
+        let kind = |i: usize| if here { k.kind(i) } else { k.all[i].data.kind };
+        let p = plan_in(kind(x.root.unwrap_or(i)));
+        let own = x.root == Some(i);
+        Some(Told {
+            id: t.data.id, note: t.note, of: x.root.filter(|r| *r != i).map(|r| k.all[r].data.id), day: p.due(now.day()), minute: p.minute.filter(|_| own), level: x.level,
+            done, held, late: own && !done && matches!(p.stands(now), Stands::Late(_)), theirs: x.who != Who::default() && !x.who.contains(&me), given: x.who != Who::default(),
+            text: if words { t.data.text.clone() } else { String::new() },
+        })
+    }).collect()
+}
+
+// What it does.
+
+pub fn tick(s: &mut App, block: u64, tx: &mut Tx) {
+    let Some(i) = s.apps.tasks.place(block) else { return };
+    let note = s.apps.tasks.all[i].note;
+    if s.note(note).is_some_and(|h| !s.may_edit(h)) {
+        return s.refuse();
+    }
+    // A second press takes back all that the first one did.
+    if let Some(press) = s.apps.tasks.held.get(&block).map(|h| h.press) {
+        let back: Vec<(u64, Kind)> = s.apps.tasks.held.iter().filter(|x| x.1.press == press).map(|(id, h)| (*id, h.before)).collect();
+        s.apps.tasks.held.retain(|_, h| h.press != press);
+        return put_kinds(s, note, &back, tx);
+    }
+    let by = s.ticker();
+    let k = &mut s.apps.tasks;
+    let r = note_of(&k.all, i);
+    let (kinds, at) = list(&k.all[r.clone()]);
+    let new: Vec<(u64, Kind)> = plan::tick(&kinds, at[i - r.start], by.now, by.me).into_iter()
+        .filter_map(|(j, kind)| Some((k.all[r.start + at.iter().position(|x| *x == j)?].data.id, kind))).collect();
+    k.presses += 1;
+    for (id, _) in &new {
+        let Some(t) = k.all[r.clone()].iter().find(|t| t.data.id == *id) else { continue };
+        k.held.insert(*id, Held { before: t.data.kind, press: k.presses });
+    }
+    put_kinds(s, note, &new, tx);
+}
+
+/// Ticks one that somebody was reminded of, as it was then. One that is done stays done.
+pub fn tick_at(s: &mut App, block: u64, now: Now, tx: &mut Tx) {
+    let all = &s.apps.tasks.all;
+    let Some(i) = all.iter().position(|t| t.data.id == block) else { return };
+    let (note, r) = (all[i].note, note_of(all, i));
+    if s.note(note).is_none_or(|h| !s.may_edit(h)) {
+        return;
+    }
+    let (kinds, at) = list(&all[r.clone()]);
+    if plan::ticked(&kinds, at[i - r.start], now) {
+        return;
+    }
+    let me = s.ticker().me;
+    let new: Vec<(u64, Kind)> = plan::tick(&kinds, at[i - r.start], now, me).into_iter()
+        .filter_map(|(j, kind)| Some((all[r.start + at.iter().position(|x| *x == j)?].data.id, kind))).collect();
+    put_kinds(s, note, &new, tx);
+}
+
+/// Writes blocks of a note that isn't open, which was edited by that.
+fn written(s: &mut App, note: u64, all: Vec<(Data, f64)>) {
+    let Some(i) = s.notes.iter().position(|h| h.id == note) else { return };
+    let mut head = s.notes.remove(i);
+    head.edited = when::now();
+    s.notes.insert(0, head.clone());
+    s.saver.save(Save { head, changes: Changes { written: all, removed: Vec::new() } });
+    s.saver.index();
+    s.relist();
+}
+
+/// What the words of a new task say about who and when.
+pub(crate) fn understood(s: &App, words: &str) -> Option<plan::Said> {
+    plan::read(words.trim(), s.wall(), &s.names(None, s.home()))
+}
+
+/// The note that gets a task that isn't in one, if it is there.
+pub(crate) fn mine(s: &App) -> Option<&Head> {
+    let home = s.home();
+    s.notes.iter().filter(|h| h.space == home && h.trashed.is_none() && title(h) == MINE).min_by_key(|h| h.created)
+}
+
+/// Adds a task that isn't in a note.
+pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
+    let mut words = words.trim().to_owned();
+    if words.is_empty() {
+        return;
+    }
+    let mut plan = Plan::NONE;
+    if let Some(said) = understood(s, &words) {
+        words.truncate(said.at);
+        plan = said.plan;
+        let me = s.ticker().me;
+        if plan.people().any(|p| p != me) { plan.by = me }
+        if plan.day.is_some() { crate::remind::wanted(s) }
+    }
+    let data = Data::new(Kind::Todo { level: 0, done: false, plan }, words.clone());
+    // One note has them all, in each space. It is found by its name, so it can be moved to any folder.
+    let home = s.home();
+    if let Some(note) = mine(s).map(|h| h.id) {
+        if s.open.as_ref().is_some_and(|h| h.id == note) {
+            let last = s.doc.len() - 1;
+            s.doc.insert_after(last, data, tx.clock());
+            s.changed(tx);
+            s.save_now();
+        } else if let Some(i) = s.notes.iter().position(|h| h.id == note) {
+            let mut head = s.notes.remove(i);
+            head.edited = when::now();
+            if head.preview.is_empty() {
+                head.preview = words;
+            }
+            s.notes.insert(0, head.clone());
+            s.saver.write(Write::Append(Box::new(head), data));
+            s.saver.index();
+            s.relist();
+        }
+    } else {
+        let now = when::now();
+        let head = Head { id: new_id(), title: MINE.into(), preview: words, created: now, edited: now, space: home, ..Head::default() };
+        s.notes.insert(0, head.clone());
+        s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, MINE), 0.0), (data, 1.0)], removed: Vec::new() } });
+        s.saver.index();
+        s.relist();
+    }
+    plug::tasks_changed(s);
+}
+
+/// The one that has the keyboard, or the first.
+fn here(s: &App, tx: &Tx) -> Option<u64> {
+    let at = tx.focused_path().and_then(|p| p.split('/').find_map(|p| u64::from_str_radix(p.strip_prefix("tick")?, 16).ok()));
+    at.or_else(|| plug::first_task(s))
+}
+
+pub fn tick_here(s: &mut App, tx: &mut Tx) -> bool {
+    let Some(id) = here(s, tx) else { return false };
+    tick(s, id, tx);
+    tx.focus_when_shown(format!("tick{id:x}"), true);
+    true
+}
+
+/// The window with the day and the people of the one that has the keyboard.
+pub fn plan_here(s: &mut App, tx: &mut Tx) -> bool {
+    let Some(id) = here(s, tx) else { return false };
+    let Some(note) = s.apps.tasks.place(id).map(|i| s.apps.tasks.all[i].note) else { return false };
+    planned::open(s, note, id, At::Key(format!("tick{id:x}")), tx);
+    true
+}
+
+/// Forgets what was ticked a moment ago.
+pub fn opened(s: &mut App) {
+    if s.apps.tasks.held.is_empty() { return }
+    s.apps.tasks.held.clear();
+    let now = s.wall();
+    s.apps.tasks.look(now);
+}
+
+// Drawing.
+
+/// The name of the note over what is in it.
+pub(crate) fn head_h(t: Theme) -> f32 {
+    if t.phone { 40.0 } else { NOTE }
+}
+
+/// The name of a note, which opens it.
+fn from(s: &App, t: Theme, key: String, id: u64, small: bool, live: bool) -> El {
+    let words = s.note(id).map_or("", title).to_owned();
+    let b = row().key(key).h(if small { t.tall(26.0) } else { head_h(t) - 4.0 }).px(if small { 6.0 } else { 7.0 }).gap(8.0).items_center().radius(6.0).min_w(0.0).shrink()
+        .child(text(words.clone()).font(if small { theme::UI_SMALL } else { theme::UI_STRONG }).color(if small { t.soft } else { t.ink }).min_w(0.0).shrink().truncate());
+    if !live { return b }
+    b.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(words).focusable(true).focus_ring(2.0, 0.0, t.ink)
+        .on_press(move |s: &mut App, tx: &mut Tx| s.read_note(id, tx))
+}
+
+/// The name of a note with its folder, for over its tasks.
+pub(crate) fn name(s: &App, t: Theme, id: u64, live: bool) -> El {
+    let Some(h) = s.note(id) else { return el() };
+    let b = from(s, t, format!("from{id:x}"), id, false, live).ml(-7.0)
+        .child(text(s.folder_name(h.folder).to_owned()).font(theme::UI_SMALL).color(t.soft).max_w(200.0).truncate());
+    row().w_full().h(head_h(t)).child(b)
+}
+
+/// How tall one is about.
+pub(crate) fn tall(t: Theme) -> f32 {
+    t.tall(ROW)
+}
+
+/// One of them, by its place in `Tasks::all`, `level` steps in. `named` says which note it is from.
+pub(crate) fn one(s: &App, t: Theme, i: usize, level: u8, named: bool, live: bool) -> El {
+    let (Some(k), Some(seen)) = (s.apps.tasks.all.get(i), s.apps.tasks.seen.get(i)) else { return el() };
+    let (id, note, on, p) = (k.data.id, k.note, seen.done, plan_in(k.data.kind));
+    let b = el().size(17.0, 17.0).radius(6.0).center();
+    let b = if on { b.fill(t.ink).child(icon(&icons::CHECK, 12.0).color(t.paper)) } else { b.border(1.5, t.soft) };
+    let held = s.apps.tasks.held.contains_key(&id);
+    let end = if held && on && p.every.is_some() {
+        // It is done, and this says when it is back.
+        p.day_words(s.wall()).map(|d| el().h(t.tall(26.0)).px(6.0).center().child(ui::small(t, format!("Done. Next: {d}"))))
+    } else {
+        planned::beside(s, t, id, &p, on, true).map(|e| if live && p.planned() {
+            e.on_press(move |s: &mut App, tx: &mut Tx| planned::open(s, note, id, At::Key(format!("plan{id:x}")), tx))
+        } else { e })
+    };
+    let end = end.or_else(|| (live && s.note(note).is_some_and(|h| s.may_edit(h))).then(|| planned::start(t, note, id, t.phone)));
+    let place = named.then(|| from(s, t, format!("of{id:x}"), note, true, live).max_w(200.0));
+    let words = text(k.data.text.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap();
+    let r = row().key(format!("tick{id:x}")).grow(1.0).min_w(0.0).min_h(t.tall(ROW)).py(if t.phone { 11.0 } else { 8.0 }).gap(11.0).items_start()
+        .child(el().pt(3.0).child(b)).child(words.grow(1.0));
+    let r = if live {
+        r.radius(4.0).cursor(rune::Cursor::Pointer).role("checkbox").label(k.data.text.clone()).checked(on).focusable(true).focus_ring(2.0, -1.0, t.ink).preserve_focus_on_press(true)
+            .on_press(move |s: &mut App, tx: &mut Tx| tick(s, id, tx))
+    } else { r };
+    let r = if live && s.note(note).is_some_and(|h| s.may_edit(h)) {
+        let words = k.data.text.clone();
+        crate::drag::source(t, r, crate::drag::What::Task(id), move |_| words.clone())
+    } else { r };
+    let pad = f32::from(level) * 24.0;
+    // On a phone the words need the whole width.
+    let under = t.phone && (place.is_some() || !planned::short(&p));
+    let beside = row().gap(2.0).items_center().min_w(0.0);
+    let whole = if under {
+        col().w_full().pl(pad).child(r.w_full().pb(0.0).min_h(0.0)).child(beside.pl(22.0).pb(6.0).children(end).children(place))
+    } else {
+        row().w_full().pl(pad).gap(8.0).items_start().child(r).child(beside.h(t.tall(ROW)).children(place).children(end))
+    };
+    col().w_full().hover_group_pointer().opacity(if crate::tray::holds(s, id) { 0.4 } else { 1.0 }).child(whole).child(ui::hair(t))
+}
+
+/// A task that is still to do, or that was ticked here a moment ago.
+pub(crate) struct Open {
+    /// Its place in `Tasks::all`.
+    pub at: usize,
+    pub day: Option<i32>,
+    pub minute: Option<u16>,
+    pub who: Who,
+    pub late: bool,
+    pub done: bool,
+    pub repeats: bool,
+}
+
+/// Those of some notes. The parts of one with a day go by that, unless they are for somebody.
+pub(crate) fn open_in(s: &App, has: impl Fn(u64) -> bool) -> Vec<Open> {
+    let (k, now) = (&s.apps.tasks, s.wall());
+    k.all.iter().zip(&k.seen).enumerate().filter(|(i, (t, x))| has(t.note) && (!x.done || k.held.contains_key(&t.data.id))
+        && (x.root.is_none_or(|r| r == *i) || plan_in(k.kind(*i)).people().next().is_some())).map(|(i, (_, x))| {
+        let p = plan_in(k.kind(i));
+        Open { at: i, day: p.due(now.day()), minute: p.minute, who: x.who, late: matches!(p.stands(now), Stands::Late(_)), done: x.done, repeats: p.every.is_some() }
+    }).collect()
+}
+
+/// One on another page.
+pub(crate) fn line(s: &App, t: Theme, i: usize) -> El {
+    one(s, t, i, 0, true, true)
+}
+
+pub(crate) fn words(s: &App, i: usize) -> String {
+    s.apps.tasks.all.get(i).map(|k| k.data.text.clone()).unwrap_or_default()
+}
+
+/// The first of them, for a picture of the page.
+pub fn some(s: &App, t: Theme, n: usize) -> El {
+    let has: HashSet<u64> = s.notes_in(None).map(|h| h.id).collect();
+    let mut all = open_in(s, |n| has.contains(&n));
+    all.sort_by_key(|x| (x.day.unwrap_or(i32::MAX), x.minute.unwrap_or(1440), x.at));
+    col().w(560.0).children(all.iter().take(n).map(|x| one(s, t, x.at, 0, true, false)))
+}

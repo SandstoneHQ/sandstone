@@ -1,0 +1,46 @@
+dashboard "Cold email" {
+  refresh 15m
+
+  let all = days.data.day_wise_stats
+  let sofar = latest.data.day_wise_stats[0].email_engagement_metrics
+  let month = total.data.overall_stats
+
+  number "Sent today" { show sofar.sent; trend all.email_engagement_metrics.sent; width 6 }
+  number "Replies today" { show sofar.replied; trend all.email_engagement_metrics.replied; width 6 }
+
+  words "Last 30 days"
+  number "Sent" { show month.sent; width 4 }
+  number "Replied" { show month.replied; note "{format(month.replied / month.sent, "percent")}"; width 4 }
+  number "Bounced" { show month.bounced; note "{format(month.bounced / month.sent, "percent")}"; width 4 }
+
+  bar "Sent by day" { rows all; x date; y "Sent" email_engagement_metrics.sent; width 6 }
+  bar "Replies by day" { rows all; x date; y "Replies" email_engagement_metrics.replied; width 6; color green }
+
+  table "Campaigns" {
+    rows where(campaigns.data.campaign_wise_performance, sent > 0)
+    sort sent
+    most 10
+    column "Campaign" campaign_name
+    column "Sent" sent
+    column "Replied" replied / sent format percent
+    column "Interested" positive_replied
+    column "Bounced" bounced / sent format percent
+  }
+
+  // Made-up numbers, to see how it looks.
+  from latest { json { "data": { "day_wise_stats": [
+    { "date": "24 Dec", "email_engagement_metrics": { "sent": 412, "replied": 19 } }
+  ] } } }
+  from days { json { "data": { "day_wise_stats": [
+    { "date": "15 Dec", "email_engagement_metrics": { "sent": 310, "replied": 9 } }, { "date": "16 Dec", "email_engagement_metrics": { "sent": 342, "replied": 12 } },
+    { "date": "17 Dec", "email_engagement_metrics": { "sent": 355, "replied": 11 } }, { "date": "18 Dec", "email_engagement_metrics": { "sent": 361, "replied": 15 } },
+    { "date": "19 Dec", "email_engagement_metrics": { "sent": 340, "replied": 13 } }, { "date": "22 Dec", "email_engagement_metrics": { "sent": 377, "replied": 16 } },
+    { "date": "23 Dec", "email_engagement_metrics": { "sent": 398, "replied": 14 } }, { "date": "24 Dec", "email_engagement_metrics": { "sent": 412, "replied": 19 } }
+  ] } } }
+  from total { json { "data": { "overall_stats": { "sent": 2895, "replied": 109, "bounced": 41 } } } }
+  from campaigns { json { "data": { "campaign_wise_performance": [
+    { "campaign_name": "Architects in Berlin", "sent": 1240, "replied": 61, "positive_replied": 17, "bounced": 14 },
+    { "campaign_name": "Design studios", "sent": 980, "replied": 36, "positive_replied": 9, "bounced": 16 },
+    { "campaign_name": "Office managers", "sent": 675, "replied": 12, "positive_replied": 2, "bounced": 11 }
+  ] } } }
+}

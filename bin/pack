@@ -1,0 +1,77 @@
+#!/bin/sh
+# Makes the files that people download, in target/release-files. A zip with Sandstone.app on a Mac, archives on Linux.
+set -eu
+cd "$(dirname "$0")/.."
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+out=target/release-files
+pack=target/pack
+rm -rf "$pack" "$out"
+mkdir -p "$out" "$pack"
+python3 tools/licences.py "$pack/licences.txt"
+# Only copies that we give out are counted, see docs/counting.md, and only they update themselves. OWN=1 is for one that
+# stays on this computer: somebody may have changed it, or it talks to another server, and our next version would undo that.
+if [ -n "${OWN:-}" ]; then unset SANDSTONE_COUNT; else export SANDSTONE_COUNT=https://usesandstone.com/count; fi
+if [ -n "${OWN:-}" ]; then export SANDSTONE_OWN=1; else unset SANDSTONE_OWN; fi
+[ -n "${OWN:-}" ] || export SANDSTONE_SERVER="${SANDSTONE_SERVER:-https://api.usesandstone.com}"
+
+# The compiler writes the folders of this computer into the program, and with them the name of whoever builds it.
+quiet="--remap-path-prefix=$HOME=/build"
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build" CXXFLAGS="${CXXFLAGS:-} -ffile-prefix-map=$HOME=/build"
+nameless() { if grep -aqF "$HOME" "$1"; then echo "$1 names the folders of this computer."; exit 1; fi; }
+
+if [ "$(uname -s)" = Darwin ]; then
+    export MACOSX_DEPLOYMENT_TARGET=13.0
+    # Both kinds of processor in one app, so nobody has to know which Mac they have. bin/mac makes only its own.
+    kinds="${MAC_KINDS:-aarch64 x86_64}"
+    set --
+    for k in $kinds; do set -- "$@" --target "$k-apple-darwin"; done
+    RUSTFLAGS="$quiet" cargo build --release "$@"
+    app="$pack/Sandstone.app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$pack/icon.iconset"
+    set --
+    for k in $kinds; do set -- "$@" "target/$k-apple-darwin/release/sandstone"; done
+    lipo -create "$@" -output "$app/Contents/MacOS/Sandstone"
+    nameless "$app/Contents/MacOS/Sandstone"
+    for size in 16 32 128 256 512; do
+        sips -z $size $size packaging/icon.png --out "$pack/icon.iconset/icon_${size}x${size}.png" >/dev/null
+        sips -z $((size * 2)) $((size * 2)) packaging/icon.png --out "$pack/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$pack/icon.iconset" -o "$app/Contents/Resources/Sandstone.icns"
+    cp "$pack/licences.txt" LICENSE "$app/Contents/Resources/"
+    # The install line only replaces an app with this word in it.
+    printf 'folder\n' > "$app/Contents/Resources/package.txt"
+    sed "s/VERSION/$version/" packaging/Info.plist > "$app/Contents/Info.plist"
+    plutil -lint "$app/Contents/Info.plist" >/dev/null
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+    [ "$("$app/Contents/MacOS/Sandstone" --version)" = "sandstone $version (stable)" ] || { echo "The app does not say it is $version."; exit 1; }
+    ditto -c -k --keepParent "$app" "$out/Sandstone-macos.zip"
+    echo "Made $out/Sandstone-macos.zip for $version"
+    exit
+fi
+
+# A program needs a system at least as new as the one it was linked with. SYSTEM is a folder with the files of an older
+# one, see tools/older-system.
+built=target/release
+if [ -n "${SYSTEM:-}" ]; then
+    export CC_x86_64_unknown_linux_gnu=clang CXX_x86_64_unknown_linux_gnu=clang++ CFLAGS_x86_64_unknown_linux_gnu="--sysroot=$SYSTEM $CFLAGS" CXXFLAGS_x86_64_unknown_linux_gnu="--sysroot=$SYSTEM $CXXFLAGS"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Clink-arg=--sysroot=$SYSTEM -Clink-arg=-fuse-ld=lld $quiet"
+    cargo build --release --target x86_64-unknown-linux-gnu
+    built="${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release"
+else
+    RUSTFLAGS="$quiet" cargo build --release
+fi
+# Ubuntu 22.04 has 2.35. What is marked w is used only where it is there.
+new="$(objdump -T "$built/sandstone" | awk '!/ w / && match($0, /GLIBC_[0-9.]+/) { print substr($0, RSTART + 6, RLENGTH - 6) }' | sort -Vu | tail -1)"
+[ "$(printf '%s\n2.35\n' "$new" | sort -V | tail -1)" = 2.35 ] || { echo "This needs glibc $new, and has to run with 2.35. Build it with SYSTEM set."; exit 1; }
+folder="$pack/Sandstone"
+mkdir -p "$folder/bin"
+cp "$built/sandstone" "$folder/bin/sandstone"
+strip --strip-unneeded "$folder/bin/sandstone"
+nameless "$folder/bin/sandstone"
+bin/share "$folder" "$pack/licences.txt"
+[ "$("$folder/bin/sandstone" --version)" = "sandstone $version (stable)" ] || { echo "The program does not say it is $version."; exit 1; }
+tar -C "$folder" --owner=0 --group=0 --numeric-owner --sort=name -cf "$pack/files.tar" bin share
+gzip -9 -c "$pack/files.tar" > "$out/Sandstone-linux-x86_64.tar.gz"
+zstd -q -19 "$pack/files.tar" -o "$out/Sandstone-linux-x86_64.tar.zst"
+echo "Made the Linux files of $version in $out"

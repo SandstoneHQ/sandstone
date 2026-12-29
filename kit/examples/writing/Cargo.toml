@@ -1,0 +1,16 @@
+[package]
+name = "writing"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sandstone-plugin = { path = "../.." }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

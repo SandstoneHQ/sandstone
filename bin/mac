@@ -1,0 +1,39 @@
+#!/bin/sh
+# Builds Sandstone on this Mac, puts it into Applications and opens it. Run it again after every change.
+#   sh bin/mac
+set -eu
+cd "$(dirname "$0")/.."
+[ "$(uname -s)" = Darwin ] || { echo "This is only for a Mac."; exit 1; }
+PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+if ! xcode-select -p >/dev/null 2>&1; then
+    echo "Apple's tools for building are missing. Run this, click Install, and then start this again:"
+    echo "  xcode-select --install"
+    exit 1
+fi
+if ! command -v cargo >/dev/null; then
+    echo "Rust is missing. Run this, and then start this again:"
+    echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
+    exit 1
+fi
+# Rune, which draws the window, needs 1.99. This one can be beside an older one that other projects use.
+rust=1.100.1
+new() { [ "$(printf '%s\n1.99\n' "$(cargo --version 2>/dev/null | awk '{ print $2 }')" | sort -V | head -1)" = 1.99 ]; }
+if ! new; then
+    export RUSTUP_TOOLCHAIN="$rust"
+    new || {
+        echo "This needs a newer Rust. Run this, and then start this again. Your other projects keep the one they have:"
+        echo "  rustup toolchain install $rust --profile minimal"
+        exit 1
+    }
+fi
+case "$(uname -m)" in arm64) kind=aarch64 ;; *) kind=x86_64 ;; esac
+echo "Building. The first time takes a while."
+OWN=1 MAC_KINDS="$kind" sh bin/pack
+osascript -e 'tell application "Sandstone" to quit' >/dev/null 2>&1 || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Sandstone >/dev/null || break; sleep 0.5; done
+at=/Applications
+[ -w "$at" ] || { at="$HOME/Applications"; mkdir -p "$at"; }
+rm -rf "$at/Sandstone.app"
+ditto target/pack/Sandstone.app "$at/Sandstone.app"
+open "$at/Sandstone.app"
+echo "Sandstone is in $at and open. Your notes stay when you build it again."

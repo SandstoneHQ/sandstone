@@ -1,0 +1,7 @@
+# Leave half the computer for everything else.
+[build]
+jobs = 12
+
+# Fetch Rune with the git program, which knows this computer's keys and URL rewrites.
+[net]
+git-fetch-with-cli = true

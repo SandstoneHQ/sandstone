@@ -1,0 +1,70 @@
+name: Packages
+# Builds what people download, on the oldest systems it has to run on. bin/release puts it online, from the computer that has the key.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/aarch64-apple-darwin
+            target/x86_64-apple-darwin
+          key: mac-${{ hashFiles('Cargo.lock') }}
+      - run: bin/pack
+      - name: MAC-01 it opens, draws and stays open
+        run: |
+          mkdir -p target/pictures
+          open target/pack/Sandstone.app
+          sleep 8
+          screencapture -x target/pictures/window.png || echo "No screen on this machine"
+          pgrep -x Sandstone
+      - name: MAC-02 it draws the sample notes as on Linux
+        run: |
+          # What people get can't draw without a window, and would open one.
+          CARGO_TARGET_DIR=target/tooling cargo build --release --features tooling
+          for scene in light dark light-tags light-date light-themes; do
+            target/tooling/release/sandstone --snap target/pictures/$scene.png --scene $scene --size 1280x820 --settle
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: target/release-files
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: target/pictures
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && sudo apt-get install -yq --no-install-recommends zstd
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/release
+          key: linux-${{ hashFiles('Cargo.lock') }}
+      - run: bin/pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: target/release-files
+          if-no-files-found: error

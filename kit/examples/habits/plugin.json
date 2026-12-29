@@ -1,0 +1,13 @@
+{
+  "id": "habits.sandstone",
+  "name": "Habits",
+  "version": "1.0.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "Do it every day, and see it grow.",
+  "icon": "flame",
+  "color": "#0f8a5f",
+  "page": true,
+  "block": "Habits",
+  "commands": [{ "id": "new", "name": "New habit" }]
+}

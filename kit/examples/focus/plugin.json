@@ -1,0 +1,15 @@
+{
+  "id": "focus.sandstone",
+  "name": "Focus",
+  "version": "1.0.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "Work on one thing for a while, take a break, and see where your time went.",
+  "icon": "target",
+  "color": "#b3472f",
+  "page": true,
+  "block": "Focus timer",
+  "commands": [{ "id": "start", "name": "Start to focus" }],
+  "wants": { "reminders": true },
+  "why": { "reminders": "To tell you that the time is over" }
+}

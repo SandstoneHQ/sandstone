@@ -1,0 +1,10 @@
+# Notifications that a Mac shows later, also when Sandstone is closed. The app itself has no unsafe code, so this is apart.
+[package]
+name = "later"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rune-objc = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }

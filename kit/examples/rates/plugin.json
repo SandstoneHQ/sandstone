@@ -1,0 +1,14 @@
+{
+  "id": "rates.sandstone",
+  "name": "Exchange rates",
+  "version": "1.0.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "What your money is worth elsewhere.",
+  "icon": "coins",
+  "color": "#1c6b74",
+  "page": true,
+  "block": "Exchange rate",
+  "wants": { "web": ["api.frankfurter.dev"] },
+  "why": { "web": "To get the rates of the European Central Bank" }
+}

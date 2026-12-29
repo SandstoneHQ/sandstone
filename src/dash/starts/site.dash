@@ -1,0 +1,23 @@
+dashboard "Website" {
+  refresh 1h
+
+  let all = days.results
+  number "Visitors" { show sum(all, visitors); width 4; trend all.visitors }
+  number "Pages seen" { show sum(all, pageviews); width 4; trend all.pageviews }
+  number "Pages for each visitor" { show round(sum(all, pageviews) / sum(all, visitors), 1); width 4 }
+
+  line "By day" { rows all; x date; y visitors, pageviews }
+  rank "Where they came from" { rows places.results; by source; show visitors; width 12 }
+
+  // Made-up numbers, to see how it looks.
+  from days { json { "results": [
+    { "date": "2026-12-16", "visitors": 820, "pageviews": 2010 }, { "date": "2026-12-17", "visitors": 910, "pageviews": 2204 },
+    { "date": "2026-12-18", "visitors": 1204, "pageviews": 3120 }, { "date": "2026-12-19", "visitors": 990, "pageviews": 2388 },
+    { "date": "2026-12-20", "visitors": 640, "pageviews": 1401 }, { "date": "2026-12-21", "visitors": 602, "pageviews": 1329 },
+    { "date": "2026-12-22", "visitors": 1011, "pageviews": 2560 }, { "date": "2026-12-23", "visitors": 1130, "pageviews": 2874 }
+  ] } }
+  from places { json { "results": [
+    { "source": "Google", "visitors": 3120 }, { "source": "Direct", "visitors": 1874 }, { "source": "Hacker News", "visitors": 1190 },
+    { "source": "GitHub", "visitors": 640 }, { "source": "Newsletter", "visitors": 483 }
+  ] } }
+}

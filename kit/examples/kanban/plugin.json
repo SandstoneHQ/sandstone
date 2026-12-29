@@ -1,0 +1,14 @@
+{
+  "id": "kanban.sandstone",
+  "name": "Kanban",
+  "version": "0.9.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "Move notes across a board.",
+  "icon": "kanban",
+  "color": "#3f51d8",
+  "page": true,
+  "folders": true,
+  "wants": { "notes": "change" },
+  "why": { "notes": "To show them as cards, and to move and add some." }
+}

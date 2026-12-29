@@ -1,0 +1,340 @@
+//! Boards on the screen: columns beside each other with cards that are dragged. Kanban, plugins, a board in a note and
+//! the picture of one all come through here. A plugin only says what is in which column, so a board with hundreds of
+//! cards is as quick as any other page.
+
+use std::collections::HashMap;
+
+use rune::{Color, El, Tx, col, el, icon, row, text};
+
+use super::kanban::{self, Board};
+use super::{Drop, On, dot, own_key};
+use crate::app::App;
+use crate::drag::{self, What};
+use crate::library::title;
+use crate::pieces::draw::{self, Ears};
+use crate::pieces::{Is, Piece, Slot};
+use crate::plug;
+use crate::plug::view::Ear;
+use crate::popup::{self, At, Menu};
+use crate::stage::{Stage, ring};
+use crate::store::Head;
+use crate::theme::{self, Theme};
+use crate::{icons, pictures, ui, when};
+
+/// So many cards of a column are drawn before somebody asks for all.
+const MOST: usize = 60;
+/// So many in a note, where there are words under the board.
+const FEW: usize = 6;
+const GAP: f32 = 10.0;
+const PAD: f32 = 12.0;
+
+#[derive(Clone, Copy)]
+enum Card<'a> {
+    Note(&'a Head),
+    /// One that a plugin drew, by its number.
+    Own(u64, &'a Piece),
+}
+
+impl Card<'_> {
+    fn num(&self) -> u64 {
+        match self { Card::Note(h) => h.id, Card::Own(n, _) => *n }
+    }
+}
+
+struct Lane<'a> {
+    id: &'a str,
+    name: &'a str,
+    stage: Option<Stage>,
+    cards: Vec<Card<'a>>,
+    /// What a plugin said about it.
+    piece: Option<&'a Piece>,
+}
+
+pub struct Lanes<'a> {
+    folder: Option<u64>,
+    all: Vec<Lane<'a>>,
+    ear: Option<&'a Ear>,
+}
+
+/// The board of a folder.
+pub fn of_notes<'a>(b: &'a Board) -> Lanes<'a> {
+    let all = b.lanes.iter().map(|l| Lane { id: &l.column.id, name: &l.column.name, stage: Some(l.column.stage), cards: l.cards.iter().map(|h| Card::Note(h)).collect(), piece: None }).collect();
+    Lanes { folder: b.folder, all, ear: None }
+}
+
+/// The one that a plugin drew. Notes that it may not read, or that are gone, are left out.
+pub fn of_piece<'a>(s: &'a App, p: &'a Piece, ear: &'a Ear) -> Lanes<'a> {
+    let folder = if let Is::Board { folder } = &p.is { *folder } else { None };
+    let kinds = || p.kids.iter().filter_map(|k| if let Is::Lane { name, stage, cards } = &k.is { Some((k, name, *stage, cards)) } else { None });
+    // Looked up one by one, a long board would go through all notes for each card.
+    let all: HashMap<u64, &Head> = if kinds().any(|k| k.3.iter().any(|c| matches!(c, Slot::Note(_)))) { s.notes.iter().filter(|h| h.trashed.is_none()).map(|h| (h.id, h)).collect() } else { HashMap::new() };
+    let (who, own) = (plug::who(&ear.id), plug::app_of(&ear.id).is_some());
+    let sees = |h: &&Head| own || s.note_level(&who, h) >= crate::agents::Level::Read;
+    let all = kinds().map(|(k, name, stage, cards)| Lane { id: &k.key, name, stage, piece: Some(k), cards: cards.iter().filter_map(|c| match c {
+        Slot::Note(n) => all.get(n).copied().filter(sees).map(Card::Note),
+        Slot::Own(i) => k.kids.get(*i).map(|p| Card::Own(ear.num(&p.drag), p)),
+    }).collect() }).collect();
+    Lanes { folder, all, ear: Some(ear) }
+}
+
+/// The plugin that drew the board on this page or in this block of the open note.
+fn from(s: &App, block: Option<u64>) -> Option<Ear> {
+    let id = match block {
+        None => s.plugs.by(s.plug_page()?)?.about.id.clone(),
+        Some(b) => plug::split(&s.doc.get(b).filter(|b| b.kind == crate::doc::Kind::Plug)?.edit.text).0.to_owned(),
+    };
+    s.plugs.get(&id)?.board(block)?;
+    Some(Ear::new(id, block, false))
+}
+
+/// The page that is open is a board.
+pub fn on_page(s: &App) -> bool {
+    !s.in_notes() && from(s, None).is_some()
+}
+
+/// This card is on the board that a plugin drew in this block.
+pub fn has(s: &App, block: u64, card: u64) -> bool {
+    from(s, Some(block)).and_then(|e| Some(of_piece(s, s.plugs.get(&e.id)?.board(Some(block))?, &e).all.iter().any(|l| l.cards.iter().any(|c| c.num() == card)))).unwrap_or(false)
+}
+
+/// Puts a card in a column, above another one or last.
+pub fn put(s: &mut App, block: Option<u64>, card: u64, lane: usize, before: Option<u64>, tx: &mut Tx) {
+    let Some(ear) = from(s, block) else { return kanban::put_in(s, block, card, lane, before, tx) };
+    let Some(p) = s.plugs.get(&ear.id).and_then(|p| p.board(block)) else { return };
+    let b = of_piece(s, p, &ear);
+    let name = |c: &Card| match c { Card::Note(h) => format!("{:x}", h.id), Card::Own(_, p) => p.drag.clone() };
+    let Some(l) = b.all.get(lane) else { return };
+    let Some((was, c)) = b.all.iter().enumerate().find_map(|(i, l)| Some((i, l.cards.iter().find(|c| c.num() == card)?))) else { return };
+    let rest: Vec<&Card> = l.cards.iter().filter(|c| c.num() != card).collect();
+    let at = before.and_then(|b| rest.iter().position(|c| c.num() == b)).unwrap_or(rest.len());
+    if was == lane && l.cards.iter().position(|c| c.num() == card) == Some(at) { return }
+    let (what, on, before) = (name(c), l.id.to_owned(), rest.get(at).map(|c| name(c)));
+    // It lies there at once, and the plugin says where it stays.
+    s.plugs.moved(&ear.id, block, &what, lane, before.as_deref());
+    let mut more = vec![("what", what.as_str()), ("on", on.as_str())];
+    if let Some(b) = &before { more.push(("before", b)) }
+    plug::tell(s, &ear.id, block, "drop", &more, tx.clock());
+}
+
+// What the keys do.
+
+/// The column of the card with the keyboard, its place there, and the cards of each column.
+fn here(s: &App, card: u64) -> Option<(usize, usize, Vec<Vec<u64>>)> {
+    let ear = from(s, None)?;
+    let b = of_piece(s, s.plugs.get(&ear.id)?.board(None)?, &ear);
+    let all: Vec<Vec<u64>> = b.all.iter().map(|l| l.cards.iter().map(Card::num).collect()).collect();
+    let (i, at) = all.iter().enumerate().find_map(|(i, l)| Some((i, l.iter().position(|c| *c == card)?)))?;
+    Some((i, at, all))
+}
+
+/// To the column `by` further on, where it goes last.
+pub fn shift(s: &mut App, card: u64, by: isize, tx: &mut Tx) -> bool {
+    let Some((lane, _, all)) = here(s, card) else { return false };
+    if let Some(to) = lane.checked_add_signed(by).filter(|to| *to < all.len()) { put(s, None, card, to, None, tx) }
+    follow(card, tx);
+    true
+}
+
+/// Up or down in its column.
+pub fn order(s: &mut App, card: u64, by: isize, tx: &mut Tx) -> bool {
+    let Some((lane, at, all)) = here(s, card) else { return false };
+    let ids = &all[lane];
+    if let Some(to) = at.checked_add_signed(by).filter(|to| *to < ids.len()) {
+        // Down is above the card after the next.
+        let before = if by < 0 { Some(ids[to]) } else { ids.get(to + 1).copied() };
+        put(s, None, card, lane, before, tx);
+    }
+    follow(card, tx);
+    true
+}
+
+fn follow(card: u64, tx: &mut Tx) {
+    let key = format!("n{card:x}");
+    tx.scroll_into_view(key.clone());
+    tx.focus_when_shown(key, true);
+}
+
+/// A new card in the column where the keyboard is, or in the first.
+pub fn add_here(s: &mut App, tx: &mut Tx) -> bool {
+    let at = tx.focused_path().and_then(|p| p.split('/').find_map(|p| p.strip_prefix("lane")?.parse().ok())).unwrap_or(0);
+    let Some(ear) = from(s, None) else { return false };
+    let what = s.plugs.get(&ear.id).and_then(|p| Some(p.board(None)?.kids.iter().filter(|k| matches!(k.is, Is::Lane { .. })).nth(at)?.press.clone())).unwrap_or_default();
+    if !what.is_empty() { ear.pressed(s, &what, tx) }
+    true
+}
+
+// Dragging.
+
+/// The place under the pointer, from the cards on the screen.
+pub fn aim(s: &mut App, card: u64, x: f32, y: f32, all: &[rune::ElementInfo]) -> bool {
+    let inside = |r: [f32; 4], x: f32, y: f32| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+    let block = s.apps.over;
+    let of = block.map(pictures::key);
+    let Some(page) = all.iter().find(|e| !e.exiting && e.key.as_deref() == Some(of.as_deref().unwrap_or(super::SCROLL))) else { return false };
+    if !inside(page.rect, x, y) {
+        return false;
+    }
+    // A column goes on to the bottom of the page.
+    let lane = all.iter().filter_map(|e| Some((e, own_key(e.key.as_deref()?, block)?.strip_prefix("lane")?.parse::<usize>().ok()?)))
+        .find(|(e, _)| x >= e.rect[0] - GAP / 2.0 && x < e.rect[0] + e.rect[2] + GAP / 2.0);
+    let Some((l, i)) = lane else { return false };
+    let mut cards: Vec<(f32, u64)> = all.iter().filter(|e| !e.exiting && e.path.starts_with(&l.path) && e.path.len() > l.path.len()).filter_map(|e| {
+        let n = u64::from_str_radix(own_key(e.key.as_deref()?, block)?.strip_prefix('n')?, 16).ok()?;
+        (n != card).then_some((e.rect[1] + e.rect[3] / 2.0, n))
+    }).collect();
+    cards.sort_by(|a, b| a.0.total_cmp(&b.0));
+    s.apps.drop = Some(Drop::Lane(i, cards.into_iter().find(|c| y < c.0).map(|c| c.1)));
+    true
+}
+
+/// How far one column is from the next where `w` is as wide as the page.
+pub fn step(s: &App, w: f32) -> f32 {
+    GAP + if s.phone.get() { (w * 0.78).round().min(340.0) } else { 230.0 }
+}
+
+// Drawing.
+
+/// A page that is a board. What isn't a column is in a line above them.
+pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
+    let b = of_piece(s, p, ear);
+    let above: Vec<El> = p.kids.iter().filter(|k| !matches!(k.is, Is::Lane { .. } | Is::Bar)).map(|k| draw::view(s, t, k, 260.0, ear)).collect();
+    let top = if above.is_empty() { 0.0 } else { 44.0 };
+    let above = (top > 0.0).then(|| row().key("boards").w_full().h(top).px(PAD).scroll_x().gap(6.0).items_center().children(above));
+    let room = (room.0, room.1 - top);
+    let whole = |all: El| match above { Some(p) => col().w_full().grow(1.0).min_h(0.0).child(p).child(all), None => all };
+    if t.phone {
+        // One column, and enough of the next to see that there is one.
+        let lanes = draw(s, t, &b, (room.0 * 0.78).round().min(340.0), On::PAGE).min_h(room.1 - 1.0).px(PAD).pt(4.0).pb(crate::phone::end(s));
+        return whole(super::scroll(lanes).scroll_xy().scroll_snap_type(rune::ScrollSnapType::Mandatory(rune::ScrollSnapAxis::X)).scroll_padding_sides([0.0, PAD, 0.0, PAD]));
+    }
+    let n = b.all.len().max(1) as f32;
+    let w = ((room.0 - 2.0 * PAD - (n - 1.0) * GAP) / n).floor().clamp(230.0, 340.0);
+    let lanes = draw(s, t, &b, w, On::PAGE).min_h(room.1).px(PAD).pt(4.0).pb(28.0);
+    whole(super::scroll(lanes).scroll_xy())
+}
+
+/// One among other things on a page, or in a note, `w` wide.
+pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear) -> El {
+    let b = of_piece(s, p, ear);
+    let n = b.all.len().max(1) as f32;
+    let each = ((w - (n - 1.0) * 6.0) / n).floor().clamp(158.0, 340.0);
+    el().w_full().scroll_x().child(draw(s, t, &b, each, On { block: ear.at, live: !ear.deaf }))
+}
+
+/// The columns beside each other.
+pub fn draw(s: &App, t: Theme, b: &Lanes, w: f32, on: On) -> El {
+    row().gap(if on.block.is_some() { 6.0 } else { GAP }).items_start().children(b.all.iter().enumerate().map(|(i, l)| lane(s, t, b, i, l, w, on)))
+}
+
+fn lane(s: &App, t: Theme, b: &Lanes, i: usize, l: &Lane, w: f32, on: On) -> El {
+    let to = on.drop(s);
+    let here = matches!(to, Some(Drop::Lane(at, _)) if *at == i);
+    let menu = b.ear.filter(|e| !e.deaf).and_then(|e| Some((e, l.piece?.kids.iter().find(|k| matches!(k.is, Is::Menu { .. }))?))).map(|(ear, m)| {
+        let (open, ear, key) = (ear.is_open(s, &m.key), ear.clone(), m.key.clone());
+        el().key(Ears::key(&ear, &key)).size(if t.phone { 42.0 } else { 26.0 }, if t.phone { 40.0 } else { 26.0 }).radius(6.0).center().hover_fill(t.chosen).group_opacity(if open || t.phone { 1.0 } else { 0.0 }, 1.0)
+            .role("button").label(if m.label.is_empty() { format!("Change {}", l.name) } else { m.label.clone() }).focusable(true).focus_ring(2.0, 0.0, t.ink)
+            .on_press(move |s: &mut App, tx: &mut Tx| ear.opens(s, &key, tx))
+            .child(icon(&icons::MORE, 16.0).color(t.soft))
+    });
+    let head = row().w_full().h(if t.phone { 38.0 } else { 32.0 }).pl(5.0).pr(1.0).gap(8.0).items_center().children(l.stage.map(|x| ring(x, 14.0, t)))
+        .child(text(l.name.to_owned()).font(theme::UI_STRONG).color(t.ink).shrink().min_w(0.0).truncate())
+        .child(text(l.cards.len().to_string()).font(theme::UI).color(t.soft).grow(1.0)).children(menu);
+    let all = s.apps.long.contains(l.id);
+    let shown = if all { l.cards.len() } else { if on.block.is_some() { FEW } else { MOST }.min(l.cards.len()) };
+    // The line shows where a card would go.
+    let mark = || el().key("drop").absolute(0.0, -5.0).w(w - 16.0).h(2.0).radius(1.0).fill(t.ink);
+    let cards = l.cards[..shown].iter().map(|c| {
+        let e = card(s, t, b, c, i, w, on);
+        if matches!(to, Some(Drop::Lane(at, Some(before))) if *at == i && *before == c.num()) { e.child(mark()) } else { e }
+    });
+    let rest = l.cards.len() - shown;
+    let id = l.id.to_owned();
+    let more = (rest > 0).then(|| ui::plain(t, on.key(format_args!("rest{i}")), &format!("{rest} more")).w_full()
+        .on_press(move |s: &mut App| {
+            s.apps.long.insert(id.clone());
+        }));
+    let last = matches!(to, Some(Drop::Lane(at, None)) if *at == i);
+    let new = || row().key(on.key(format_args!("new{i}"))).w_full().h(if on.block.is_some() { 32.0 } else { t.tall(32.0) }).px(7.0).gap(8.0).items_center().radius(8.0).hover_fill(t.chosen)
+        .role("button").label(format!("New card in {}", l.name)).focusable(true).focus_ring(2.0, 0.0, t.ink)
+        .child(icon(&icons::PLUS, 16.0).color(t.soft)).child(text("New").font(theme::UI).color(t.soft));
+    let new = match (b.ear, l.piece) {
+        (Some(ear), Some(p)) => (!p.press.is_empty() && !ear.deaf).then(|| { let (ear, what) = (ear.clone(), p.press.clone()); new().on_press(move |s: &mut App, tx: &mut Tx| ear.pressed(s, &what, tx)) }),
+        // Somebody who only reads can't add one.
+        _ => (on.live || on.block.is_none()).then(|| new().on_press(move |s: &mut App, tx: &mut Tx| { let f = super::inset::folder_of(s, on.block, super::Id::Kanban); kanban::add(s, f, i, tx) })),
+    };
+    let new = match new { Some(e) => Some(e.children(last.then(mark))), None => last.then(|| el().w_full().h(2.0).child(mark())) };
+    let fill = if here { t.chosen } else if t.dark { t.bg } else { t.wash };
+    col().key(on.key(format_args!("lane{i}"))).w(w).min_w(w).pt(6.0).px(8.0).pb(8.0).gap(8.0).radius(12.0).fill(fill).hover_group_pointer().scroll_snap_align_xy(rune::ScrollSnapAlign::Start, rune::ScrollSnapAlign::None).scroll_snap_stop(rune::ScrollSnapStop::Always)
+        .role("group").label(format!("{}, {}", l.name, l.cards.len()))
+        .child(head).children(cards).children(more).children(new)
+}
+
+/// A card by itself, among other things that a plugin drew.
+pub fn alone(s: &App, t: Theme, h: &Head, w: f32, ear: &Ear) -> El {
+    let b = Lanes { folder: None, all: Vec::new(), ear: Some(ear) };
+    card(s, t, &b, &Card::Note(h), 0, w, On { block: ear.at, live: !ear.deaf })
+}
+
+fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> El {
+    let (live, n) = (at.live, c.num());
+    let wide = t.phone && live && at.block.is_none();
+    let (name, what) = match c { Card::Note(h) => (title(h).to_owned(), What::Note(n)), Card::Own(_, p) => (p.label.clone(), What::Plug(n)) };
+    let moves = match c { Card::Note(_) => true, Card::Own(_, p) => !p.drag.is_empty() };
+    let on = (live && moves && lane + 1 < b.all.len() && !(t.phone && at.block.is_some())).then(|| {
+        // A finger can't point at a card to see it.
+        let (x, y, size, seen) = if wide { (w - 60.0, 0.0, 42.0, 1.0) } else { (w - 47.0, 7.0, 24.0, 0.0) };
+        el().absolute(x, y).size(size, size).radius(6.0).center().fill(if seen > 0.0 { Color::TRANSPARENT } else { t.lift }).hover_fill(t.chosen).group_opacity(seen, 1.0)
+            .key(at.key(format_args!("mv{n:x}"))).role("button").label(format!("Move {name} to the next column")).help("Move to the next column")
+            .on_press(move |s: &mut App, tx: &mut Tx| put(s, at.block, n, lane + 1, None, tx))
+            .child(icon(&icons::RIGHT, if size > 40.0 { 18.0 } else { 15.0 }).color(t.soft))
+    });
+    let held = matches!(&s.hand, Some(h) if h.what == what);
+    let near = if t.dark { 0.0 } else { 0.05 };
+    let e = col().key(at.key(format_args!("n{n:x}"))).w_full().px(12.0).pt(10.0).pb(11.0).radius(10.0).fill(t.lift).border(1.0, t.hair)
+        .shadow(1.0, 2.0, Color::BLACK.alpha(near)).hover_border(if t.dark { t.line } else { t.soft.alpha(0.45) })
+        .hover_group_pointer().opacity(if held && live { 0.4 } else { 1.0 });
+    let e = match c {
+        Card::Note(h) => e.child(text(name.clone()).font(theme::UI_STRONG).color(t.ink).w_full().max_lines(3).pr(if wide { 28.0 } else { 0.0 }))
+            .children((!h.preview.is_empty()).then(|| text(h.preview.clone()).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).mt(3.0)))
+            .children(foot(s, t, b, h)),
+        Card::Own(_, p) => {
+            let Some(ear) = b.ear else { return e };
+            // The way to the next column lies over its corner.
+            e.child(col().w_full().gap(p.gap).pr(if wide { 28.0 } else { 0.0 }).children(p.kids.iter().map(|k| draw::view(s, t, k, w - 42.0, ear))))
+        }
+    };
+    if !live {
+        return e;
+    }
+    let e = match c {
+        Card::Note(_) => e.role("button").label(name.clone()).focusable(true).focus_ring(2.0, 0.0, t.ink)
+            .on_press(move |s: &mut App, tx: &mut Tx| s.read_note(n, tx))
+            .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id: n, at: At::Point([p.x, p.y]) }, tx)),
+        Card::Own(_, p) => {
+            let e = e.label(name.clone()).focusable(true).focus_ring(2.0, 0.0, t.ink);
+            match (b.ear, p.press.is_empty()) {
+                (Some(ear), false) => { let (ear, what) = (ear.clone(), p.press.clone()); e.role("button").on_press(move |s: &mut App, tx: &mut Tx| ear.pressed(s, &what, tx)) }
+                _ => e.role("group"),
+            }
+        }
+    }.children(on);
+    if moves { drag::source(t, e, what, move |_| name.clone()) } else { e }
+}
+
+/// The day, the folder and the people of a note.
+fn foot(s: &App, t: Theme, b: &Lanes, h: &Head) -> Option<El> {
+    let date = h.date.map(|d| text(when::date_words(d, when::today(s.offset))).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate());
+    let given = crate::given::on(s, h);
+    let from = (h.folder != b.folder || h.folder.is_none()).then(|| {
+        let name = s.folder_name(h.folder).to_owned();
+        let d = dot(s.tint(h.folder, t), 8.0);
+        // Beside a date and some faces there is no room for its name.
+        if h.date.is_some() && given.len() > 1 {
+            return row().size(16.0, 20.0).center().help(name).child(d);
+        }
+        row().gap(6.0).items_center().min_w(0.0).shrink().child(d).child(text(name).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate())
+    });
+    let faces = (!given.is_empty()).then(|| crate::given::faces(s, t, t.lift, &given, 20.0, match (date.is_some(), given.len()) { (true, 3..) => 1, (true, _) => 2, _ => 3 }).help(given.iter().map(|p| s.called(*p)).collect::<Vec<_>>().join(", ")));
+    (date.is_some() || from.is_some() || faces.is_some()).then(|| row().w_full().mt(8.0).h(20.0).gap(10.0).items_center().children(date).children(from)
+        .child(el().grow(1.0)).children(faces.map(|f| f.shrink_by(0.0))))
+}

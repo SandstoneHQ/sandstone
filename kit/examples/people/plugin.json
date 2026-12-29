@@ -1,0 +1,14 @@
+{
+  "id": "people.sandstone",
+  "name": "People",
+  "version": "0.9.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "Clients, florists, the plumber.",
+  "icon": "people",
+  "color": "#b5486b",
+  "page": true,
+  "folders": true,
+  "wants": { "people": "change" },
+  "why": { "people": "To show them with how to reach them, and to add some." }
+}

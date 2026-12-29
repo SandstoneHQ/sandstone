@@ -1,0 +1,134 @@
+//! Our dates in somebody's own calendar: a private link that Google, Outlook or Apple asks for now and then.
+//!
+//! The server doesn't know how notes are put together, so while there is such a link the app sends the titles and days
+//! of the notes with a date, and nothing else of them. Without a link nothing is sent, and the server forgets the list.
+
+use rune::Tx;
+use rune_json::{Value, json};
+
+use super::outside::here;
+use super::ics::moment;
+use crate::app::App;
+use crate::library::title;
+use crate::store::Write;
+use crate::sync::line::Now;
+use crate::sync::wire::Link;
+
+/// The setting with the mark of what this device sent last.
+const SENT: &str = "calendar-sent";
+/// So long after a change it is sent, so that somebody who is typing a title sends it once.
+const AFTER: f64 = 10.0;
+/// As many as the server takes.
+const MOST: usize = 20_000;
+
+#[derive(Default)]
+pub struct Ours {
+    /// Something may have changed, and since when.
+    pub late: Option<f64>,
+    /// What was last sent from here, and whether that was read from the disk.
+    sent: Option<String>,
+    read: bool,
+    busy: bool,
+    /// As it was when somebody last looked: the version of the list, and the links.
+    seen: Option<(u64, usize)>,
+}
+
+/// Every note with a day. A time is sent as the moment it is here, so nobody else has to know where that is.
+pub fn dates(s: &App) -> Value {
+    let mut all: Vec<&crate::store::Head> = s.notes.iter().filter(|h| h.trashed.is_none() && h.date.is_some()).collect();
+    all.sort_by_key(|h| (h.date, h.id));
+    // The newest are what somebody looks for.
+    let skip = all.len().saturating_sub(MOST);
+    Value::from(all[skip..].iter().filter_map(|h| {
+        let d = h.date?;
+        let words: String = title(h).chars().take(300).collect();
+        let mut v = vec![("note".to_owned(), Value::from(h.id.to_string())), ("title".to_owned(), Value::from(words)), ("day".to_owned(), Value::from(d.day))];
+        v.extend(d.minute.map(|m| ("at".to_owned(), Value::from(moment(d.day * 86_400 + i64::from(m) * 60, &here)))));
+        Some(Value::from(v.into_iter().collect::<Vec<(String, Value)>>()))
+    }).collect::<Vec<_>>())
+}
+
+pub fn links(s: &App) -> &[Link] {
+    s.me().map_or(&[], |m| &m.links)
+}
+
+pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) {
+    let n = links(s).len();
+    if n == 0 || s.is_client() || !s.me().is_some_and(|m| m.plus) {
+        s.apps.ours.seen = None;
+        return;
+    }
+    // A device that is behind would send what was there before.
+    if s.sync.now != Now::Here || s.sync.is_merging() || s.apps.ours.busy {
+        return;
+    }
+    let now = Some((s.rows_version, n));
+    if s.apps.ours.seen != now {
+        s.apps.ours.seen = now;
+        s.apps.ours.late.get_or_insert(clock + if s.apps.ours.read { AFTER } else { 1.0 });
+    }
+    let Some(at) = s.apps.ours.late else { return };
+    if clock + 1e-4 < at {
+        tx.wake_at(at);
+        return;
+    }
+    s.apps.ours.late = None;
+    if !std::mem::replace(&mut s.apps.ours.read, true) {
+        s.apps.ours.sent = s.saver.hand().with(|x| x.setting(SENT)).ok().flatten();
+    }
+    send(s);
+}
+
+/// Sends them if they are not what was sent last. Another device sends the same, so nothing goes back and forth.
+fn send(s: &mut App) {
+    let all = dates(s);
+    let who: String = links(s).iter().map(|l| format!("{} ", l.id)).collect();
+    let mark = crate::sync::line::hash(format!("{who}{}", rune_json::to_string(&all).unwrap_or_default()).as_bytes());
+    if s.apps.ours.sent.as_ref() == Some(&mark) {
+        return;
+    }
+    s.apps.ours.busy = true;
+    s.call("PUT", "/calendars/dates".into(), Some(json!({ "dates": all })), move |s, r, tx| {
+        s.apps.ours.busy = false;
+        match r {
+            Ok(_) => {
+                s.saver.write(Write::Setting(SENT, mark.clone()));
+                s.apps.ours.sent = Some(mark);
+                tx.request_poll();
+            }
+            // Nobody answers, or something is wrong there. It is tried again.
+            Err(f) if f.code == 0 || f.code >= 500 || f.code == 429 => {
+                let at = tx.clock() + 60.0;
+                s.apps.ours.late = Some(at);
+                tx.wake_at(at);
+            }
+            Err(_) => {}
+        }
+    });
+}
+
+/// Makes a link for all spaces, or for one.
+pub fn make(s: &mut App, space: Option<i64>) {
+    s.call("POST", "/calendars".into(), Some(json!({ "space": space.unwrap_or(0).to_string() })), move |s, r, tx| {
+        super::connect::made(s, r.as_ref().err().map(|f| f.words.clone()));
+        if let Ok(v) = r {
+            // The server tells it too, a moment later.
+            let l = Link { id: crate::sync::wire::id(&v, "id"), space, url: crate::sync::wire::text(&v, "url") };
+            if let Some(m) = s.sync.me.as_mut() {
+                m.links.retain(|x| x.id != l.id);
+                m.links.push(l);
+            }
+            tx.request_poll();
+        }
+    });
+}
+
+pub fn unmake(s: &mut App, id: i64) {
+    s.call("DELETE", format!("/calendars/{id}"), None, move |s, r, tx| match r {
+        Ok(_) => {
+            if let Some(m) = s.sync.me.as_mut() { m.links.retain(|x| x.id != id) }
+            s.say("Nobody can use that link any more", None, tx);
+        }
+        Err(f) => s.say(f.words, None, tx),
+    });
+}

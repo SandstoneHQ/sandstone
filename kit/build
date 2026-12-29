@@ -1,0 +1,32 @@
+#!/bin/sh
+# kit/build guide      Makes a plugin the way the guide says.
+# kit/build [names]   Tests the examples, builds them, and puts ours where Sandstone finds them.
+# kit/build sums      What the examples and the kit are made of, to see whether they have to be built again.
+# With the ordinary Rust from rustup: rustup target add wasm32-unknown-unknown
+set -eu
+cd "$(dirname "$0")"
+T="${CARGO_TARGET_DIR:-$PWD/target}"
+sums() { cat Cargo.toml src/*.rs examples/*/Cargo.toml examples/*/plugin.json examples/*/src/*.rs | sha256sum | cut -d" " -f1; }
+if [ "${1:-}" = sums ]; then sums; exit; fi
+# The code in the guide, in a folder made for somebody who begins: it is built and its tests pass.
+if [ "${1:-}" = guide ]; then
+    d=$(mktemp -d)
+    trap 'rm -rf "$d"' EXIT
+    "${SANDSTONE:-sandstone}" plugin new "$d/water" >/dev/null
+    (cd "$d/water" && CARGO_TARGET_DIR="$T/new" cargo test --quiet 2>&1 | grep "test result")
+    # Every line of the two pieces of code that make a whole plugin stands four in.
+    awk '/^## The code/{on=1} /^## Tests/{on=1} on&&/^    /{print substr($0,5);seen=1;next} on&&/^$/{if(seen)print"";next} on&&seen{on=0;seen=0}' GUIDE.md > "$d/water/src/lib.rs"
+    (cd "$d/water" && CARGO_TARGET_DIR="$T/new" cargo test 2>&1 | grep -E "^(error|warning)|test result" && CARGO_TARGET_DIR="$T/new" RUSTC="${WASM_RUSTC:-rustc}" RUSTFLAGS="${WASM_FLAGS:-}" cargo build --quiet --release --target wasm32-unknown-unknown)
+    "${SANDSTONE:-sandstone}" plugin check "$T/new/wasm32-unknown-unknown/release/water.wasm"
+    exit
+fi
+for n in ${*:-$(ls examples)}; do
+    (cd "examples/$n" && CARGO_TARGET_DIR="$T/$n" cargo test --quiet 2>&1 | grep -E "^(error|warning|thread)|panicked|FAILED" || true)
+    (cd "examples/$n" && CARGO_TARGET_DIR="$T/$n" RUSTC="${WASM_RUSTC:-rustc}" RUSTFLAGS="${WASM_FLAGS:-} --remap-path-prefix=$HOME=" cargo build --quiet --release --target wasm32-unknown-unknown)
+    f=$(ls "$T/$n"/wasm32-unknown-unknown/release/*.wasm | head -1)
+    to=../assets/plugins
+    mkdir -p "$to"
+    cp "$f" "$to/$n.wasm"
+    ls -l "$to/$n.wasm" | awk '{print $5, $NF}'
+done
+[ $# != 0 ] || sums > ../assets/plugins/made-from

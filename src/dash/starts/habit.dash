@@ -1,0 +1,11 @@
+dashboard "Habits" {
+  // It reads the table above it. The first column is the day, and the others are what you count.
+  from t { table }
+
+  if t == nothing {
+    note "Write a table above this, with a day in each row and a column for what you count, such as Day and Minutes."
+  } else {
+    line "By day" { rows t }
+    table "All days" { rows reverse(t); most 14 }
+  }
+}

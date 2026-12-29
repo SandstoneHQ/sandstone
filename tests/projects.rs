@@ -1,0 +1,225 @@
+//! Folders that are projects: the page about each, and the one with all of them.
+
+mod common;
+
+use common::*;
+use rune::Key;
+use sandstone::app::App;
+use sandstone::apps::Page as Shown;
+use sandstone::library::Scope;
+use sandstone::phone::{self, Stop};
+use sandstone::project::{self, Health, Thing};
+use sandstone::store::Sqlite;
+use sandstone::{sample, starter};
+
+struct Dir(std::path::PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Dir {
+        let d = std::env::temp_dir().join(format!("sandstone-projects-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        Dir(d)
+    }
+
+    fn db(&self) -> std::path::PathBuf {
+        self.0.join("notes.db")
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn rect(p: &Page, key: &str) -> [f32; 4] {
+    p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is not on screen")).rect
+}
+
+/// Four projects of somebody who plans weddings. Mila is a guest in the first.
+fn weddings() -> Page {
+    let mut p = Page::new(sample::app());
+    p.rt = runtime(sample::work());
+    p.rt.update(|s, _| sample::project(s));
+    settle(&mut p);
+    p
+}
+
+fn settle(p: &mut Page) {
+    p.frames(3);
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    p.frames(3);
+}
+
+fn folder(p: &Page, name: &str) -> u64 {
+    p.rt.state.folders.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("no folder {name}")).id
+}
+
+fn open(p: &mut Page, name: &str) -> u64 {
+    let id = folder(p, name);
+    p.click(&format!("folder{id:x}"));
+    settle(p);
+    id
+}
+
+fn has(p: &Page, key: &str) -> bool {
+    p.rt.elements().into_iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+}
+
+fn task(p: &Page, words: &str) -> String {
+    let t = p.rt.state.apps.tasks.all.iter().find(|t| t.data.text == words).unwrap_or_else(|| panic!("no task {words}"));
+    format!("tick{:x}", t.data.id)
+}
+
+fn words(p: &Page, i: usize) -> &str {
+    &p.rt.state.apps.tasks.all[i].data.text
+}
+
+#[test]
+fn a_project_says_how_it_goes() {
+    let mut p = weddings();
+    let id = open(&mut p, "Mila and Jonas");
+    assert_eq!(p.rt.state.apps.page, Shown::Project(id));
+    assert!(has(&p, "list") && has(&p, "event3b6") && has(&p, "project-board") && has(&p, "file2"), "beside the list of its notes");
+    let x = project::facts(&p.rt.state, id);
+    let today = p.rt.state.wall().day();
+    assert_eq!((x.end, x.open, x.late_all), (Some(today + 159), 5, 2));
+    assert_eq!(x.late.iter().map(|i| words(&p, *i)).collect::<Vec<_>>(), ["Pay the florist\u{2019}s deposit"]);
+    // What waits for the guest is there once, the late one on top.
+    let [(7, waits)] = &x.waits[..] else { panic!("{:?}", x.waits) };
+    assert_eq!(waits.iter().map(|i| words(&p, *i)).collect::<Vec<_>>(), ["Send the final guest list", "Choose peonies or ranunculus", "Who sits next to Aunt Vera?"]);
+    let next: Vec<(i32, &str)> = x.next.iter().map(|(d, n)| (d - today, match n { Thing::Task(i) => words(&p, *i), Thing::Note(id) => p.rt.state.note(*id).unwrap().title.as_str() })).collect();
+    assert_eq!(next, [(6, "Tasting with the caterer"), (12, "Book the minibus from the station"), (159, "The day")]);
+    assert_eq!([0, 1, -1, 5, -3].map(|d| project::left(today + d, today)), ["Today", "Tomorrow", "Yesterday", "5 days to go", "3 days ago"]);
+}
+
+#[test]
+fn what_is_done_there_is_done_in_the_notes() {
+    let mut p = weddings();
+    let id = open(&mut p, "Mila and Jonas");
+    let k = task(&p, "Pay the florist\u{2019}s deposit");
+    p.click(&k);
+    settle(&mut p);
+    assert_eq!(project::facts(&p.rt.state, id).late_all, 1);
+    assert!(has(&p, &k), "it stays until the page is opened again");
+    // A note opens from it, and one button leads back: the one over the note.
+    p.click("event3b6");
+    settle(&mut p);
+    assert!(p.rt.state.in_notes() && p.rt.state.open.as_ref().is_some_and(|h| h.title == "The day"));
+    assert!(!has(&p, "project-page"));
+    p.click("way-back");
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Project(id));
+    assert!(!has(&p, &k));
+    // One from the list too.
+    p.click("n3b8");
+    settle(&mut p);
+    assert!(p.rt.state.in_notes() && p.rt.state.open.as_ref().is_some_and(|h| h.title == "Flowers"));
+    // Then it is the flag over the list.
+    assert!(!has(&p, "way-back"));
+    p.click("project-page");
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Project(id));
+}
+
+#[test]
+fn one_word_about_it_is_kept() {
+    let dir = Dir::new("project");
+    let mut p = Page::new(sample::app());
+    p.rt = runtime(App::new(Box::new(Sqlite::open(&dir.db()).unwrap())));
+    p.rt.update(|s, _| { s.welcome = false; let id = s.add_folder("Boat", None); s.go(Scope::Folder(id)); });
+    p.frames(3);
+    let id = folder(&p, "Boat");
+    // From its menu, and it is shown at once.
+    p.click("folder-menu");
+    p.frames(3);
+    p.click("m-project");
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Project(id));
+    let said = |p: &Page| p.rt.state.folder(id).unwrap().project;
+    assert_eq!(said(&p), Some(Health::Unsaid));
+    p.click("careful");
+    assert_eq!(said(&p), Some(Health::Careful));
+    p.click("careful");
+    assert_eq!(said(&p), Some(Health::Unsaid), "pressed again it says nothing");
+    p.click("stuck");
+    settle(&mut p);
+    p.rt = runtime(App::new(Box::new(Sqlite::open(&dir.db()).unwrap())));
+    p.frames(3);
+    assert_eq!(said(&p), Some(Health::Stuck));
+    // Only notes again, and the page goes with it.
+    p.rt.update(move |s, _| s.go(Scope::Folder(id)));
+    p.frames(3);
+    p.click("folder-menu");
+    p.frames(3);
+    p.click("m-project");
+    settle(&mut p);
+    assert_eq!((said(&p), p.rt.state.apps.page), (None, Shown::Notes));
+    assert!(!has(&p, "side-projects"));
+}
+
+#[test]
+fn all_of_them_the_next_to_end_on_top() {
+    let mut p = weddings();
+    p.click("side-projects");
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Projects);
+    let names = ["Oak Hill summer party", "Mila and Jonas", "Eva and Luka", "Sara and Tom"];
+    let y: Vec<f32> = names.iter().map(|n| rect(&p, &format!("project{:x}", folder(&p, n)))[1]).collect();
+    assert!(y.windows(2).all(|w| w[0] < w[1]), "what is over comes last: {y:?}");
+    let id = folder(&p, "Eva and Luka");
+    p.click(&format!("project{id:x}"));
+    settle(&mut p);
+    assert_eq!((p.rt.state.apps.page, p.rt.state.scope), (Shown::Project(id), Scope::Folder(id)));
+    p.key(Key::Escape);
+    p.typed("gj");
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Projects, "G J from anywhere");
+    // One that is deleted isn't there any more, and its page isn't either.
+    p.rt.update(move |s, tx| { s.go(Scope::Folder(id)); s.remove_folders(&[id], true, tx); });
+    settle(&mut p);
+    assert!(p.rt.state.in_notes());
+}
+
+#[test]
+fn on_a_phone_it_is_above_the_notes() {
+    let mut p = weddings();
+    let mut rt = sized(sample::work(), (390.0, 844.0));
+    rt.update(|s, _| { sample::project(s); phone::begin(s); });
+    p.rt = rt;
+    p.wait(0.8);
+    let id = folder(&p, "Mila and Jonas");
+    p.rt.update(move |s, _| s.go(Scope::Folder(id)));
+    p.wait(0.8);
+    settle(&mut p);
+    assert_eq!(p.rt.state.trail.here(), Stop::List(Scope::Folder(id)), "its notes, as with any folder");
+    p.click("project-open");
+    p.wait(0.8);
+    settle(&mut p);
+    assert_eq!(p.rt.state.trail.here(), Stop::App(Shown::Project(id)));
+    let r = rect(&p, "event3b7");
+    assert!(r[0] >= 0.0 && r[0] + r[2] <= 390.0, "{r:?}");
+    p.click("event3b7");
+    p.wait(0.8);
+    settle(&mut p);
+    assert_eq!(p.rt.state.trail.here(), Stop::Note(0x3b7));
+    for to in [Stop::App(Shown::Project(id)), Stop::List(Scope::Folder(id)), Stop::Home] {
+        p.rt.update(|s, tx| { phone::back(s, tx); });
+        p.wait(0.8);
+        assert_eq!(p.rt.state.trail.here(), to);
+    }
+}
+
+#[test]
+fn the_next_one_is_a_project_too() {
+    let mut p = weddings();
+    let id = open(&mut p, "Mila and Jonas");
+    p.rt.update(move |s, tx| starter::open(s, id, tx));
+    p.frames(3);
+    p.typed("Iva and Petar");
+    p.key(Key::Enter);
+    settle(&mut p);
+    let new = folder(&p, "Iva and Petar");
+    assert_eq!(p.rt.state.apps.page, Shown::Project(new));
+    assert_eq!(p.rt.state.folder(new).unwrap().project, Some(Health::Unsaid), "how the old one goes says nothing about it");
+}

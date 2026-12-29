@@ -1,0 +1,9 @@
+dashboard "Exchange rates" {
+  refresh 6h
+  from usd "Dollar" { get https://api.frankfurter.dev/v2/rates?from={date(-30)}&base=EUR&quotes=USD }
+  from gbp "Pound" { get https://api.frankfurter.dev/v2/rates?from={date(-30)}&base=EUR&quotes=GBP }
+
+  number "One euro in dollars" { show round(last(usd).rate, 4); was round(first(usd).rate, 4); trend usd.rate; format 4; good none; width 6 }
+  number "One euro in pounds" { show round(last(gbp).rate, 4); was round(first(gbp).rate, 4); trend gbp.rate; format 4; good none; width 6 }
+  line "Dollars for one euro" { rows usd; x date; y rate; format 4 }
+}

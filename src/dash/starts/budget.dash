@@ -1,0 +1,14 @@
+dashboard "Budget" {
+  // It reads the table above it, with the columns What and Cost.
+  from t { table }
+
+  if t == nothing {
+    note "Write a table above this with two columns, What and Cost."
+  } else {
+    number "Together" { show sum(t, Cost); width 4 }
+    number "The most" { show max(t, Cost); width 4 }
+    number "Things" { show count(t); width 4 }
+    pie "Where it goes" { rows t; by What; show Cost }
+    rank "Most first" { rows t; by What; show Cost; sort Cost }
+  }
+}

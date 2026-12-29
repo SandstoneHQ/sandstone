@@ -1,0 +1,31 @@
+dashboard "The office" {
+  // Everything here is drawn by hand: rows, boxes, circles, lines and words.
+
+  component room {
+    prop name
+    prop people = 0
+    prop seats = 1
+    box pad 14 radius 10 fill wash w 180 grow 1 gap 10 {
+      row align between {
+        text name bold
+        text "{people} of {seats}" color soft size 13
+      }
+      row gap 5 wrap {
+        for i in range(seats) { dot r 6 color if(i < people, "accent", "line") }
+      }
+    }
+  }
+
+  row gap 10 wrap across stretch {
+    for r in rooms { room name r.name people r.people seats r.seats }
+  }
+  layer 300 76 {
+    stroke [[4, 68], [80, 52], [150, 58], [220, 36], [296, 28]] thick 3 color accent
+    text "People here through the week" x 4 y 0 size 13 color soft
+  }
+
+  // Made-up numbers, to see how it looks.
+  from rooms { json [
+    { "name": "Studio", "people": 6, "seats": 8 }, { "name": "Library", "people": 2, "seats": 4 }, { "name": "Kitchen", "people": 5, "seats": 6 }
+  ] }
+}

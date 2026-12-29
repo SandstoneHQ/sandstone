@@ -1,0 +1,27 @@
+dashboard "Subscriptions" {
+  refresh 1h
+
+  let now = last(periods)
+  let then = first(periods)
+
+  // Polar counts in cents.
+  number "Each month" { show now.monthly_recurring_revenue / 100; was then.monthly_recurring_revenue / 100; format usd; trend periods.monthly_recurring_revenue }
+  number "Customers" { show now.active_subscriptions; was then.active_subscriptions; trend periods.active_subscriptions }
+  number "Orders" { show sum(periods.orders); trend periods.orders }
+  number "Income" { show sum(periods.revenue) / 100; format usd; trend periods.revenue }
+
+  area "Monthly income" { rows periods; x timestamp; y "Each month" monthly_recurring_revenue / 100; format usd }
+  bar "Orders by day" { rows periods; x timestamp; y orders }
+
+  // Made-up numbers, to see how it looks.
+  from polar { json {
+    "periods": [
+      { "timestamp": "2026-12-19T00:00:00Z", "revenue": 14500, "orders": 3, "monthly_recurring_revenue": 182000, "active_subscriptions": 364 },
+      { "timestamp": "2026-12-20T00:00:00Z", "revenue": 9000, "orders": 2, "monthly_recurring_revenue": 183500, "active_subscriptions": 367 },
+      { "timestamp": "2026-12-21T00:00:00Z", "revenue": 21000, "orders": 5, "monthly_recurring_revenue": 186000, "active_subscriptions": 372 },
+      { "timestamp": "2026-12-22T00:00:00Z", "revenue": 26500, "orders": 6, "monthly_recurring_revenue": 189000, "active_subscriptions": 378 },
+      { "timestamp": "2026-12-23T00:00:00Z", "revenue": 18000, "orders": 4, "monthly_recurring_revenue": 190500, "active_subscriptions": 381 },
+      { "timestamp": "2026-12-24T00:00:00Z", "revenue": 12500, "orders": 3, "monthly_recurring_revenue": 191000, "active_subscriptions": 382 }
+    ]
+  } }
+}

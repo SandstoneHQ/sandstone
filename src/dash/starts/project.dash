@@ -1,0 +1,12 @@
+dashboard "Project" {
+  // The tasks of a folder and what is in it: from t { tasks "Folder" }
+  from t { tasks }
+
+  let open = where(t, not done)
+  progress "Done" { show count(t, done); goal count(t); width 6 }
+  number "Open" { show count(open) }
+  number "Late" { show count(t, late); good down }
+
+  list "Next" { rows sort(where(open, date != nothing), date); most 6; show text, date; link link; empty "Nothing has a day yet" }
+  rank "Open tasks by note" { rows group(open, note); by name; show count; most 6; empty "Everything is done" }
+}

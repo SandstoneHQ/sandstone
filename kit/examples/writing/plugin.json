@@ -1,0 +1,13 @@
+{
+  "id": "writing.sandstone",
+  "name": "Writing",
+  "version": "1.0.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "How much you write, when, and where.",
+  "icon": "pen",
+  "color": "#3b5fa8",
+  "page": true,
+  "wants": { "notes": "read" },
+  "why": { "notes": "To count them" }
+}

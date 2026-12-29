@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The arch and its layers, as in packaging/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="17.25" android:scaleX="1.5" android:scaleY="1.5">
+        <path android:fillColor="#ffffff" android:pathData="M11,26v-2a13,13 0 0 1 26,0v2h-8.5v-2a4.5,4.5 0 0 0 -9,0v2z" />
+        <path android:fillColor="#ffffff" android:fillAlpha="0.72" android:pathData="M11,28.5h8.5V33H11zM28.5,28.5H37V33h-8.5z" />
+        <path android:fillColor="#ffffff" android:fillAlpha="0.46" android:pathData="M11,35.5h8.5V38H11zM28.5,35.5H37V38h-8.5z" />
+    </group>
+</vector>

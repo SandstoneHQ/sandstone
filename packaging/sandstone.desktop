@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sandstone
+Comment=Notes
+Exec=/usr/bin/sandstone %U
+Icon=sandstone
+Categories=Office;
+StartupWMClass=com.usesandstone.Sandstone
+Actions=quick;
+
+[Desktop Action quick]
+Name=Quick note
+Exec=/usr/bin/sandstone --quick

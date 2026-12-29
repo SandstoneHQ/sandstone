@@ -1,0 +1,18 @@
+#!/bin/sh
+# Puts what comes with the Linux program into FOLDER/share: its icon, its place in the menu and the licences. bin/pack and
+# the tests of installing use the same one.
+#   bin/share FOLDER LICENCES
+set -eu
+to="$1/share"
+licences="$(realpath "$2")"
+cd "$(dirname "$0")/.."
+mkdir -p "$to/applications" "$to/licences"
+cp packaging/sandstone.desktop "$to/applications/com.usesandstone.Sandstone.desktop"
+cp LICENSE "$to/licences/LICENSE"
+cp "$licences" "$to/licences/licences.txt"
+# What installs it only takes an icon with the name of the program.
+for size in 48 128 256 512; do
+    at="$to/icons/hicolor/${size}x${size}/apps"
+    mkdir -p "$at"
+    cp "packaging/icons/$size.png" "$at/sandstone.png"
+done

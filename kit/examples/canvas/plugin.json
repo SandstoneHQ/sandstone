@@ -1,0 +1,25 @@
+{
+  "id": "canvas.sandstone",
+  "name": "Canvas",
+  "version": "0.9.0",
+  "kit": 1,
+  "by": "Sandstone",
+  "about": "Your canvases, with cards, logos, notes and arrows.",
+  "icon": "canvas",
+  "color": "#e8590c",
+  "page": true,
+  "commands": [
+    { "id": "new", "name": "New canvas", "key": "shift+n" },
+    { "id": "shape", "name": "Add a shape", "key": "s" },
+    { "id": "card", "name": "Add a card", "key": "c" },
+    { "id": "note", "name": "Add a note", "key": "n" },
+    { "id": "area", "name": "Add an area", "key": "z" },
+    { "id": "text", "name": "Add from text", "key": "t" },
+    { "id": "link", "name": "Draw an arrow", "key": "a" },
+    { "id": "pen", "name": "Draw by hand", "key": "d" },
+    { "id": "front", "name": "Bring to the front", "key": "." },
+    { "id": "back", "name": "Send to the back", "key": "," }
+  ],
+  "wants": { "canvases": "change", "notes": "read" },
+  "why": { "canvases": "To show your canvases and draw on them.", "notes": "To put notes on a canvas." }
+}

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Sandstone</string>
+    <key>CFBundleDisplayName</key><string>Sandstone</string>
+    <key>CFBundleIdentifier</key><string>com.usesandstone.Sandstone</string>
+    <key>CFBundleExecutable</key><string>Sandstone</string>
+    <key>CFBundleIconFile</key><string>Sandstone</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>VERSION</string>
+    <key>CFBundleVersion</key><string>VERSION</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>Sandstone reads your notes from Apple Notes when you import them. It changes nothing there.</string>
+</dict>
+</plist>

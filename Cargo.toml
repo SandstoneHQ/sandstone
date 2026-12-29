@@ -1,0 +1,85 @@
+[package]
+name = "sandstone"
+version = "1.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+description = "A simple, fast notes app."
+
+[workspace]
+members = ["android", "later"]
+exclude = ["kit"]
+default-members = ["."]
+
+[lib]
+name = "sandstone"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sandstone"
+path = "src/main.rs"
+
+[dependencies]
+# Rune is pre-release: pin one revision of `dev`, and move it on purpose.
+# Without `native-file-dialog` every window for choosing or saving a file refuses to open, and only when asked.
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["avif", "heif", "native-file-dialog"] }
+# Already here through Rune.
+rune-base64 = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-deflate = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-json = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+unicode-segmentation = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+# Syncing: notes that merge, the connection, and everything that is asked once.
+loro = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+rune-sha = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+tokio = { version = "1.55", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots", "handshake"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Already here through rustls. Signing in to services, and handing keys from one device to another.
+ring = "0.17"
+# The sealed box that plugins run in. It only follows instructions one by one, so it is the same on every system.
+wasmi = { version = "=2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
+
+# A phone gets new versions from its store.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["in-app", "net", "tar-zst", "ed25519"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+hayro = "=0.10.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+later = { path = "later" }
+
+[dev-dependencies]
+# Writes plugins that try to break out, for tests/plugins.rs.
+wat = "1"
+
+[features]
+default = []
+# Headless --snap/--script/--tree flags in release builds too.
+tooling = ["rune/tooling"]
+
+[profile.dev]
+opt-level = 1
+# Enough for a backtrace. All of it made every test several hundred megabytes.
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# At fe9b5cf one of Rune's own checks (`finish_clean_span_fast`) is wrong for virtual lists: it expects
+# them to have the same key as everything else, which they never do, and stops the program. The drawing is
+# right. `tests/painting.rs` compares it with full repaints instead, which that check was also for.
+[profile.dev.package.rune-runtime-paint]
+opt-level = 2
+debug = false
+debug-assertions = false
+
+# Numbers in docs/measured.md come from this profile.
+[profile.perf]
+inherits = "release"
+debug = "line-tables-only"
+strip = false

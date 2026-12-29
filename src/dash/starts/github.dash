@@ -1,0 +1,10 @@
+dashboard "GitHub project" {
+  refresh 1h
+  // Any public project. With a key you see your private ones too.
+  from repo { get https://api.github.com/repos/rust-lang/rust }
+
+  number "Stars" { show stargazers_count; width 4 }
+  number "Forks" { show forks_count; width 4 }
+  number "Open issues" { show open_issues_count; width 4; good down }
+  note "{full_name}, {description}"
+}

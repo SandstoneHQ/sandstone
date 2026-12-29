@@ -1,0 +1,15 @@
+dashboard "Google Sheet" {
+  refresh 1h
+
+  number "Income" { show sum(sheet, Income); format usd; width 4 }
+  number "Costs" { show sum(sheet, Costs); format usd; width 4 }
+  number "Left" { show sum(sheet, Income) - sum(sheet, Costs); format usd; width 4 }
+  bar "By month" { rows sheet; x Month; y Income, Costs; format usd }
+
+  // Made-up numbers, to see how it looks.
+  from sheet { json [
+    { "Month": "Aug", "Income": 4200, "Costs": 3100 }, { "Month": "Sep", "Income": 5100, "Costs": 3300 },
+    { "Month": "Oct", "Income": 4800, "Costs": 3900 }, { "Month": "Nov", "Income": 6400, "Costs": 3500 },
+    { "Month": "Dec", "Income": 7100, "Costs": 3800 }
+  ] }
+}

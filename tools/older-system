@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copies the system files of Debian 12 out of an image that docker has, so that bin/pack can build here for older systems:
+#   tools/older-system ~/.cache/older-system && SYSTEM=~/.cache/older-system bin/pack
+set -eu
+to="$1"
+image="${2:-golang:1.26-bookworm}"
+mkdir -p "$to/usr/lib"
+box="$(docker create "$image" true)"
+trap 'docker rm "$box" >/dev/null' EXIT
+for x in include lib64 lib/x86_64-linux-gnu lib/gcc; do docker cp -q "$box:/usr/$x" "$to/usr/$(dirname "$x")/"; done
+ln -sfn usr/lib "$to/lib"
+ln -sfn usr/lib64 "$to/lib64"
+# In the image it leads to the root of whatever computer this is.
+ln -sfn ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 "$to/usr/lib64/ld-linux-x86-64.so.2"
+echo "The system files of $image are in $to"
