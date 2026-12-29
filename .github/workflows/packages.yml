@@ -12,7 +12,8 @@ permissions:
 jobs:
   mac:
     runs-on: macos-15
-    timeout-minutes: 60
+    # Two kinds of Mac and then the pictures, on a small computer.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin && rustup default stable
@@ -32,6 +33,11 @@ jobs:
           sleep 8
           screencapture -x target/pictures/window.png || echo "No screen on this machine"
           pgrep -x Sandstone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: target/release-files
+          if-no-files-found: error
       - name: MAC-02 it draws the sample notes as on Linux
         run: |
           # What people get can't draw without a window, and would open one.
@@ -39,11 +45,6 @@ jobs:
           for scene in light dark light-tags light-date light-themes; do
             target/tooling/release/sandstone --snap target/pictures/$scene.png --scene $scene --size 1280x820 --settle
           done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac
-          path: target/release-files
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
