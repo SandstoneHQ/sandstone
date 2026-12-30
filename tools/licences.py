@@ -45,7 +45,7 @@ def main(out):
     for body, names in texts.items():
         if names:
             parts.append("\n".join(names) + "\n\n" + (body or "The licence is the one named above."))
-    pathlib.Path(out).write_text(("\n\n" + "-" * 80 + "\n\n").join(["Sandstone is made with the work of many people. These are their licences. Icons are from Lucide (ISC), and shapes for the Canvas also from Tabler Icons (MIT), Devicon (MIT) and Codicons (CC BY 4.0, by Microsoft, made into one colour). Logos belong to their owners.", *parts]) + "\n")
+    pathlib.Path(out).write_text(("\n\n" + "-" * 80 + "\n\n").join(["Sandstone is made with the work of many people. These are their licences. Icons are from Lucide (ISC), and shapes for the Canvas also from Tabler Icons (MIT), Devicon (MIT) and Codicons (CC BY 4.0, by Microsoft, made into one colour). Logos belong to their owners.", *parts]) + "\n", encoding="utf-8")
 
 
 main(sys.argv[1])
