@@ -170,6 +170,8 @@ fn places_are_kept() {
     p.frames(2);
     let was = shown(&p);
     assert_eq!(was, ["A", "  B", "D", "C"]);
+    // Each of them is on the disk on its own, which takes long on a busy one.
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(120)));
     p.rt.state.close();
     drop(p);
     let mut p = Page::new(App::at(&db));
