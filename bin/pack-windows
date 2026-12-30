@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Makes the files that people on Windows download, in target/release-files: the installer, and the archive that installed
+# copies update themselves from. It runs on Windows, in the bash that comes with git. GitHub does it for a release.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+rev="$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)"
+out=target/release-files
+pack=target/pack
+rm -rf "$pack" "$out"
+mkdir -p "$out" "$pack/more"
+python tools/licences.py "$pack/more/licences.txt"
+cp LICENSE "$pack/more/LICENSE.txt"
+# The small picture beside a reminder.
+cp packaging/icons/256.png "$pack/more/notification-icon.png"
+
+# The same as in bin/pack.
+if [ -n "${OWN:-}" ]; then unset SANDSTONE_COUNT; export SANDSTONE_OWN=1; else
+    unset SANDSTONE_OWN; export SANDSTONE_COUNT=https://usesandstone.com/count SANDSTONE_SERVER="${SANDSTONE_SERVER:-https://api.usesandstone.com}"
+fi
+home="$(cygpath -w "$HOME")"
+# With Microsoft's own library inside, or it asks people to install that first.
+RUSTFLAGS="-Ctarget-feature=+crt-static --remap-path-prefix=$home=/build" cargo build --release
+exe=target/release/sandstone.exe
+if grep -aqiE 'vcruntime140|msvcp140' "$exe"; then echo "It needs Microsoft's library, which not everybody has."; exit 1; fi
+[ "$("$exe" --version | tr -d '\r')" = "sandstone $version (stable)" ] || { echo "The program does not say it is $version."; exit 1; }
+
+# Rune's own tool, from the revision the app is built with.
+tool=target/tools/bin/rune.exe
+[ -x "$tool" ] || cargo install --git https://github.com/anomalyco/rune --rev "$rev" rune-cli --bin rune --root target/tools --locked
+sign=(); [ -z "${SIGN:-}" ] || sign=(--sign)
+"$tool" bundle --bin-path "$exe" --name Sandstone --id com.usesandstone.Sandstone --version "$version" --publisher "CN=UpTech doo" \
+    --icon packaging/icon.ico --resource "$pack/more/licences.txt" --resource "$pack/more/LICENSE.txt" --resource "$pack/more/notification-icon.png" \
+    --format win-dir,win-setup --out-dir "$pack/made" "${sign[@]}"
+find "$pack/made" -maxdepth 3 | head -30
+setup="$(find "$pack/made" -maxdepth 2 -name '*setup*.exe')"
+cp "$setup" "$out/Sandstone-windows-x86_64-setup.exe"
+folder="$(dirname "$(find "$pack/made" -name sandstone.exe | head -1)")"
+tar -C "$folder" --owner=0 --group=0 --numeric-owner -cf "$pack/files.tar" .
+zstd -q -19 "$pack/files.tar" -o "$out/Sandstone-windows-x86_64.tar.zst"
+ls -l "$out"

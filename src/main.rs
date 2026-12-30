@@ -1,3 +1,6 @@
+// Without this Windows opens a black window behind it. While it is being worked on, that window shows what goes wrong.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(target_os = "macos")]
 use sandstone::app::LIGHTS;
 use sandstone::app::{App, whole};

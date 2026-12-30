@@ -1,4 +1,5 @@
-//! Lists the font files in assets/fonts, so the app builds with or without them.
+//! Lists the font files in assets/fonts, so the app builds with or without them. On Windows it also puts the icon and the
+//! version into the program.
 
 use std::{env, fs, path::Path};
 
@@ -11,4 +12,11 @@ fn main() {
     let list: String = files.iter().map(|p| format!("include_bytes!({:?}),", p.display().to_string())).collect();
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("fonts.rs");
     fs::write(out, format!("pub static FONTS: &[&[u8]] = &[{list}];\n")).unwrap();
+    #[cfg(windows)]
+    {
+        use rune_update::win_install::resources::{Resources, embed};
+        let version = env::var("CARGO_PKG_VERSION").unwrap();
+        embed(&Resources::new(Path::new("packaging/icon.ico"), Path::new("packaging/sandstone.manifest"), "sandstone.exe", &version)
+            .names("Sandstone", "Sandstone", "UpTech doo")).unwrap();
+    }
 }

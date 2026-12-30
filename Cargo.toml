@@ -47,6 +47,14 @@ wasmi = { version = "=2.0.6", default-features = false, features = ["stable", "s
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rune-update = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["in-app", "net", "tar-zst", "ed25519"] }
 
+# On Windows the file that people download installs itself.
+[target.'cfg(windows)'.dependencies]
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["win-install"] }
+
+# The icon, and what Windows wants to know about a program.
+[target.'cfg(windows)'.build-dependencies]
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["win-resources"] }
+
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 hayro = "=0.10.0"
 

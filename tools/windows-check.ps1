@@ -1,0 +1,68 @@
+# Installs Sandstone the way people do, uses it and takes it off again. For a computer that has no Sandstone with notes in it.
+param([string]$Setup, [string]$Pictures = "target/pictures")
+$ErrorActionPreference = "Stop"
+$root = "$env:LOCALAPPDATA\Programs\Sandstone"
+$notes = "$env:LOCALAPPDATA\Sandstone\notes.db"
+$exe = "$root\sandstone.exe"
+$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.usesandstone.Sandstone"
+$script:bad = 0
+New-Item -ItemType Directory -Force $Pictures | Out-Null
+if (Test-Path $notes) { throw "There are notes on this computer. This is for an empty one." }
+
+function Check($code, $what, [scriptblock]$is) {
+    $ok = $false; $why = ""
+    try { $ok = [bool](& $is) } catch { $why = " $_" }
+    if ($ok) { Write-Host "ok   $code $what" } else { Write-Host "FAIL $code $what$why"; $script:bad++ }
+}
+function Await($seconds, [scriptblock]$is) {
+    for ($i = 0; $i -lt $seconds * 4; $i++) { if (& $is) { return $true }; Start-Sleep -Milliseconds 250 }
+    return $false
+}
+function Picture($name) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $p.Save((Join-Path (Resolve-Path $Pictures) "$name.png"))
+}
+function Call($name, $what) {
+    $o = New-Object System.Diagnostics.ProcessStartInfo $exe
+    $o.RedirectStandardOutput = $o.RedirectStandardError = $true; $o.UseShellExecute = $false
+    $o.Arguments = "call $name `"" + ($what -replace '"', '\"') + "`""
+    $p = [System.Diagnostics.Process]::Start($o)
+    $err = $p.StandardError.ReadToEndAsync(); $said = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+    if ($p.ExitCode -ne 0) { throw "$name said $($p.ExitCode): $($err.Result)" }
+    return $said
+}
+
+$p = Start-Process $Setup -ArgumentList "--quiet", "--no-launch" -PassThru -Wait
+Check "WIN-01" "The installer finishes without asking for anything" { $p.ExitCode -eq 0 -and (Test-Path $exe) }
+Check "WIN-02" "It is in the Start menu" { Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Sandstone.lnk" }
+Check "WIN-03" "It is in the list of apps, with its version and who made it" {
+    $e = Get-ItemProperty $entry
+    $e.DisplayName -eq "Sandstone" -and $e.Publisher -eq "UpTech doo" -and (& $exe --version | Out-String) -match [regex]::Escape($e.DisplayVersion)
+}
+Start-Process $exe
+Check "WIN-04" "It opens a window and stays open" { Await 40 { (Get-Process sandstone -ErrorAction SilentlyContinue).MainWindowHandle -ne 0 } }
+Start-Sleep 6
+Picture "first"
+Check "WIN-05" "The notes are where Windows apps keep theirs" { Test-Path $notes }
+Check "WIN-06" "An agent's call reaches the open app and comes back" { (Call "folders_list" "{}").Length -gt 0 }
+Check "WIN-07" "A second start brings the first one to the front instead of opening another" {
+    Start-Process $exe; Start-Sleep 5; @(Get-Process sandstone).Count -eq 1
+}
+Picture "second"
+Get-Process sandstone | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+Check "WIN-08" "It closes when its window is closed" { Await 20 { -not (Get-Process sandstone -ErrorAction SilentlyContinue) } }
+Check "WIN-09" "A call opens it when it is closed" { (Call "folders_list" "{}").Length -gt 0 }
+Get-Process sandstone -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+Await 20 { -not (Get-Process sandstone -ErrorAction SilentlyContinue) } | Out-Null
+$p = Start-Process $Setup -ArgumentList "--quiet", "--no-launch" -PassThru -Wait
+Check "WIN-10" "Installing it again over itself works" { $p.ExitCode -eq 0 -and (Test-Path $exe) }
+Start-Process $exe -ArgumentList "--uninstall", "--quiet" -Wait
+Check "WIN-11" "Taking it off removes the program, the Start menu and the list" {
+    Await 30 { -not (Test-Path $exe) -and -not (Test-Path $entry) -and -not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Sandstone.lnk") }
+}
+Check "WIN-12" "The notes are still there afterwards" { Test-Path $notes }
+if ($script:bad) { Write-Host "$($script:bad) did not work"; exit 1 }
+Write-Host "Everything works"

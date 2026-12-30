@@ -20,7 +20,7 @@ def allowed(licence):
 
 
 def main(out):
-    meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT, check=True, capture_output=True, encoding="utf-8").stdout)
     parts, texts, bad = [], {}, []
     for p in sorted(meta["packages"], key=lambda p: p["name"]):
         if p["id"] in meta["workspace_members"]:
@@ -34,13 +34,13 @@ def main(out):
             found = [f for f in sorted(place.glob("*")) if f.is_file() and re.match(r"(?i)(licen[cs]e|copying|unlicense|notice)", f.name)]
             if found:
                 break
-        body = "\n\n".join(f.read_text(errors="replace").strip() for f in found)
+        body = "\n\n".join(f.read_text(encoding="utf-8", errors="replace").strip() for f in found)
         where = f", its source is at https://crates.io/crates/{p['name']}/{p['version']}" if licence in SOURCE else ""
         texts.setdefault(body, []).append(f"{p['name']} {p['version']} ({licence}){where}")
     if bad:
         sys.exit("Not allowed: " + ", ".join(bad))
     for f in sorted((ROOT / "assets/fonts").glob("OFL*.txt")):
-        texts.setdefault(f.read_text(errors="replace").strip(), []).append({"OFL": "Figtree"}.get(f.stem, f.stem.removeprefix("OFL-")) + " (OFL-1.1)")
+        texts.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append({"OFL": "Figtree"}.get(f.stem, f.stem.removeprefix("OFL-")) + " (OFL-1.1)")
     texts.setdefault("", [])
     for body, names in texts.items():
         if names:

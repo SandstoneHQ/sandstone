@@ -2395,6 +2395,7 @@ dependencies = [
  "libc",
  "rune-base64",
  "rune-core",
+ "rune-deflate",
  "rune-http",
  "rune-json",
  "rune-objc",
