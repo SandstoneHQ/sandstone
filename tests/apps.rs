@@ -157,7 +157,8 @@ fn the_apps_and_their_folders_are_kept() {
     assert!(s.has_app(Id::Table) && !s.has_app(Id::Tasks) && s.has_app(Id::Kanban));
     assert_eq!(s.app_folder(Id::Table), Some(f));
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
+    // The notes are closed beside the window, and Windows removes no file that is still open.
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
