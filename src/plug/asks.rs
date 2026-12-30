@@ -22,7 +22,7 @@ use crate::dash::web::{self, Call, Stop};
 use crate::dash::{keys, window};
 use crate::doc::{Data, Kind, new_id};
 use crate::library::title;
-use crate::spaces::{self, Within};
+use crate::spaces;
 use crate::stage::{Column, Stage};
 use crate::store::Head;
 use crate::sync::book::Own;
@@ -436,7 +436,7 @@ impl Asks {
                 self.app(move |s, _, _| Value::from(s.apps.canvas.all.iter().filter_map(|c| {
                     let l = s.plug_canvases(&id, c.space);
                     // An app of ours goes with the space that is open.
-                    (l >= Level::Read && (!own || s.within.has(c.space))).then(|| json!({ "id": format!("{:x}", c.id), "name": c.name.as_str(), "space": s.space_name(c.space), "reads": l == Level::Read }))
+                    (l >= Level::Read && (!own || s.shown().has(c.space))).then(|| json!({ "id": format!("{:x}", c.id), "name": c.name.as_str(), "space": s.space_name(c.space), "reads": l == Level::Read }))
                 }).collect::<Vec<_>>()))
             }
             // Nothing of anybody's is in there.
@@ -512,7 +512,7 @@ impl Asks {
                 let to = str(m, "space").to_owned();
                 let own = super::app_of(&self.id).is_some();
                 self.draws_on("canvas_draw", move |s| {
-                    let may = |x: &spaces::Id| s.plug_canvases(&id, *x) >= Level::Change && (!own || s.within.has(*x)) && (to.is_empty() || s.space_name(*x) == to);
+                    let may = |x: &spaces::Id| s.plug_canvases(&id, *x) >= Level::Change && (!own || s.shown().has(*x)) && (to.is_empty() || s.space_name(*x) == to);
                     // Two spaces can have the same name. Then it is the one of the canvas that is on the screen.
                     let space = s.drawing().map(|d| d.1).filter(|x| !to.is_empty() && may(x)).or_else(|| s.all_spaces().find(may)).ok_or("There is no space where it may make a canvas.")?;
                     let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
@@ -700,7 +700,7 @@ impl Asks {
             let f = board_of(s, who, &folder)?;
             let inside = f.map(|f| s.inside(f));
             // An app of ours goes with the space that is open.
-            let has = |h: &&Head| h.trashed.is_none() && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.within.has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
+            let has = |h: &&Head| h.trashed.is_none() && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
             let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
             let mut by: BTreeMap<(i64, apps::Place, bool), Vec<(bool, u64)>> = BTreeMap::new();
             for h in notes.values() {
@@ -774,7 +774,7 @@ impl Asks {
         let most = m.get("most").and_then(Value::as_f64).filter(|n| *n >= 1.0).map_or(MOST, |n| (n as usize).min(MOST));
         let found: Option<HashMap<u64, usize>> = if words.is_empty() { None } else {
             self.app(|s, _, _| { s.save_now(); s.saver.index() })?;
-            let hits = self.door.hand.with(move |db| { while db.index()? {} db.search(&words, 5000, Within::All) })?.0;
+            let hits = self.door.hand.with(move |db| { while db.index()? {} db.search(&words, 5000, &crate::private::Shown::all()) })?.0;
             Some(hits.into_iter().enumerate().map(|(i, h)| (h.id, i)).collect())
         };
         // An app of ours goes with the space that is open.
@@ -783,7 +783,7 @@ impl Asks {
             let inside = hex(&folder);
             if !folder.is_empty() && inside.is_none_or(|f| s.folder(f).is_none()) { return Err("There is no such folder.".to_owned()) }
             let mut all: Vec<&Head> = s.notes.iter().filter(|h| h.trashed.is_none() && (tag.is_empty() || h.tags.contains(&tag)) && found.as_ref().is_none_or(|f| f.contains_key(&h.id))
-                && inside.is_none_or(|f| h.folder.is_some_and(|at| s.path(at).contains(&f))) && s.note_level(who, h) >= Level::Read && (!own || s.within.has(h.space))).collect();
+                && inside.is_none_or(|f| h.folder.is_some_and(|at| s.path(at).contains(&f))) && s.note_level(who, h) >= Level::Read && (!own || s.shown().has(h.space))).collect();
             if let Some(f) = &found { all.sort_by_key(|h| f[&h.id]) }
             Ok(Value::from(all.into_iter().take(most).map(|h| one(s, h)).collect::<Vec<_>>()))
         })?

@@ -177,7 +177,9 @@ pub fn start(s: &mut App, tx: &mut Tx) {
     }
     s.over = None;
     // Beside the old one, where they may.
-    let made = s.add_folder_as(root, &name, old.parent, old.space);
+    // One like a private folder is as private, and for nobody else yet.
+    let space = if s.may_unhide(&old) { s.around(old.space).map(|x| s.add_hidden(&name, x)) } else { old.space };
+    let made = s.add_folder_as(root, &name, old.parent, space);
     let space = s.folder(made).and_then(|f| f.space);
     s.change_folder(made, |f| (f.color, f.columns, f.project) = (old.color.clone(), old.columns.clone(), old.project.map(|_| Health::Unsaid)));
     for f in &mut folders {

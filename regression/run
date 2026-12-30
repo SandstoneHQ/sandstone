@@ -4,6 +4,7 @@
   regression/run              everything
   regression/run LIB WIN-03   only scenarios whose code starts with one of these
   regression/run --changed    only what the files changed since the last commit can break, for a quick look while working
+  regression/run --sync       all of syncing, sharing and encryption, the server's own tests too, for whenever that code changes
   regression/run --release    everything, then the tests again at five hours of the day, before a new version goes out
   regression/run --windows  only the scenes in a real window, with SANDSTONE_BIN=… for a packed program
   regression/run --list       checks that the list and the tests agree, and runs nothing
@@ -35,13 +36,16 @@ GROUPS = {
     "mod shop kanban calendar tasks table stage inset": "APP KAN CAL TASK ROWS CV NB",
     "agents acts mcp ops setup wire write": "AG FAR", "client far key elsewhere": "FAR AG",
     "canvas hand route shapes thing words view": "CV NB APP",
-    "sync book line http shape server": "SY SH NEW ARR FAR",
-    "account share people public": "SH SY SPACE", "given": "TAG KAN AG SH", "news": "NEW CM SY", "locks beside": "SH LIB CV",
+    "sync book line http shape server syncing arriving collide matrix backs": "SY SH NEW ARR FAR LOCK", "lock safe sealed attack thief later frozen words keys": "LOCK SY SH FAR",
+    "account share people public emails company private": "SH SY SPACE EMAIL BILL MEM PRIV", "given": "TAG KAN AG SH", "news": "NEW CM SY", "locks beside": "SH LIB CV",
     "remarks": "CM SH FORMAT", "dashboards": "DASH", "plugins": "PLUG", "count counting": "COUNT", "tell telling": "TELL", "brands": "BRING", "phone": "PH LIB APP",
 }
 
+# What `--sync` plays.
+SYNC = "SY SH LOCK FAR NEW ARR CM EMAIL BILL MEM PRIV".split()
+
 # Whole folders, before the names of files are looked at.
-FOLDERS = {"src/dash/": "DASH", "src/pieces/": "DASH PLUG", "src/plug/": "PLUG", "kit/": "PLUG"}
+FOLDERS = {"src/sync/keys.rs": "LOCK SY SH FAR", "src/sync/words.rs": "LOCK SY SH FAR", "tests/data/before/": "LOCK", "tests/data/messy/": "LOCK", "tests/data/sealed/": "LOCK", "src/dash/": "DASH", "src/pieces/": "DASH PLUG", "src/plug/": "PLUG", "kit/": "PLUG"}
 
 
 def alive(pid):
@@ -127,10 +131,27 @@ def play(name):
             shutil.rmtree(w.dir, ignore_errors=True)
 
 
+def server():
+    """The server's own tests. SANDSTONE_SERVER_CODE is another folder than the one beside the app."""
+    at = Path(os.environ.get("SANDSTONE_SERVER_CODE") or APP.parent / "server").expanduser()
+    if not at.exists():
+        print("The server's own tests were not played, because its code isn't here.")
+        return 0
+    r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=at, capture_output=True, text=True)
+    print(f"The server's own tests in {at}: " + ("all pass" if r.returncode == 0 else "FAILED\n" + "\n".join(l for l in r.stdout.splitlines() if "no test files" not in l)[:4000]))
+    return int(r.returncode != 0)
+
+
 def main():
     began, args = time.monotonic(), sys.argv[1:]
-    only_list, changed, release, windows = ("--" + x in args for x in ("list", "changed", "release", "windows"))
+    only_list, changed, release, windows, sync = ("--" + x in args for x in ("list", "changed", "release", "windows", "sync"))
     args = [a for a in args if not a.startswith("--")]
+    if sync:
+        args += SYNC
+    # Everything two people can do at the same time is over 2,000 cases, so each day has another part of them, and a release has all.
+    parts = 1 if release else 8 if sync else 24
+    os.environ.setdefault("PARTS", str(parts))
+    os.environ.setdefault("PART", str(time.localtime().tm_yday % parts))
     listed = scenarios()
     programs = build()
     tests = {f"{n}::{t}" for n, p in programs.items() for t in in_order(p)}
@@ -175,6 +196,8 @@ def main():
         print(f"Once more, with {os.getloadavg()[0]:.0f} programs busy on {os.cpu_count()} cores: {t}\n    " + (got[t].splitlines() or [""])[0][:200])
         got |= play(test) if group == "window" else run_tests(group, programs[group], [test])
     failed = 0
+    if sync:
+        failed += server()
     for code, (name, by) in picked.items():
         bad = [(t, got.get(t, "didn't run")) for t in by if got.get(t, "didn't run")]
         failed += bool(bad)

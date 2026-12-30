@@ -648,7 +648,7 @@ fn a_block_goes_in_a_note_and_out_as_text() {
     p.wait(0.3);
     p.key(Key::Enter);
     until(&mut p, "it is drawn", |p| says(p, "What do you want to do every day?"));
-    let b = p.rt.state.doc.blocks().iter().find(|b| b.kind == Kind::Plug).unwrap().clone();
+    let b = p.rt.state.doc.blocks().iter().find(|b| b.kind == Kind::Plug).unwrap();
     assert_eq!(b.edit.text.as_str(), "habits.sandstone");
     let data = p.rt.state.doc.data();
     let md = export::markdown(&data, 0, &|_| None);
@@ -1050,7 +1050,7 @@ fn the_window_asks_for_people_in_whole_spaces() {
     hit(&mut p, "plug-add");
     until(&mut p, "it is here", |p| p.rt.state.plugs.get("notes.troll").is_some());
     assert_eq!(p.rt.state.plugs.get("notes.troll").unwrap().allowed, [Want::People { change: true }]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

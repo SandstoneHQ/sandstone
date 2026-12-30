@@ -46,7 +46,7 @@ fn signing_in_on_a_new_device() {
     assert!(b.says("on their way"), "it was only just asked");
     until(&mut [&mut b], "it says so", |d| d[0].says("You are offline"));
     s.back();
-    until(&mut [&mut b], "the note came", |d| d[0].says("Harbour") && d[0].app().notes.len() == 1);
+    until(&mut [&mut a, &mut b], "the note came", |d| d[1].says("Harbour") && d[1].app().notes.len() == 1);
     assert!(!b.says("on their way"));
 }
 

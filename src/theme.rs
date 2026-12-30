@@ -316,6 +316,8 @@ pub const UI_TITLE: TextStyle = style(20.0, 700.0, 1.2, -0.018);
 pub const CODE_BIG: TextStyle = style(26.0, 500.0, 1.3, 0.0).mono();
 /// A code that somebody reads from one screen and types on another.
 pub const UI_ALOUD: TextStyle = style(26.0, 600.0, 1.3, 0.04).mono();
+/// The same on a phone, where twelve letters have to fit on the narrowest one.
+pub const UI_ALOUD_SMALL: TextStyle = style(22.0, 600.0, 1.3, 0.04).mono();
 pub const UI_CODE: TextStyle = style(13.0, 400.0, 1.6, 0.0).mono();
 /// The first words of an empty app.
 pub const UI_BIG: TextStyle = style(34.0, 700.0, 1.12, -0.025);

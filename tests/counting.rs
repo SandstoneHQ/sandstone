@@ -51,12 +51,16 @@ impl Site {
 
     fn place(&self) -> String { format!("http://127.0.0.1:{}/count", self.port) }
     fn says(&self, x: &str) { *self.says.lock().unwrap() = x.into() }
-    fn bodies(&self) -> Vec<String> { self.got.lock().unwrap().iter().map(|x| x.1.clone()).collect() }
+    /// All that arrived, and the first half of it, which says which copy and when.
+    fn all(&self) -> Vec<String> { self.got.lock().unwrap().iter().map(|x| x.1.clone()).collect() }
+    fn bodies(&self) -> Vec<String> { self.all().iter().map(|x| x.split_once(",\"notes\"").expect("the numbers").0.to_owned()).collect() }
+    /// The other half: notes, minutes, apps, age.
+    fn last(&self) -> String { self.all().pop().unwrap().split_once("\"notes\":").unwrap().1.to_owned() }
     fn many(&self) -> usize { self.got.lock().unwrap().len() }
 }
 
 fn message(new: bool, week: bool, month: bool) -> String {
-    format!(r#"{{"version":"{}","system":"{}","new":{new},"week":{week},"month":{month}}}"#, env!("CARGO_PKG_VERSION"), std::env::consts::OS)
+    format!(r#"{{"version":"{}","system":"{}","new":{new},"week":{week},"month":{month}"#, env!("CARGO_PKG_VERSION"), std::env::consts::OS)
 }
 
 /// A folder with notes in it, so that this isn't the very first screen.
@@ -141,7 +145,7 @@ fn counted(name: &str) -> (Site, Home, Page) {
 fn nothing_goes_out_before_ok() {
     let (site, home) = (Site::new(), Home::new("ok"));
     let mut p = home.open(&site, MONDAY);
-    assert!(there(&p, "count") && says(&p, "We count installs"));
+    assert!(there(&p, "count") && says(&p, "We count how it\u{2019}s used"));
     p.wait(3.0);
     look(&mut p);
     assert_eq!(site.many(), 0, "it was only on the screen");
@@ -149,14 +153,14 @@ fn nothing_goes_out_before_ok() {
     look(&mut p);
     assert!(!there(&p, "count"), "the notice goes");
     assert_eq!(site.bodies(), [message(true, true, true)]);
-    assert_eq!(home.kept("count"), "yes");
+    assert_eq!(home.kept("count"), "yes 2");
 }
 
 #[test]
 fn it_says_only_what_we_say_it_says() {
     let (site, _home, _p) = counted("words");
     let (heads, body) = site.got.lock().unwrap()[0].clone();
-    assert_eq!(body, message(true, true, true));
+    assert_eq!(body, message(true, true, true) + r#","notes":5,"minutes":0,"apps":[],"age":"week"}"#);
     let mut heads: Vec<String> = heads.iter().map(|h| h.to_lowercase()).collect();
     assert_eq!(heads.remove(0), "post /count http/1.1");
     heads.sort();
@@ -176,7 +180,7 @@ fn a_notice_that_was_seen_counts_from_the_next_start() {
     let mut p = home.open(&site, MONDAY + 60);
     p.wait(6.0);
     look(&mut p);
-    assert_eq!((site.many(), home.kept("count").as_str()), (0, "seen"), "four seconds are too short, and this start it is only seen");
+    assert_eq!((site.many(), home.kept("count").as_str()), (0, "seen 2"), "four seconds are too short, and this start it is only seen");
     drop(p);
     let mut p = home.open(&site, MONDAY + 120);
     assert!(there(&p, "count"), "it stays until there is an answer");
@@ -246,7 +250,7 @@ fn off_later_and_on_again() {
     assert_eq!((site.many(), home.kept("count").as_str(), home.kept("counted").as_str()), (1, "no", ""), "not even that it was turned off");
     press(&mut p);
     look(&mut p);
-    assert_eq!((site.many(), home.kept("count").as_str()), (1, "yes"), "this day is over");
+    assert_eq!((site.many(), home.kept("count").as_str()), (1, "yes 2"), "this day is over");
     assert!(says(&p, "tomorrow at the earliest"));
     set(&mut p, MONDAY + 2 * DAY);
     look(&mut p);
@@ -428,4 +432,122 @@ fn only_what_we_pack_for_people_is_counted() {
     assert_eq!((run("").as_str(), run("1").as_str()), ("https://usesandstone.com/count", "none"));
     assert!(read("bin/mac").contains("OWN=1 MAC_KINDS"));
     assert!(option_env!("SANDSTONE_COUNT").is_none(), "tests are never counted");
+}
+
+/// Somebody is there for so long, with a key or a move every minute.
+fn uses(p: &mut Page, minutes: usize) {
+    for _ in 0..minutes { p.rt.invalidate(); p.rt.frame(60.0); }
+    still(p);
+    // What was used is written on a thread of its own.
+    std::thread::sleep(Duration::from_millis(60));
+}
+
+#[test]
+fn how_long_and_which_apps_on_the_day_before() {
+    let (site, home, mut p) = counted("used");
+    assert_eq!(site.last(), r#"5,"minutes":0,"apps":[],"age":"week"}"#);
+    p.rt.update(|s, tx| { s.open_app(sandstone::apps::Id::Kanban, tx); s.open_app(sandstone::apps::Id::Calendar, tx); s.open_app(sandstone::apps::Id::Kanban, tx) });
+    uses(&mut p, 32);
+    // Nobody is there for an hour, and then it is behind other windows.
+    p.rt.invalidate();
+    p.rt.frame(3_600.0);
+    front(&mut p, false);
+    uses(&mut p, 50);
+    drop(p);
+    let mut p = home.open(&site, MONDAY + 8 * DAY);
+    look(&mut p);
+    assert_eq!(site.last(), r#"5,"minutes":35,"apps":["calendar","kanban"],"age":"month"}"#);
+    // That was said, and isn't said again.
+    drop(p);
+    let mut p = home.open(&site, MONDAY + 40 * DAY);
+    p.rt.state.over = Some(Over::Count);
+    look(&mut p);
+    assert_eq!(site.many(), 3);
+    assert!(site.last().ends_with(r#""apps":[],"age":"older"}"#), "{}", site.last());
+    p.wait(0.5);
+    assert!(says(&p, &site.all()[2]), "the window shows every letter of it");
+    let mut names: Vec<String> = Vec::new();
+    for m in site.all() {
+        let v = rune_json::parse_owned(&m).unwrap();
+        let rune_json::Value::Object(o) = &v else { panic!("{m}") };
+        names.extend(o.iter().map(|(k, _)| k.to_string()));
+    }
+    names.sort();
+    names.dedup();
+    assert_eq!(names, ["age", "apps", "minutes", "month", "new", "notes", "system", "version", "week"], "nothing else is ever in there");
+}
+
+#[test]
+fn others_do_not_count_as_somebody_here() {
+    let (site, home, mut p) = counted("others");
+    uses(&mut p, 10);
+    // Somebody else writes for an hour. The window looks each time, and nobody touches it.
+    for minute in 1..=60 {
+        p.rt.state.count.idle = Some(minute as f64 * 60.0);
+        uses(&mut p, 1);
+    }
+    p.rt.state.count.idle = Some(0.0);
+    uses(&mut p, 5);
+    front(&mut p, false);
+    uses(&mut p, 1);
+    drop(p);
+    let mut p = home.open(&site, MONDAY + DAY);
+    look(&mut p);
+    assert!(site.last().contains(r#""minutes":20,"#), "10, 3 and 5 are 18, and it says {}", site.last());
+}
+
+#[test]
+fn a_number_of_notes_is_rounded() {
+    let (site, home) = (Site::new(), Home::new("round"));
+    let mut db = Sqlite::open(&home.file()).unwrap();
+    let mut had = 1;
+    for (day, (many, said)) in [(9, 10), (38, 40), (104, 100), (105, 110), (417, 420)].into_iter().enumerate() {
+        for id in had + 1..=many { db.save(&Save { head: Head { id, title: "Secret".into(), created: 1, edited: 1, ..Head::default() }, changes: Default::default() }).unwrap() }
+        had = many;
+        let mut p = home.open(&site, MONDAY + day as i64 * DAY);
+        if day == 0 { p.click("count-yes") }
+        look(&mut p);
+        assert!(site.last().starts_with(&format!("{said},")), "{many} notes are said as {}", site.last());
+    }
+    // One in the Trash isn't counted.
+    let head = Head { id: 417, title: "Secret".into(), created: 1, edited: 1, trashed: Some(1), ..Head::default() };
+    for id in 410..=417 { db.save(&Save { head: Head { id, ..head.clone() }, changes: Default::default() }).unwrap() }
+    let mut p = home.open(&site, MONDAY + 6 * DAY);
+    look(&mut p);
+    assert!(site.last().starts_with("410,"), "{}", site.last());
+    assert!(!site.all().concat().contains("Secret"));
+}
+
+#[test]
+fn who_said_yes_to_less_is_asked_again() {
+    for (before, asked) in [("yes", true), ("seen", true), ("no", false)] {
+        let (site, home) = (Site::new(), Home::new(&format!("again-{before}")));
+        let mut db = Sqlite::open(&home.file()).unwrap();
+        db.put_setting("count", before).unwrap();
+        if before != "no" { db.put_setting("counted", &format!("last {}\nsent {{}}\n", MONDAY / DAY - 1)).unwrap() }
+        let mut p = home.open(&site, MONDAY);
+        look(&mut p);
+        p.wait(0.3);
+        assert_eq!(there(&p, "count"), asked, "after {before}");
+        assert_eq!(site.many(), 0, "nothing goes out before they saw what is new in it");
+        assert_eq!(home.kept("used"), "", "and nothing is kept for it");
+        if asked {
+            p.click("count-yes");
+            look(&mut p);
+            assert_eq!(site.bodies(), [message(false, true, true)], "it isn't a new copy");
+        }
+    }
+}
+
+#[test]
+fn turned_off_nothing_of_what_was_used_stays() {
+    let (site, home, mut p) = counted("forgets");
+    p.rt.update(|s, tx| s.open_app(sandstone::apps::Id::Kanban, tx));
+    uses(&mut p, 10);
+    assert!(home.kept("used").contains("kanban"));
+    p.rt.update(|s, _| count::no(s));
+    uses(&mut p, 10);
+    p.rt.update(|s, tx| s.open_app(sandstone::apps::Id::Calendar, tx));
+    uses(&mut p, 5);
+    assert_eq!((home.kept("used"), home.kept("counted"), site.many()), (String::new(), String::new(), 1));
 }

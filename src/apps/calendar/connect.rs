@@ -137,7 +137,7 @@ fn here(c: &Connect, t: Theme) -> El {
 
 fn there(s: &App, c: &Connect, t: Theme) -> El {
     let what = "Your notes with a date, in Google, Outlook or on your phone. The link has their titles and days, and never what is in them.";
-    let Some(me) = s.me().filter(|m| m.plus) else {
+    let Some(me) = s.me().filter(|m| m.covered()) else {
         let (words, go) = if s.me().is_some() { (format!("{what} This is part of Plus, {}.", account::PRICE), "Get Plus") } else { (format!("{what} This is part of Plus, {}. Sign in first.", account::PRICE), "Sign in") };
         return col().w_full().child(said(t, &words)).child(row().w_full().pt(22.0).justify_end().child(ui::primary(t, "calendar-plus", go).h(36.0).on_press(|s: &mut App, tx: &mut Tx| account::open(s, tx))));
     };
@@ -165,10 +165,11 @@ fn there(s: &App, c: &Connect, t: Theme) -> El {
         row().w_full().min_h(52.0).py(8.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
             .child(text(name).font(theme::UI_ON).color(t.ink).grow(1.0).min_w(0.0).truncate()).child(end)
     };
-    let many = me.spaces.len() > 1;
+    let all = || me.spaces.iter().filter(|x| x.within == 0);
+    let many = all().count() > 1;
     let mut rows = vec![line(None, if many { "Everything".into() } else { "All your dates".into() })];
     if many {
-        rows.extend(me.spaces.iter().map(|x| line(Some(x.id), if x.personal && x.role == crate::sync::wire::Role::Owner { "Personal".into() } else { x.name.clone() })));
+        rows.extend(all().map(|x| line(Some(x.id), if x.personal && x.role == crate::sync::wire::Role::Owner { "Personal".into() } else { x.name.clone() })));
     }
     let help: &[&str] = match c.from {
         From::Google => &["Open Google Calendar on a computer", "Beside \u{201c}Other calendars\u{201d}, press \u{201c}Add other calendars\u{201d}, then \u{201c}From URL\u{201d}", "Paste the link and press \u{201c}Add calendar\u{201d}. It is on your phone too then"],

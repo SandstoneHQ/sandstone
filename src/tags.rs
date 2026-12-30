@@ -121,7 +121,7 @@ impl App {
     pub fn retag(&mut self, from: &str, to: Option<&str>, tx: &mut Tx) {
         let joins = to.is_some_and(|to| self.tags.iter().any(|t| t.0 == to));
         let pins = self.pins.clone();
-        let within = self.within;
+        let within = self.shown();
         let was = self.place_many(|h| within.has(h.space) && h.tags.iter().any(|t| t == from), |h| {
             let at = h.tags.iter().position(|t| t == from).expect("just found");
             match to {

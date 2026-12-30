@@ -18,6 +18,7 @@ use crate::over::Over;
 use crate::phone::Stop;
 use crate::popup::Menu;
 use crate::prefs::Prefs;
+use crate::private::Shown;
 use crate::spaces::{Space, Within};
 use crate::store::{Answer, Folder, Head, Save, Saver, Sqlite, Store, Write};
 use crate::format::Slash;
@@ -28,6 +29,8 @@ use crate::{actions, agents, beside, bring, carry, drag, editor, export, files, 
 /// Written this long after the last keystroke, and at least this often while typing goes on.
 pub const SAVE_AFTER: f64 = 0.3;
 pub const SAVE_WITHIN: f64 = 1.0;
+/// So many seconds without a letter or a click are a pause.
+const PAUSE: f64 = 2.0;
 
 /// The field for a link's address.
 pub struct LinkBar {
@@ -56,6 +59,12 @@ pub struct App {
     pub folders: Vec<Folder>,
     /// The spaces beside Personal.
     pub spaces: Vec<Space>,
+    /// Private folders, each a space of its own in one of those.
+    pub private: Vec<Space>,
+    /// Those with nothing in them that this device asked our server to take away.
+    pub(crate) tidied: HashSet<u64>,
+    /// Private folders that this device saw something in, and since when there is nothing in them.
+    pub(crate) filled: HashMap<u64, Option<f64>>,
     /// The one that is shown, or all of them.
     pub within: Within,
     /// What the list showed in each when it was left.
@@ -82,6 +91,7 @@ pub struct App {
     pub updates: Option<update::Updates>,
     pub count: crate::count::Count,
     pub tell: crate::tell::Tell,
+    pub safe: crate::safe::Doing,
     /// When the window goes, once somebody has closed it.
     closing: Option<f64>,
     /// Folders whose folders are shown.
@@ -235,6 +245,8 @@ pub struct App {
     pub goal: Option<f32>,
     /// When the oldest unsaved change was made, and the newest.
     pub(crate) unsaved: Option<(f64, f64)>,
+    /// When something was last written in a note.
+    pub(crate) wrote: Option<std::time::Instant>,
     /// A note asked for but not read yet.
     pub(crate) loading: Option<u64>,
 }
@@ -259,7 +271,7 @@ impl App {
             notes.retain(|h| !trash::old(h, now) || store.delete(h.id).is_err());
         }
         let (sections, folders): (Vec<_>, Vec<_>) = store.folders().unwrap_or_default().into_iter().partition(|f| f.section);
-        let spaces = store.spaces().unwrap_or_default();
+        let (private, spaces): (Vec<Space>, Vec<Space>) = store.spaces().unwrap_or_default().into_iter().partition(|x| x.within.is_some());
         let within = Within::read(&store.setting("space").ok().flatten().unwrap_or_default());
         let within = if spaces.is_empty() || matches!(within, Within::Only(Some(id)) if spaces.iter().all(|x| x.id != id)) { Within::All } else { within };
         let hide = store.setting("hide").ok().flatten().and_then(|h| h.parse().ok()).unwrap_or(0).min(2);
@@ -275,7 +287,8 @@ impl App {
         let remind = crate::remind::Remind::read(store.setting("remind").ok().flatten().as_deref());
         let prefs = store.setting("prefs").ok().flatten().map(|p| Prefs::read(&p)).unwrap_or_default();
         // The first note is read here, before there is a window to hold up.
-        let first = notes.iter().find(|h| h.trashed.is_none() && within.has(h.space)).cloned().and_then(|h| store.load(h.id).ok().map(|rows| (h, Doc::load(rows))));
+        let shown = Shown::of(within, &private);
+        let first = notes.iter().find(|h| h.trashed.is_none() && shown.has(h.space)).cloned().and_then(|h| store.load(h.id).ok().map(|rows| (h, Doc::load(rows))));
         let mentioned = first.as_ref().and_then(|f| store.mentions(f.0.id).ok()).unwrap_or_default();
         let kept = |k: &str, store: &mut Box<dyn Store>| store.setting(k).ok().flatten();
         let mut apps = Apps::read(kept("apps", &mut store), &kept("app-folders", &mut store).unwrap_or_default());
@@ -292,13 +305,16 @@ impl App {
             if new.map(|o| store.put_own(&o)).collect::<Result<Vec<_>, _>>().is_ok() { let _ = store.put_setting("calendar-off", ""); }
         }
         let plugs = crate::plug::Plugs::new(store.plugins().unwrap_or_default(), store.own().unwrap_or_default(), kept("plugins-list", &mut store));
-        let count = crate::count::read(kept("count", &mut store), kept("counted", &mut store));
+        let count = crate::count::read(kept("count", &mut store), kept("counted", &mut store), kept("used", &mut store));
         let tell = crate::tell::read(kept("feedback", &mut store));
         let saver = Saver::new(store);
         let mut app = App {
             notes,
             folders,
             spaces,
+            private,
+            tidied: HashSet::new(),
+            filled: HashMap::new(),
             within,
             kept_scopes: HashMap::new(),
             scope: Scope::All,
@@ -318,6 +334,7 @@ impl App {
             updates: None,
             count,
             tell,
+            safe: crate::safe::Doing::default(),
             closing: None,
             unfolded,
             sections,
@@ -406,6 +423,7 @@ impl App {
             press: None,
             goal: None,
             unsaved: None,
+            wrote: None,
             loading: None,
         };
         if let Some((h, doc)) = first {
@@ -417,7 +435,7 @@ impl App {
             (app.open, app.doc) = (None, Doc::empty());
             app.agents.client = Some(agents::client::Client::new(since));
         }
-        if !client { app.join_folders() }
+        if !client { app.join_folders(|_| false) }
         app.relist();
         remarks::again(&mut app);
         app.saver.index();
@@ -646,6 +664,7 @@ impl App {
         let now = tx.clock();
         let first = self.unsaved.map_or(now, |u| u.0);
         self.unsaved = Some((first, now));
+        self.wrote = Some(std::time::Instant::now());
         let (after, within) = self.save_after();
         tx.wake_at((now + after).min(first + within));
         beside::follow(self);
@@ -670,6 +689,12 @@ impl App {
             }
         }
     }
+
+    /// Whether somebody is writing in a note right now.
+    pub fn is_writing(&self) -> bool { self.wrote.is_some_and(|t| t.elapsed().as_secs_f64() < PAUSE) }
+
+    /// The same, or clicking, so that nothing opens under their hands by itself.
+    pub fn is_busy(&self) -> bool { self.is_writing() || rune::last_input().is_some_and(|t| t.elapsed().as_secs_f64() < PAUSE) }
 
     pub fn save_now(&mut self) {
         let waits = self.unsaved.take().is_some();
@@ -795,14 +820,14 @@ impl App {
         CloseResponse::Defer
     }
 
-    /// The window is closing. Waits for the disk, but not for ever.
+    /// The window is closing. Waits for the disk, but not for ever. That is a moment, and much longer when it is a slow one with a lot to write.
     pub fn close(&mut self) {
         crate::plug::finish(self);
         self.save_now();
         self.keep_quick();
         self.forget_going();
         self.keep_prefs();
-        if !self.saver.settle(Duration::from_secs(3)) {
+        if !self.saver.settle(Duration::from_secs(20)) {
             eprintln!("sandstone: the last change may not have been saved");
         }
     }
@@ -884,11 +909,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if s.web.is_some() {
         s.pane.set(win.0);
         return row().key("root").w_full().h_full().fill(t.paper).child(web::view(s, t, win))
-            .children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(popup::toast(s, t, win))
+            .children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win))
             .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win));
     }
     if s.first() {
-        return bring::view::welcome(s, t, win).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(popup::toast(s, t, win))
+        return bring::view::welcome(s, t, win).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win))
             .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win));
     }
     let sheet = row().key("sheet").grow(1.0).min_w(0.0).h_full().radius(12.0).clip_corners([12.0; 4]).fill(t.paper).border(1.0, t.hair)
@@ -918,7 +943,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if let Some(bar) = &s.link {
         root = root.child(editor::link_bar(s, bar, t));
     }
-    root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win)).children(popup::view(s, t)).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(popup::toast(s, t, win)).children(crate::tray::view(s, t, win)).children(drag::view(s, t, win))
+    root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win)).children(popup::view(s, t)).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win)).children(crate::tray::view(s, t, win)).children(drag::view(s, t, win))
         .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win))
 }
 

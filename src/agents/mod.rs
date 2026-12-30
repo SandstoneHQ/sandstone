@@ -347,7 +347,10 @@ impl App {
         if let Some(l) = to {
             a.levels.push((at, l));
         }
-        if far::is(who) { far::tell(self, who) } else { self.keep_agents() }
+        if far::is(who) {
+            far::give(self, who, at, to.is_some_and(|l| l > Level::Off));
+            far::tell(self, who);
+        } else { self.keep_agents() }
         settle(self);
         was
     }

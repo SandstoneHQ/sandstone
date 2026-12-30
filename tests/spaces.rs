@@ -391,7 +391,28 @@ fn a_space_gets_an_icon() {
     p.click("m-badge");
     p.click("dot0");
     assert_eq!(look(&p), "");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder with one in it goes into a folder of another space, and not beside it. Undo puts all of it back.
+#[test]
+fn a_folder_goes_into_one_of_another_space() {
+    let (mut p, id) = open();
+    let s = &mut p.rt.state;
+    let outer = s.add_folder_to("Outer", None, None);
+    let inner = s.add_folder_to("Inner", Some(outer), None);
+    let there = s.add_folder_to("There", None, Some(id));
+    let n = s.notes.iter().find(|h| h.space.is_none() && h.trashed.is_none()).unwrap().id;
+    let mut tx = Tx::default();
+    s.move_note_to(n, None, Some(inner), &mut tx);
+    let at = |p: &Page| [outer, inner].map(|f| p.rt.state.folder(f).map(|f| (f.space, f.parent)).unwrap());
+    let was = at(&p);
+    p.rt.update(move |s, tx| s.move_folder_to(outer, Some(id), Some(there), None, tx));
+    assert_eq!(at(&p), [(Some(id), Some(there)), (Some(id), Some(outer))]);
+    assert_eq!(p.rt.state.note(n).map(|h| (h.space, h.folder)), Some((Some(id), Some(inner))));
+    p.rt.update(|s, tx| s.undo_toast(tx));
+    assert_eq!(at(&p), was);
+    assert_eq!(p.rt.state.note(n).map(|h| (h.space, h.folder)), Some((None, Some(inner))));
 }
 
 #[test]
@@ -429,7 +450,7 @@ fn they_are_there_the_next_time() {
     assert_eq!((s.within, s.within_name()), (Within::Only(Some(id)), "Studio"));
     assert_eq!((s.folders[0].space, s.notes[0].space, s.open.as_ref().unwrap().title.as_str()), (Some(id), Some(id), "Kitchens"));
     drop(s);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -450,7 +471,7 @@ fn a_note_left_behind_joins_its_folder_the_next_time() {
     let h = s.note(55).unwrap();
     assert_eq!((h.space, h.folder), (Some(space), Some(folder)));
     drop(s);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

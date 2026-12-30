@@ -82,7 +82,7 @@ fn from_a_note_to_a_page_and_back() {
     // Another device knows that it is public, and takes it back.
     let mut b = Device::new(&s);
     b.sign_in(&s.again("ana@example.com"));
-    until(&mut [&mut b], "it is there too", |d| url(&s, d[0], id).as_deref() == Some(&*at) && d[0].app().notes.iter().any(|h| h.id == id));
+    until(&mut [&mut a, &mut b], "it is there too", |d| url(&s, d[1], id).as_deref() == Some(&*at) && d[1].app().notes.iter().any(|h| h.id == id));
     b.p.rt.state.open_note(id);
     until(&mut [&mut b], "it is open", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == id));
     open_share(&mut b);
@@ -133,6 +133,9 @@ fn a_page_with_a_picture() {
     until(&mut [&mut a], "it has a page", |d| url(&s, d[0], id).is_some());
     let at = url(&s, &a, id).unwrap();
     let (_, head, page) = get(&at);
+    // Everybody may see it, so there is a copy without a lock. Its number says nothing about the one in the note.
+    assert!(!page.contains(&file.to_string()));
+    let file = page.split(&format!("{at}/")).nth(1).unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap();
     assert!(page.contains(&format!("{at}/{file}")) && page.contains("og:image") && head.contains("img-src 'self' http://127.0.0.1"), "{head}\n{page}");
     until(&mut [&mut a], "the picture can be seen", |_| get(&format!("{at}/{file}")).0 == 302);
     let (_, head, _) = get(&format!("{at}/{file}"));

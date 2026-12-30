@@ -92,6 +92,7 @@ pub fn close(s: &mut App, tx: &mut Tx) {
 }
 
 fn changed(s: &mut App) {
+    let shown = s.shown();
     let Some(f) = &mut s.find else { return };
     s.finds += 1;
     (f.seq, f.pick, f.wait) = (s.finds, 0, false);
@@ -99,7 +100,7 @@ fn changed(s: &mut App) {
         f.answered = f.seq;
         take(f, Found::default());
     } else {
-        s.saver.search(f.seq, &f.edit.text, if f.wide { Within::All } else { s.within });
+        s.saver.search(f.seq, &f.edit.text, if f.wide { crate::private::Shown::all() } else { shown });
     }
 }
 
@@ -136,7 +137,7 @@ fn items(s: &App, f: &Find) -> Vec<Item> {
     let mut out = Vec::new();
     let terms = words::terms(&f.edit.text);
     if terms.is_empty() && !f.edit.text.trim_start().starts_with('#') {
-        let recent: Vec<Item> = s.notes.iter().filter(|h| h.trashed.is_none() && s.within.has(h.space)).take(5).map(|h| Item::Recent(h.id)).collect();
+        let recent: Vec<Item> = s.notes.iter().filter(|h| h.trashed.is_none() && s.shown().has(h.space)).take(5).map(|h| Item::Recent(h.id)).collect();
         if !recent.is_empty() {
             out.push(Item::Head("Recent"));
             out.extend(recent);
@@ -163,7 +164,7 @@ fn items(s: &App, f: &Find) -> Vec<Item> {
         page.into_iter().chain(a.commands.iter().map(move |(id, name)| Item::Plug(n, Some(id.clone()), format!("{}: {name}", a.name))))
     }).filter(|i| matches!(i, Item::Plug(_, _, words) if all_in(words)));
     let commands: Vec<Item> = commands.chain(switch).chain(plugs).collect();
-    let folders: Vec<Item> = s.folders.iter().filter(|f| s.within.has(f.space) && all_in(&f.name)).take(6).map(|f| Item::Folder(f.id)).collect();
+    let folders: Vec<Item> = s.folders.iter().filter(|f| s.shown().has(f.space) && all_in(&f.name)).take(6).map(|f| Item::Folder(f.id)).collect();
     // Not for one letter, which is in nearly every name.
     let themes: Vec<Item> = if terms.iter().all(|t| t.chars().count() < 2) { Vec::new() } else {
         s.prefs.themes().into_iter().filter(|p| all_in(&format!("Theme {}", p.name))).take(5).map(|p| Item::Theme(p.id)).collect()
@@ -408,7 +409,7 @@ fn line(s: &App, t: Theme, f: &Find, item: &Item, terms: &[String]) -> El {
             let h = s.notes.iter().find(|h| h.id == *id);
             one(&icons::NOTES, h.map_or("", title), h.map(|h| when::short(h.edited, when::now(), s.offset)).unwrap_or_default())
         }
-        Item::Folder(id) => one(&icons::FOLDER, s.folder_name(Some(*id)), match s.folder(*id).and_then(|f| f.space) {
+        Item::Folder(id) => one(s.folder_icon(*id), s.folder_name(Some(*id)), match s.folder(*id).and_then(|f| f.space) {
             Some(x) if s.within == Within::All => s.space_name(Some(x)).to_owned(),
             _ => String::new(),
         }),

@@ -28,11 +28,18 @@ impl App {
     pub fn delete_for_good(&mut self, id: Option<u64>, tx: &mut Tx) {
         // What was deleted before this has no Undo any more.
         self.forget_going();
-        let within = self.within;
-        let goes = |h: &Head| h.trashed.is_some() && id.map_or(within.has(h.space), |id| h.id == id);
-        if !self.notes.iter().any(goes) {
+        let within = self.shown();
+        let asked = |h: &Head| h.trashed.is_some() && id.map_or(within.has(h.space), |id| h.id == id);
+        // Our server keeps what isn't theirs to take away, so that stays here too.
+        let going: std::collections::HashSet<u64> = self.notes.iter().filter(|h| asked(h) && self.may_take(h)).map(|h| h.id).collect();
+        if going.is_empty() {
+            if self.notes.iter().any(asked) {
+                self.refuse();
+                self.say_refused(tx);
+            }
             return;
         }
+        let goes = |h: &Head| going.contains(&h.id);
         let open = self.chosen().filter(|id| self.notes.iter().any(|h| h.id == *id && goes(h)));
         let next = id.and_then(|id| {
             let all: Vec<u64> = self.rows.iter().filter_map(|r| if let Row::Note(i) = r { Some(self.notes[*i].id) } else { None }).collect();

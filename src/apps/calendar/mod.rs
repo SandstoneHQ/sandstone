@@ -287,7 +287,7 @@ pub fn places(s: &App, may: impl Fn(Place) -> bool) -> Vec<(Place, bool, bool)> 
         if a || b { let x = have.entry((h.space, h.folder)).or_default(); *x = (x.0 || a, x.1 || b) }
     }
     s.shown_spaces().into_iter().flat_map(|space| {
-        std::iter::once((space, None)).chain(s.tree_in(space, true).into_iter().map(move |(f, _)| (space, Some(f))))
+        std::iter::once((space, None)).chain(s.tree_in(space, true).into_iter().map(move |(f, _)| (s.kept_in(Some(f), space), Some(f))))
     }).filter_map(|p| have.get(&p).filter(|_| may(p)).map(|x| (p, x.0, x.1))).collect()
 }
 
@@ -408,7 +408,7 @@ fn only(s: &App, n: u64) -> Option<u64> {
 /// Opened from a folder there is only that one, and the way to the rest.
 fn only_that(s: &App, t: Theme, f: u64) -> [El; 3] {
     [ui::label(t, "Folder").pt(14.0).pb(4.0),
-        row().w_full().h(t.tall(30.0)).gap(10.0).items_center().child(icon(&icons::FOLDER, 16.0).color(s.tint(Some(f), t))).child(text(s.folder_name(Some(f)).to_owned()).font(t.ui()).color(t.ink).grow(1.0).min_w(0.0).truncate()),
+        row().w_full().h(t.tall(30.0)).gap(10.0).items_center().child(icon(s.folder_icon(f), 16.0).color(s.tint(Some(f), t))).child(text(s.folder_name(Some(f)).to_owned()).font(t.ui()).color(t.ink).grow(1.0).min_w(0.0).truncate()),
         ui::outline(t, "all-folders", "Show all folders").w_full().mt(8.0).on_press(|s: &mut App| s.show_folder(Id::Calendar, None))]
 }
 
@@ -422,7 +422,7 @@ pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
         // The rest is in a menu. It would be a long way down to it.
         let soon = p.kids.iter().filter(|k| k.is == Is::Coming).map(|k| col().key("cal-soon").w_full().px(20.0).pt(10.0).child(coming(s, t, k, p, ear, true)));
         return super::scroll(col().w_full().pb(crate::phone::end(s)).children(only.map(|f| {
-            row().key("cal-only").w_full().px(20.0).pb(10.0).gap(10.0).items_center().child(icon(&icons::FOLDER, 18.0).color(s.tint(Some(f), t)))
+            row().key("cal-only").w_full().px(20.0).pb(10.0).gap(10.0).items_center().child(icon(s.folder_icon(f), 18.0).color(s.tint(Some(f), t)))
                 .child(text(s.folder_name(Some(f)).to_owned()).font(theme::UI_ON).color(t.ink).grow(1.0).min_w(0.0).truncate())
                 .child(ui::outline(t, "all-folders", "Show all").on_press(|s: &mut App| s.show_folder(Id::Calendar, None)))
         })).child(col().key("cal-month").w_full().px(8.0).child(month)).children(soon));

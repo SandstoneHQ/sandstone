@@ -30,10 +30,14 @@ struct Bot {
 impl Bot {
     /// Somebody makes an agent, and this machine gets its key.
     fn of(d: &mut Device, name: &str) -> Bot {
-        let v = d.ask("POST", "/agents", Some(&json!({ "name": name, "kind": "claude", "lets": [] }))).unwrap();
-        let who = format!("@{}", wire::text(&v, "id"));
+        let made = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let m = made.clone();
+        d.p.rt.update(|s, _| sandstone::agents::key::hire(s, name, None, move |_, r, _| *m.lock().unwrap() = Some(r)));
+        until(&mut [d], "it is made", |_| made.lock().unwrap().is_some());
+        let (id, key) = made.lock().unwrap().take().unwrap().unwrap();
+        let who = format!("@{id}");
         until(&mut [d], "the app knows the agent", |d| d[0].app().agents.get(&who).is_some());
-        Bot { key: wire::text(&v, "key"), who, home: home(), url: d.url.clone(), serve: None }
+        Bot { key, who, home: home(), url: d.url.clone(), serve: None }
     }
 
     /// Another machine with the same key.
@@ -47,8 +51,11 @@ impl Bot {
         c
     }
 
-    fn start(&mut self) {
-        self.serve = Some(self.command(&["serve"]).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+    fn start(&mut self) { self.start_as(&["serve"], "600") }
+
+    /// As on our own server: it goes when nobody called for so many seconds.
+    fn start_as(&mut self, args: &[&str], quiet: &str) {
+        self.serve = Some(self.command(args).env("SANDSTONE_QUIET", quiet).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
         let end = Instant::now() + Duration::from_secs(20);
         while std::os::unix::net::UnixStream::connect(self.copy().join("notes.sock")).is_err() {
             assert!(Instant::now() < end, "the client didn't start");
@@ -192,6 +199,44 @@ fn ana(s: &Server) -> Device {
 const PERSONAL: Spot = Spot::Space(None);
 const WORK: Spot = Spot::Folder(7001);
 
+/// How our own server runs one for an agent on the web. The copy that it could read is gone soon after the last call, but never before
+/// everything in it is sent.
+#[test]
+fn no_copy_stays_on_our_server() {
+    let Some(mut s) = Server::start("wiped") else { return };
+    let mut d = ana(&s);
+    let mut b = Bot::of(&mut d, "Claude");
+    let gone = |b: &mut Bot| b.serve.as_mut().unwrap().try_wait().unwrap();
+    let ended = |d: &mut Device, b: &mut Bot| {
+        let b = std::cell::RefCell::new(b);
+        until(&mut [d], "it goes by itself", |_| gone(&mut b.borrow_mut()).is_some());
+    };
+    b.start_as(&["serve", "--idle", "--clean"], "3");
+    may(&mut d, &b, PERSONAL, Level::Change);
+    soon(&mut d, &b, "folders_list", json!({}), "Inbox");
+    ok(&mut d, &b, "notes_create", json!({ "title": "Progress", "text": "Half of it is done." }));
+    assert!(b.copy().join("notes.db").exists() || std::fs::read_dir(b.copy()).unwrap().count() > 1, "while it works there is one");
+    ended(&mut d, &mut b);
+    assert!(gone(&mut b).unwrap().success() && !b.copy().exists(), "nothing of it is left");
+    until(&mut [&mut d], "its words are here", |d| note(d[0], "Progress").is_some());
+
+    // It is called again, and has everything again.
+    b.start_as(&["serve", "--idle", "--clean"], "3");
+    let got = soon(&mut d, &b, "notes_read", json!({ "notes": ["Progress"] }), "Half of it");
+    assert!(got.contains("Half of it is done."), "{got}");
+    // The rest of our server is away as it writes. It waits with that, however long nobody calls.
+    s.down();
+    let said = ok(&mut d, &b, "notes_write", json!({ "note": "Progress", "append": "And the rest." }));
+    assert!(said.contains("kept on this machine"), "{said}");
+    let end = Instant::now() + Duration::from_secs(6);
+    until(&mut [&mut d], "some time passes", |_| Instant::now() > end);
+    assert!(gone(&mut b).is_none() && b.copy().exists(), "what wasn\u{2019}t sent is not thrown away");
+    s.back();
+    until(&mut [&mut d], "it is here", |d| { let _ = note(d[0], "Progress"); words(d[0], "Progress").contains("And the rest.") });
+    ended(&mut d, &mut b);
+    assert!(!b.copy().exists());
+}
+
 #[test]
 fn an_agent_on_a_server_reads_and_writes() {
     let Some(s) = Server::start("elsewhere") else { return };
@@ -221,7 +266,7 @@ fn an_agent_on_a_server_reads_and_writes() {
     b.kill();
     let mut other = Device::new(&s);
     other.sign_in(&s.again("ana@example.com"));
-    until(&mut [&mut other], "it is on another device", |d| note(d[0], "Progress").is_some() && d[0].done());
+    until(&mut [&mut d, &mut other], "it is on another device", |d| note(d[1], "Progress").is_some() && d[1].done());
     assert_eq!(words(&other, "Plan"), "First we measure.|Measured");
     // In Personal, and not in a space beside it.
     assert_eq!(note(&other, "Progress").unwrap().space, None);
@@ -339,7 +384,7 @@ fn an_agent_asks_its_person_wherever_they_are() {
     ok(&mut d, &b, "folders_list", json!({}));
     let mut other = Device::new(&s);
     other.sign_in(&s.again("ana@example.com"));
-    until(&mut [&mut other], "the other device is ready", |d| d[0].done() && note(d[0], "Plan").is_some());
+    until(&mut [&mut d, &mut other], "the other device is ready", |d| d[1].done() && note(d[1], "Plan").is_some());
 
     let write = |x: &str| json!({ "note": "Plan", "append": x, "why": "You asked for it" });
     let card = |d: &Device| d.app().agents.asks.first().map(|a| (a.wants.clone(), a.why.clone(), a.place.clone()));
@@ -482,7 +527,7 @@ fn all_agents_stop_at_one_press() {
     ok(&mut d, &b, "folders_list", json!({}));
     let mut other = Device::new(&s);
     other.sign_in(&s.again("ana@example.com"));
-    until(&mut [&mut other], "ready", |d| d[0].done());
+    until(&mut [&mut d, &mut other], "ready", |d| d[1].done());
     d.p.rt.update(|s, _| s.pause_agents(true));
     until(&mut [&mut d, &mut other], "the other device shows it", |all| all[1].app().agents.paused);
     let why = soon(&mut d, &b, "folders_list", json!({}), "has paused all agents");
@@ -547,10 +592,10 @@ fn an_agent_goes_no_further_than_its_guest() {
     until(&mut [&mut a], "it is sent", |d| d[0].done());
     let mut b = Device::new(&s);
     b.sign_in(&s.pays("bo@example.com"));
-    a.ask("POST", &format!("/spaces/{x}/invites"), Some(&json!({ "email": "bo@example.com", "item": f.to_string(), "level": "read", "name": "Shown" }))).unwrap();
+    a.invites(server::What::Folder(f), server::Level::Read, "bo@example.com");
     until(&mut [&mut a, &mut b], "the invitation is there", |d| !d[1].app().sync.me.as_ref().unwrap().invites.is_empty());
     let i = b.app().sync.me.as_ref().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     until(&mut [&mut a, &mut b], "the note is there", |d| note(d[1], "Plan").is_some());
 
     let bot = Bot::of(&mut b, "Codex");
@@ -610,16 +655,23 @@ fn a_key_is_made_and_taken_back_on_the_page() {
     d.p.click("ag-key");
     until(&mut [&mut d], "another key", |d| made(d[0]).is_some_and(|k| k != b.key));
     let new = Bot { key: made(&d).unwrap(), who: who.clone(), home: home(), url: d.url.clone(), serve: None };
-    let why = no(&mut d, &b, "folders_list", json!({}));
-    assert!(why.contains("doesn\u{2019}t work any more") || why.contains("clos"), "{why}");
+    // That machine hears it a moment after the app does, and answered from its own copy until then.
+    let from = Instant::now();
+    loop {
+        let a = b.begin("folders_list", json!({}));
+        match end(&mut [&mut d], &a) {
+            Err(why) if why.contains("doesn\u{2019}t work any more") || why.contains("clos") => break,
+            x => assert!(from.elapsed() < Duration::from_secs(3), "{x:?}"),
+        }
+    }
     soon(&mut d, &new, "folders_list", json!({}), "Work");
     d.p.click("key-done");
     d.p.wait(0.4);
     d.p.click(&format!("agent-{who}"));
     d.p.wait(0.3);
     d.p.click("ag-off");
-    until(&mut [&mut d], "it is disconnected", |d| d[0].app().agents.on().next().is_none());
-    assert!(d.p.rt.state.toast.as_ref().is_some_and(|t| t.words.contains("is disconnected")));
+    // The server can say so before it answers.
+    until(&mut [&mut d], "it is disconnected, and it says so", |d| d[0].app().agents.on().next().is_none() && d[0].app().toast.as_ref().is_some_and(|t| t.words.contains("is disconnected")));
 }
 
 /// Somebody's browser, or a program on the web. It keeps cookies and follows nothing.
@@ -715,7 +767,14 @@ fn on_the_web(s: &Server, d: &mut Device, email: &str, level: &str) -> Browser {
     let code = p.to.split("code=").nth(1).unwrap().split('&').next().unwrap().to_owned();
     let p = b.post("/connect/token", &[("grant_type", "authorization_code"), ("client_id", &program), ("redirect_uri", back), ("code", &code), ("code_verifier", secret)]);
     assert_eq!(p.status, 200, "{}", p.body);
-    until(&mut [d], "the app shows it", |d| d[0].app().agents.on().any(|a| a.name == "Web tool"));
+    until(&mut [d], "the app shows it", |d| d[0].app().agents.on().any(|a| a.name == "Web tool") && !d[0].app().sync.held.strangers.is_empty());
+    // It was let in in a browser. Its person says so in the app too, and only then has it the keys.
+    let all = d.app().sync.held.strangers.clone();
+    for (_, who) in all.into_iter().filter(|x| x.0 == 0) {
+        let a = d.app().me().unwrap().agents.iter().find(|a| a.id == who).unwrap().clone();
+        sandstone::safe::trust_agent(&mut d.p.rt.state, &a);
+    }
+    until(&mut [d], "it has the keys", |d| d[0].app().sync.held.strangers.is_empty() && d[0].app().me().unwrap().agents.iter().filter(|a| a.live && a.web).all(|a| a.boxes.iter().all(|b| b.2 > 0)));
     Browser { at: b.at, token: wire::text(&rune_json::parse_owned(&p.body).unwrap(), "access_token"), ..Browser::default() }
 }
 

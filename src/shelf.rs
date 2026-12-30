@@ -249,7 +249,7 @@ impl App {
     /// The folders in `parent`, or those in no folder and the sections between them.
     fn beside(&self, parent: Option<u64>, space: spaces::Id) -> Vec<u64> {
         match parent {
-            None => self.tops(space).into_iter().map(|f| f.id).collect(),
+            None => self.tops(self.around(space)).into_iter().map(|f| f.id).collect(),
             some => self.folders.iter().filter(|f| f.parent == some && f.space == space).map(|f| f.id).collect(),
         }
     }
@@ -299,26 +299,40 @@ impl App {
     pub fn move_folder_to(&mut self, id: u64, space: spaces::Id, parent: Option<u64>, after: Option<u64>, tx: &mut Tx) {
         let Some(f) = self.folder(id).cloned() else { return };
         let space = parent.and_then(|p| self.folder(p)).map_or(space, |p| p.space);
+        // A private one keeps its own space wherever it stands among the others. One from inside it that comes out doesn't.
+        let space = match self.is_private_folder(&f) {
+            true if parent.is_some() && !parent.is_some_and(|p| self.inside(id).contains(&p)) => return self.say(crate::private::STAYS, None, tx),
+            true if self.around(f.space) == self.around(space) => f.space,
+            _ if parent.is_none() => self.around(space),
+            _ => space,
+        };
+        if self.lost_space(space, tx) { return }
         if after == Some(id) || parent.is_some_and(|p| self.inside(id).contains(&p) || self.folder(p).is_none()) {
+            return;
+        }
+        if (f.space, f.parent) != (space, parent) && !self.may_take_folder(&f) {
+            self.refuse();
+            self.say_refused(tx);
             return;
         }
         let from = if f.parent.is_none() { self.section_of(id) } else { None };
         let was = self.settle(id, space, parent, after);
-        if f.space != space {
+        // What is in it follows, once it is there itself.
+        if f.space != space && self.folder(id).is_some_and(|x| x.space == space) {
             self.put_in(id, space);
         }
         self.sort_folders();
         if let Some(p) = parent {
             self.unfold(p);
         }
-        if self.scope == Scope::Folder(id) && !self.within.has(space) {
+        if self.scope == Scope::Folder(id) && !self.shown().has(space) {
             self.scope = Scope::All;
         }
         self.relist();
         let to = if parent.is_none() { self.section_of(id) } else { None };
         if parent != f.parent || space != f.space || to != from {
             let words = match parent {
-                None if space != f.space => format!("{} moved to {}", f.name, self.space_name(space)),
+                None if self.around(space) != self.around(f.space) => format!("{} moved to {}", f.name, self.space_name(space)),
                 None if to != from => match to.and_then(|x| self.section(x)) {
                     Some(x) => format!("{} moved to {}", f.name, x.name),
                     None => format!("{} is in no section now", f.name),
@@ -326,6 +340,7 @@ impl App {
                 Some(p) => format!("{} moved into {}", f.name, self.folder_name(Some(p))),
                 None => format!("{} moved out of {}", f.name, self.folder_name(f.parent)),
             };
+            let words = match self.seen_now(f.space, space) { Some(x) => format!("{words}. {x}"), None => words };
             self.say(words, Some(Undo::Folders(was)), tx);
         }
     }
@@ -344,7 +359,7 @@ impl App {
                 for (j, x) in beside.iter().enumerate() {
                     was.push(x.clone());
                     let pos = if j < i { j } else { j + 1 } as f64 + 1.0;
-                    self.put_folder(Folder { pos, ..x.clone() });
+                    if self.may_change_folder(x) { self.put_folder(Folder { pos, ..x.clone() }) }
                 }
                 i as f64 + 1.0
             }
@@ -352,7 +367,7 @@ impl App {
             (None, Some(b)) => b - 1.0,
             (None, None) => 1.0,
         };
-        self.put_folder(Folder { parent, pos, ..f });
+        self.put_folder(Folder { space, parent, pos, ..f });
         was
     }
 }

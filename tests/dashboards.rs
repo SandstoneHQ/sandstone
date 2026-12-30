@@ -328,14 +328,14 @@ fn numbers_from_tomorrow_are_left_alone() {
         p.wait(0.2);
     };
     let now = sandstone::when::now();
-    plant(&mut p, now + 86_400, 666);
-    assert!(!says(&p, "666"));
+    plant(&mut p, now + 86_400, 987_654);
+    assert!(!["987654", "987,654"].iter().any(|n| says(&p, n)));
     plant(&mut p, now - 60, 55);
     assert!(says(&p, "55"), "one that came from another device a minute ago is fine");
     press(&mut p, "dash-allow");
     p.click(&format!("dash-renew{id:x}"));
     until(&mut p, "the real number is there", |p| says(p, "77"));
-    assert!(!says(&p, "666"));
+    assert!(!["987654", "987,654"].iter().any(|n| says(&p, n)));
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn a_link_leads_only_where_somebody_knows() {
     let source = "dashboard \"L\" {\n from x { json { \"rows\": [{ \"t\": \"Out\", \"u\": \"https://evil.example/?q=my-notes\" }, { \"t\": \"In\", \"u\": \"sandstone://note/NOTE\" }] } }\n list \"Links\" { rows x.rows\n show t\n link u }\n}";
     let (mut p, _) = with(source);
     let other = p.rt.state.notes.iter().find(|h| Some(h.id) != p.rt.state.open.as_ref().map(|o| o.id)).map(|h| h.id);
-    let other = other.unwrap_or_else(|| { let id = p.rt.state.open.as_ref().unwrap().id; p.rt.update(|s, tx| drop(s.new_note(tx))); p.rt.update(move |s, tx| s.read_note(id, tx)); p.wait(0.2); p.rt.state.notes.iter().find(|h| h.id != id).unwrap().id });
+    let other = other.unwrap_or_else(|| { let id = p.rt.state.open.as_ref().unwrap().id; p.rt.update(|s, tx| s.new_note(tx)); p.rt.update(move |s, tx| s.read_note(id, tx)); p.wait(0.2); p.rt.state.notes.iter().find(|h| h.id != id).unwrap().id });
     until(&mut p, "its note is open again", |p| p.rt.state.doc.blocks().iter().any(|b| b.kind == Kind::Dash));
     let id = p.rt.state.doc.blocks().iter().find(|b| b.kind == Kind::Dash).unwrap().id;
     p.rt.state.doc.set_source(id, &source.replace("NOTE", &format!("{other:x}")), 0.0);
@@ -550,11 +550,10 @@ fn whoever_only_reads_changes_nothing() {
     b.sign_in(&server.enter("bo@example.com"));
     server::until(&mut [&mut a, &mut b], "both are in", |d| d.iter().all(|d| d.app().me().is_some() && d.done()));
     let mine = a.app().notes.iter().find(|h| h.title == "Plan").unwrap().id;
-    let personal = a.app().me().unwrap().personal().unwrap();
-    a.ask("POST", &format!("/spaces/{personal}/invites"), Some(&json!({ "email": "bo@example.com", "item": format!("{mine}"), "level": "read", "name": "Plan" }))).unwrap();
+    a.invites(server::What::Note(mine), server::Level::Read, "bo@example.com");
     server::until(&mut [&mut a, &mut b], "Bo is asked", |d| d[1].app().me().is_some_and(|m| m.invites.len() == 1));
     let i = b.app().me().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     server::until(&mut [&mut a, &mut b], "Bo has it", |d| d[1].app().notes.iter().any(|h| h.id == mine));
     show(&mut b);
     server::until(&mut [&mut a, &mut b], "Bo sees it", |d| d[1].says("412"));

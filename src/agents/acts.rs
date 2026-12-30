@@ -15,7 +15,7 @@ use crate::app::App;
 use crate::apps::{Id, Place, canvas, kanban};
 use crate::doc::{Data, Kind, new_id};
 use crate::library::title;
-use crate::spaces::{self, Within};
+use crate::spaces;
 use crate::stage::{Column, STAGES, Stage};
 use crate::store::{Folder, Given, Head};
 use crate::when::{self, Date};
@@ -513,7 +513,7 @@ fn find_place(s: &App, who: &str, said: &str, whole: bool) -> Yes<Where> {
         }
         return Err(off_place(s, who, said, (f.space, Some(f.id))));
     }
-    let all: Vec<Place> = s.all_spaces().flat_map(|x| std::iter::once((x, None)).chain(s.folders.iter().filter(move |f| f.space == x).map(move |f| (x, Some(f.id))))).collect();
+    let all: Vec<Place> = s.all_spaces().flat_map(|x| std::iter::once((x, None)).chain(s.folders.iter().filter(move |f| s.around(f.space) == x).map(move |f| (f.space, Some(f.id))))).collect();
     let paths: Vec<(Place, String)> = all.into_iter().map(|p| {
         let path = p.1.map(|f| s.path(f).iter().map(|f| s.folder_name(Some(*f)).to_owned()).collect::<Vec<_>>().join("/")).unwrap_or_else(|| "Inbox".into());
         (p, format!("{}/{path}", s.space_name(p.0)))
@@ -639,7 +639,7 @@ fn search(c: &Call) -> Yes<Read> {
         c.app(|s, _, _| { s.save_now(); s.saver.index(); Ok(()) })?;
         let hits = c.door.hand.with(move |db| {
             while db.index()? {}
-            db.search(&w, 5000, Within::All)
+            db.search(&w, 5000, &crate::private::Shown::all())
         })?.0;
         Some(hits.into_iter().enumerate().map(|(i, h)| (h.id, (i, h.line))).collect())
     };
@@ -741,14 +741,15 @@ fn folders(s: &App, who: &str) -> String {
     }
     for space in s.all_spaces() {
         let top = s.level(who, space, None);
-        let tree: Vec<(u64, usize)> = s.tree_in(space, true).into_iter().filter(|(f, _)| !hidden(s, who, space, Some(*f))).collect();
+        let tree: Vec<(u64, usize)> = s.tree_in(space, true).into_iter().filter(|(f, _)| !hidden(s, who, s.kept_in(Some(*f), space), Some(*f))).collect();
         if top == Level::Off && tree.is_empty() { continue }
         if !out.is_empty() { out.push('\n') }
         let _ = writeln!(out, "{}{}", s.space_name(space), if top == Level::Off { String::new() } else { format!(" ({})", top.tells()) });
         if top != Level::Off { let _ = writeln!(out, "- Inbox, {}", some(count.get(&(space, None)).copied().unwrap_or(0), "note")); }
         for (f, depth) in tree {
-            let l = s.level(who, space, Some(f));
-            let n = some(count.get(&(space, Some(f))).copied().unwrap_or(0), "note");
+            let own = s.kept_in(Some(f), space);
+            let l = s.level(who, own, Some(f));
+            let n = some(count.get(&(own, Some(f))).copied().unwrap_or(0), "note");
             let _ = writeln!(out, "{}- {} [{f:x}], {n}{}", "  ".repeat(depth), s.folder_name(Some(f)), if l == top { String::new() } else { format!(" ({})", l.tells()) });
         }
     }

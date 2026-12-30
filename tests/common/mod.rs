@@ -110,8 +110,11 @@ impl Page {
 
     pub fn frames(&mut self, n: usize) {
         for _ in 0..n {
-            if self.in_step {
-                assert!(self.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+            // GitHub's Windows computers are slow, and what is read beside the window takes longer there than the time that is only played here.
+            // Whether it could be written is not asked there, as some tests fill the disk on purpose.
+            if self.in_step || cfg!(windows) {
+                let done = self.rt.state.saver.settle(std::time::Duration::from_secs(5));
+                assert!(done || !self.in_step);
             }
             self.rt.frame(1.0 / 60.0);
         }
@@ -135,7 +138,17 @@ impl Page {
     }
 
     pub fn click(&mut self, key: &str) {
-        let (x, y) = self.rt.find(key).unwrap_or_else(|| panic!("{key} is not on screen"));
+        let at = |p: &Page| p.rt.find(key).unwrap_or_else(|| panic!("{key} is not on screen"));
+        let (mut x, mut y) = at(self);
+        // Below the edge of the window, so somebody scrolls there first.
+        let high = self.rt.state.window.get().1;
+        while y > high - 36.0 {
+            self.rt.wheel_event(rune::WheelEvent::new(0.0, -90.0).precise(true).at(x, high / 2.0));
+            self.frames(2);
+            let was = std::mem::replace(&mut y, at(self).1);
+            x = at(self).0;
+            if y >= was { break }
+        }
         self.rt.pointer_down(x, y);
         self.rt.pointer_up(x, y);
         self.frames(3);

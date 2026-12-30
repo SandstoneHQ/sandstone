@@ -9,7 +9,8 @@ use sandstone::app::App;
 use sandstone::apps::canvas::{Canvas, Thing};
 use sandstone::doc::{Data, Kind};
 use sandstone::sample;
-use sandstone::spaces::{Space, Within};
+use sandstone::private::Shown;
+use sandstone::spaces::Space;
 use sandstone::store::{Folder, Head, Hit, Result, Save, Sqlite, Store};
 
 struct Dir(PathBuf);
@@ -199,7 +200,7 @@ impl Store for Full {
     fn spaces(&mut self) -> Result<Vec<Space>> { self.0.spaces() }
     fn put_space(&mut self, x: &Space) -> Result<()> { self.0.put_space(x) }
     fn drop_space(&mut self, id: u64) -> Result<()> { self.0.drop_space(id) }
-    fn search(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Hit>, usize, usize)> { self.0.search(query, most, within) }
+    fn search(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Hit>, usize, usize)> { self.0.search(query, most, within) }
     fn index(&mut self) -> Result<bool> { self.0.index() }
     fn save_all(&mut self, s: &[Save]) -> Result<()> {
         if self.1.load(std::sync::atomic::Ordering::SeqCst) { Err("disk full".into()) } else { self.0.save_all(s) }
@@ -349,8 +350,8 @@ fn notes_from_the_first_version_are_kept() {
         assert_eq!((notes[0].id, notes[0].title.as_str(), notes[0].edited), (7, "Old note", 200));
         assert_eq!((notes[0].folder, notes[0].pinned, notes[0].trashed), (None, false, None));
         assert_eq!(s.load(7).unwrap()[1].0.text, "Kept words");
-        assert_eq!(s.search("kept", 9, sandstone::spaces::Within::All).unwrap().0[0].id, 7, "old notes can be found");
-        assert_eq!(s.search("another", 9, sandstone::spaces::Within::All).unwrap().0[0].id, -9_i64 as u64);
+        assert_eq!(s.search("kept", 9, &sandstone::private::Shown::all()).unwrap().0[0].id, 7, "old notes can be found");
+        assert_eq!(s.search("another", 9, &sandstone::private::Shown::all()).unwrap().0[0].id, -9_i64 as u64);
     }
 }
 
@@ -370,7 +371,7 @@ fn search_finds_words_from_their_start_and_keeps_up() {
         vec![Data::new(Kind::Title, "Facade sample"), text("\u{160}etnja do \u{110}or\u{111}a")],
         vec![Data::new(Kind::Title, "The facade again"), text("nothing")],
     ]);
-    let ids = |s: &mut Sqlite, q: &str| s.search(q, 30, sandstone::spaces::Within::All).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>();
+    let ids = |s: &mut Sqlite, q: &str| s.search(q, 30, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>();
     assert_eq!(ids(&mut s, "facade"), [2, 3, 1], "a title that begins with it, then one that has it, then the words");
     assert_eq!(ids(&mut s, "FACA thr"), [1], "every word has to be there");
     assert_eq!(ids(&mut s, "setnja djordja"), [] as [u64; 0]);
@@ -378,9 +379,9 @@ fn search_finds_words_from_their_start_and_keeps_up() {
     assert_eq!(ids(&mut s, "cade"), [] as [u64; 0]);
     assert_eq!(ids(&mut s, "\"*' OR ("), [] as [u64; 0], "nothing typed is a command to the database");
     assert_eq!(ids(&mut s, "  -- "), [] as [u64; 0]);
-    let (hits, total, _) = s.search("facade", 1, sandstone::spaces::Within::All).unwrap();
+    let (hits, total, _) = s.search("facade", 1, &sandstone::private::Shown::all()).unwrap();
     assert_eq!((hits.len(), total), (1, 3));
-    let h = &s.search("facade three", 9, sandstone::spaces::Within::All).unwrap().0[0];
+    let h = &s.search("facade three", 9, &sandstone::private::Shown::all()).unwrap().0[0];
     assert_eq!(h.line, "Three quotes. Then the Fa\u{e7}ade.");
     assert_eq!(h.line_marks.iter().map(|r| &h.line[r.clone()]).collect::<Vec<_>>(), ["Three", "Fa\u{e7}ade"]);
     // Changed, put in the Trash, deleted.

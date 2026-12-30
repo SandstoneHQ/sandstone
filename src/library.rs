@@ -95,7 +95,7 @@ pub enum Undo {
     /// A title over folders that was removed.
     Section(Folder),
     /// A space, its folders and those of Personal as they were, what was in it, and what was shown.
-    Space { space: Space, folders: Vec<Folder>, notes: Vec<u64>, canvases: Vec<u64>, within: Within, scope: Scope },
+    Space { inner: crate::private::Inner, space: Space, folders: Vec<Folder>, notes: Vec<u64>, canvases: Vec<u64>, within: Within, scope: Scope },
 }
 
 impl Undo {
@@ -172,10 +172,11 @@ impl App {
 
     pub(crate) fn tree_of(&self, space: spaces::Id, all: bool) -> Vec<(u64, usize)> {
         fn walk(s: &App, space: spaces::Id, parent: Option<u64>, depth: usize, all: bool, out: &mut Vec<(u64, usize)>) {
-            for f in s.folders.iter().filter(|f| f.parent == parent && f.space == space) {
+            // Among the outermost are those that are private in this space. What is in one of them is in its own.
+            for f in s.folders.iter().filter(|f| f.parent == parent && (f.space == space || parent.is_none() && s.around(f.space) == space)) {
                 out.push((f.id, depth));
                 if depth < 32 && (all || s.unfolded.contains(&f.id)) {
-                    walk(s, space, Some(f.id), depth + 1, all, out);
+                    walk(s, f.space, Some(f.id), depth + 1, all, out);
                 }
             }
         }
@@ -213,7 +214,7 @@ impl App {
             Scope::Folder(id) => self.inside(id),
             _ => HashSet::new(),
         };
-        let within = self.within;
+        let within = self.shown();
         self.in_inbox = self.notes.iter().filter(|h| within.has(h.space) && h.trashed.is_none() && h.folder.is_none() && !self.kept_by_people(h)).count();
         self.in_trash = self.notes.iter().filter(|h| within.has(h.space) && h.trashed.is_some()).count();
         self.tags = spaces::count_tags(self);
@@ -398,19 +399,20 @@ impl App {
             }
             Some(Undo::Folders(was)) => {
                 for f in was {
-                    if self.folder(f.id).is_some_and(|x| x.space != f.space) {
+                    let went = self.folder(f.id).is_some_and(|x| x.space != f.space);
+                    // Only its place: it may have a new name or colour since.
+                    self.change_folder(f.id, |x| (x.space, x.parent, x.pos) = (f.space, f.parent, f.pos));
+                    if went && self.folder(f.id).is_some_and(|x| x.space == f.space) {
                         self.put_in(f.id, f.space);
                     }
-                    // Only its place: it may have a new name or colour since.
-                    self.change_folder(f.id, |x| (x.parent, x.pos) = (f.parent, f.pos));
                 }
                 self.sort_folders();
                 self.relist();
             }
-            Some(Undo::Space { space, folders, notes, canvases, within, scope }) => {
+            Some(Undo::Space { inner, space, folders, notes, canvases, within, scope }) => {
                 let id = Some(space.id);
                 self.move_canvases(|c| canvases.contains(&c.id), id);
-                self.restore_space(space, &folders, &notes, within, scope);
+                self.restore_space(space, inner, &folders, &notes, within, scope);
             }
             Some(Undo::Wiped(w)) => self.unwipe(*w),
             Some(Undo::Task { note, block, plan }) => crate::apps::tasks::put_plan(self, note, block, plan, tx),
@@ -475,7 +477,8 @@ impl App {
         let mut head = was.clone();
         f(&mut head);
         one_space(&mut head, &self.folders);
-        if !self.may_edit(&was) || !self.may_edit(&head) {
+        if head.space != was.space && !self.has_space(head.space) { return None }
+        if !self.may_edit(&was) || !self.may_edit(&head) || (was.space, was.folder) != (head.space, head.folder) && !self.may_take(&was) {
             self.refuse();
             return None;
         }
@@ -506,7 +509,8 @@ impl App {
             let mut head = h.clone();
             f(&mut head);
             one_space(&mut head, &self.folders);
-            if !self.may_edit(h) || !self.may_edit(&head) {
+            if head.space != h.space && !self.has_space(head.space) { continue }
+            if !self.may_edit(h) || !self.may_edit(&head) || (h.space, h.folder) != (head.space, head.folder) && !self.may_take(h) {
                 self.refused = true;
                 continue;
             }
@@ -572,21 +576,26 @@ impl App {
 
     /// To a folder, or to the Inbox of the space it is in.
     pub fn move_note(&mut self, id: u64, to: Option<u64>, tx: &mut Tx) {
-        let space = to.and_then(|f| self.folder(f)).map_or_else(|| self.note(id).and_then(|h| h.space), |f| f.space);
+        let space = to.and_then(|f| self.folder(f)).map_or_else(|| self.around(self.note(id).and_then(|h| h.space)), |f| f.space);
         self.move_note_to(id, space, to, tx);
     }
 
     /// To a folder of `space`, or to its Inbox.
     pub fn move_note_to(&mut self, id: u64, space: spaces::Id, to: Option<u64>, tx: &mut Tx) {
+        if self.lost_space(space, tx) { return }
+        // The Inbox is that of the space around a private folder.
+        let space = if to.is_none() { self.around(space) } else { space };
         let open = self.chosen() == Some(id);
         let Some(h) = self.notes.iter().find(|h| h.id == id) else { return };
         if h.folder == to && h.space == space && h.trashed.is_none() {
             return;
         }
-        let words = match h.space == space {
+        let from = h.space;
+        let words = match self.around(from) == self.around(space) {
             true => format!("Moved to {}", self.folder_name(to)),
             false => format!("Moved to {} in {}", self.folder_name(to), self.space_name(space)),
         };
+        let words = match self.seen_now(from, space) { Some(x) => format!("{words}. {x}"), None => words };
         let was = self.place(id, |h| (h.folder, h.space, h.trashed) = (to, space, None));
         self.say(words, was.map(|w| Undo::one(w, open)), tx);
     }
@@ -634,7 +643,8 @@ impl App {
 
     /// Out of the Trash, to the folder it was in, or the Inbox when that is gone.
     pub fn put_back(&mut self, id: u64, tx: &mut Tx) {
-        let Some(folder) = self.notes.iter().find(|h| h.id == id).map(|h| h.folder.filter(|f| self.folder(*f).is_some())) else { return };
+        let Some((folder, space)) = self.notes.iter().find(|h| h.id == id).map(|h| (h.folder.filter(|f| self.folder(*f).is_some()), h.space)) else { return };
+        let folder = folder.or_else(|| self.home_in(space));
         let was = self.place(id, |h| (h.trashed, h.folder) = (None, folder));
         self.say(format!("Put back in {}", self.folder_name(folder)), was.map(|w| Undo::one(w, false)), tx);
     }
@@ -666,7 +676,7 @@ impl App {
 
     pub fn put_folder(&mut self, mut f: Folder) {
         self.still(&mut f.space, &mut f.parent);
-        if self.folder(f.id).or(self.section(f.id)).is_some_and(|old| !self.may_change_folder(old) || self.allowed(f.id, f.space, f.parent) != Level::Edit) {
+        if self.folder(f.id).or(self.section(f.id)).is_some_and(|old| !self.may_change_folder(old) || self.allowed(f.id, f.space, f.parent) != Level::Edit || (old.space, old.parent) != (f.space, f.parent) && !self.may_take_folder(old)) {
             return self.refuse();
         }
         let all = if f.section { &mut self.sections } else { &mut self.folders };
@@ -678,7 +688,7 @@ impl App {
 
     /// What is put back may have been in a place that somebody else removed since.
     fn still(&self, space: &mut spaces::Id, folder: &mut Option<u64>) {
-        space.take_if(|x| self.spaces.iter().all(|y| y.id != *x));
+        if !self.has_space(*space) { *space = None }
         folder.take_if(|x| self.folder(*x).is_none_or(|f| f.space != *space));
     }
 
@@ -729,6 +739,19 @@ impl App {
         }
     }
 
+    /// Two folders can each go into the other one on two devices. What the server says about `came` stays, and the other one is taken out,
+    /// or nobody would find either of them.
+    pub(crate) fn open_loops(&mut self, came: &HashSet<u64>) {
+        loop {
+            let up: std::collections::HashMap<u64, u64> = self.folders.iter().filter_map(|f| Some((f.id, f.parent?))).collect();
+            let around = |id: u64| std::iter::successors(up.get(&id).copied(), |p| up.get(p).copied()).take(up.len()).any(|p| p == id);
+            let all: Vec<u64> = up.keys().copied().filter(|id| around(*id)).collect();
+            let Some(id) = all.iter().filter(|id| !came.contains(id)).min().or(all.iter().min()).copied() else { return };
+            self.change_folder(id, |f| f.parent = None);
+            if self.folder(id).is_some_and(|f| f.parent.is_some()) { return }
+        }
+    }
+
     /// The folder goes. What was in it moves up to the folder around it, or to the Inbox.
     pub fn remove_folder(&mut self, id: u64, tx: &mut Tx) {
         self.remove_folders(&[id], false, tx);
@@ -746,13 +769,17 @@ impl App {
     /// The folders go. With `whole` everything inside them goes too, and the notes are in the Trash. Without it that
     /// moves up to the folder around them, or to the Inbox.
     pub fn remove_folders(&mut self, ids: &[u64], whole: bool, tx: &mut Tx) {
-        let ids = if whole { self.outermost(ids) } else { ids.iter().copied().filter(|id| self.folder(*id).is_some()).collect() };
+        let ids: Vec<u64> = if whole { self.outermost(ids) } else { ids.iter().copied().filter(|id| self.folder(*id).is_some()).collect() };
+        // Without its folder, what is in a private one would lie around where somebody could take it for what everybody sees.
+        if !whole && ids.iter().any(|id| self.folder(*id).is_some_and(|f| self.is_private_folder(f))) {
+            return self.say("Open a private folder to everybody before you take it apart", None, tx);
+        }
         let going: HashSet<u64> = if whole { ids.iter().flat_map(|id| self.inside(*id)).collect() } else { ids.iter().copied().collect() };
         let gone: Vec<Folder> = self.folders.iter().filter(|f| going.contains(&f.id)).cloned().collect();
         if gone.is_empty() { return }
         // The nearest folder around each that stays.
         let up: std::collections::HashMap<u64, Option<u64>> = gone.iter().map(|f| (f.id, self.path(f.id).into_iter().rev().find(|p| !going.contains(p)))).collect();
-        let may = gone.iter().all(|f| self.may_change_folder(f) && self.may_add(f.space, up[&f.id]))
+        let may = gone.iter().all(|f| self.may_take_folder(f) && self.may_add(f.space, up[&f.id]))
             && self.notes.iter().filter(|h| h.folder.is_some_and(|f| going.contains(&f))).all(|h| self.may_edit(h));
         if !may {
             return self.refuse();
@@ -778,7 +805,8 @@ impl App {
             self.scope = to.map_or(Scope::All, Scope::Folder);
         }
         self.relist();
-        let open = self.open.as_ref().map(|h| h.id).filter(|id| whole && notes.iter().any(|h| h.id == *id && h.trashed.is_none()));
+        // The one on the page, or the one that is about to be there.
+        let open = self.chosen().filter(|id| whole && notes.iter().any(|h| h.id == *id && h.trashed.is_none()));
         if open.is_some() { self.show_first() }
         let n = notes.iter().filter(|h| h.trashed.is_none()).count();
         let what = if let [one] = ids[..] { gone.iter().find(|f| f.id == one).map(|f| f.name.clone()).unwrap_or_default() } else { format!("{} folders", ids.len()) };
@@ -797,11 +825,11 @@ impl App {
     fn room_of(&self, f: &Folder, all: &[Folder]) -> f64 {
         let top = |f: &Folder| self.path(f.id).first().copied();
         let from = top(f);
-        let tops = self.tops(f.space);
+        let tops = self.tops(self.around(f.space));
         let Some(i) = tops.iter().position(|x| Some(x.id) == from) else { return f.pos };
         let (lo, hi) = (tops[i].pos, tops.get(i + 1).map_or(tops[i].pos + 1.0, |x| x.pos));
         // As they were from top to bottom.
-        let order = self.tree_of(f.space, true);
+        let order = self.tree_of(self.around(f.space), true);
         let at = |f: &Folder| order.iter().position(|x| x.0 == f.id);
         let (n, before) = all.iter().filter(|x| top(x) == from).fold((0, 0), |(n, b), x| (n + 1, b + usize::from(at(x) < at(f))));
         lo + (hi - lo) * before as f64 / n as f64
@@ -810,9 +838,10 @@ impl App {
     /// Places a note can go that answer `word`, best first. Without a word they are in order, `first` before the
     /// other spaces.
     pub fn places(&self, word: &str, first: spaces::Id) -> Vec<Place> {
+        let first = self.around(first);
         let spaces = std::iter::once(first).chain(self.all_spaces().filter(|x| *x != first));
         let all = spaces.flat_map(|space| std::iter::once(Place { space, folder: None, depth: 0 })
-            .chain(self.tree_in(space, true).into_iter().map(move |(id, depth)| Place { space, folder: Some(id), depth }))).filter(|p| self.may_add(p.space, p.folder));
+            .chain(self.tree_in(space, true).into_iter().map(move |(id, depth)| Place { space: self.folder(id).map_or(space, |f| f.space), folder: Some(id), depth }))).filter(|p| self.may_add(p.space, p.folder));
         let terms = words::terms(word);
         if terms.is_empty() {
             return all.collect();

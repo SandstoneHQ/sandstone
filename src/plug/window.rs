@@ -192,9 +192,10 @@ fn places(s: &App, t: Theme, w: &Win) -> El {
         let mut covered: Vec<u64> = Vec::new();
         let folders: Vec<El> = s.tree_in(space, true).into_iter().filter_map(|(id, depth)| {
             let f = s.folder(id)?;
-            let over = all || s.path(id).iter().any(|up| *up != id && w.spots.contains(&Spot::Folder(*up)));
+            // What is private is only for a plugin that was let into it by name.
+            let over = all && !s.is_private(f.space) || s.path(id).iter().any(|up| *up != id && w.spots.contains(&Spot::Folder(*up)));
             if over { covered.push(id) }
-            Some(one(Spot::Folder(id), f.name.clone(), depth + 1, over, Some(&icons::FOLDER)))
+            Some(one(Spot::Folder(id), f.name.clone(), depth + 1, over, Some(s.folder_icon(id))))
         }).collect();
         std::iter::once(one(whole, format!("Everything in {}", s.space_name(space)), 0, false, None)).chain(folders)
     }).collect::<Vec<_>>();

@@ -153,12 +153,17 @@ fn devices_and_signing_out() {
     until(&mut [&mut a, &mut b], "the other one is out", |d| d[1].app().me().is_none());
     assert!(b.says("This device was signed out") && b.app().notes.len() == 1);
     until(&mut [&mut a], "it is out of the list", |d| other(d[0]).is_none());
+    a.p.wait(0.1);
+    assert!(a.says("is signed out. It gets nothing new, and keeps the notes that were on it"));
     // A name can be changed, and then this one goes too.
     a.p.click("account-name");
     a.p.wait(0.1);
     a.p.typed("Ana\n");
     until(&mut [&mut a], "it is changed", |d| d[0].app().me().is_some_and(|m| m.name == "Ana") && step(d[0]) == Some(Step::Home));
+    // Nobody has kept the recovery key, so it is shown first.
     a.p.click("account-out");
+    until(&mut [&mut a], "it shows the key", |d| d[0].says("I have kept it, sign out"));
+    a.p.click("safe-without");
     assert!(a.app().over.is_none() && a.app().me().is_none());
     assert!(a.says("Signed out. Your notes are still on this device") && a.app().notes.len() == 1);
     a.p.wait(0.2);
@@ -254,7 +259,7 @@ fn inviting_into_a_space_and_out_again() {
 fn leaving_a_space() {
     let Some(s) = Server::start("leave") else { return };
     let (mut a, mut b, studio) = two(&s);
-    a.ask("POST", &format!("/spaces/{studio}/invites"), Some(&rune_json::json!({ "email": "bo@example.com" }))).unwrap();
+    a.invites(server::What::Space(studio as u64), server::Level::Edit, "bo@example.com");
     until(&mut [&mut a, &mut b], "it is there", |d| invites(d[1]) == 1);
     let i = b.app().me().unwrap().invites[0].id;
     click(&mut b, &format!("join{i:x}"));
@@ -425,12 +430,56 @@ fn a_guest_who_may_edit_does() {
     assert_eq!(p.rt.state.note(id).unwrap().folder, folder);
 }
 
+/// What somebody was let into stays where its owner has it. The server keeps to that, so the app doesn't act as if it went.
+#[test]
+fn what_was_shared_stays_where_it_is() {
+    let mut p = guest(Level::Edit);
+    let (id, folder) = p.rt.state.open.as_ref().map(|h| (h.id, h.folder.unwrap())).unwrap();
+    let inner = p.rt.state.add_folder("Inside", Some(folder));
+    p.frames(2);
+    let was = (p.rt.state.folders.clone(), p.rt.state.notes.clone());
+    // The folder goes neither to their own notes nor into another folder.
+    let mine = p.rt.state.add_folder_to("Mine", None, None);
+    let all: [fn(&mut App, u64, u64, &mut rune::Tx); 3] = [|s, f, _, tx| s.carry_folder(f, None, tx), |s, f, mine, tx| s.move_folder_to(f, None, Some(mine), None, tx), |s, f, mine, tx| s.move_folders(&[f], None, Some(mine), None, tx)];
+    for f in all {
+        p.rt.state.toast = None;
+        p.rt.update(move |s, tx| f(s, folder, mine, tx));
+        p.frames(2);
+        let now: Vec<_> = p.rt.state.folders.iter().filter(|f| f.id != mine).cloned().collect();
+        assert_eq!((now, p.rt.state.notes.clone(), toast(&p).as_str()), (was.0.clone(), was.1.clone(), "You can only read this"));
+    }
+    // What is in it goes where they want it.
+    p.rt.update(move |s, tx| s.move_folder_to(inner, None, Some(mine), None, tx));
+    p.frames(2);
+    assert_eq!(p.rt.state.folder(inner).map(|f| (f.space, f.parent)), Some((None, Some(mine))));
+    // And back with Undo.
+    p.rt.update(|s, tx| s.undo_toast(tx));
+    p.frames(2);
+    assert_eq!(p.rt.state.folder(inner).map(|f| f.parent), Some(Some(folder)));
+    assert!(p.rt.state.folder(inner).unwrap().space.is_some());
+    // Now only the note was shown to them. It can be written in, and it stays too.
+    let x = p.rt.state.sync.me.as_mut().unwrap().spaces.iter_mut().find(|x| x.role == sandstone::sync::wire::Role::Guest).unwrap();
+    x.lets = vec![sandstone::sync::wire::Let { item: id as i64, level: Level::Edit }];
+    p.rt.state.notes.iter_mut().find(|h| h.id == id).unwrap().folder = None;
+    p.rt.state.open.as_mut().unwrap().folder = None;
+    assert!(!p.rt.state.locked());
+    p.rt.state.toast = None;
+    p.rt.update(move |s, tx| s.move_note_to(id, None, None, tx));
+    p.frames(2);
+    assert!(p.rt.state.note(id).unwrap().space.is_some() && toast(&p) == "You can only read this");
+    // It can go to the Trash, which everybody sees, but not away for good.
+    p.rt.update(move |s, tx| s.trash(id, tx));
+    p.rt.update(move |s, tx| s.delete_for_good(Some(id), tx));
+    p.frames(2);
+    assert!(p.rt.state.note(id).is_some_and(|h| h.trashed.is_some()) && toast(&p) == "You can only read this");
+}
+
 /// Bo joins Ana's Studio.
 fn join(a: &mut Device, b: &mut Device, studio: u64) {
-    a.ask("POST", &format!("/spaces/{studio}/invites"), Some(&rune_json::json!({ "email": "bo@example.com" }))).unwrap();
+    a.invites(server::What::Space(studio as u64), server::Level::Edit, "bo@example.com");
     until(&mut [&mut *a, &mut *b], "Bo is asked", |d| invites(d[1]) == 1);
     let i = b.app().me().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     until(&mut [a, b], "Bo has the note", |d| d[1].app().notes.iter().any(|h| h.title == "Ours") && d.iter().all(|d| d.done()));
 }
 
@@ -554,11 +603,10 @@ fn who_only_reads_has_a_face_and_no_caret() {
     let Some(s) = Server::start("reader") else { return };
     let (mut a, mut b, _) = two(&s);
     let mine = named(&a, "Mine");
-    let personal = a.app().me().unwrap().personal().unwrap();
-    a.ask("POST", &format!("/spaces/{personal}/invites"), Some(&rune_json::json!({ "email": "bo@example.com", "item": format!("{mine}"), "level": "read", "name": "Mine" }))).unwrap();
+    a.invites(server::What::Note(mine), server::Level::Read, "bo@example.com");
     until(&mut [&mut a, &mut b], "Bo is asked", |d| invites(d[1]) == 1);
     let i = b.app().me().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     until(&mut [&mut a, &mut b], "Bo has it", |d| d[1].app().notes.iter().any(|h| h.id == mine));
     open(&mut a, mine);
     open(&mut b, mine);
@@ -733,10 +781,10 @@ fn three_on_one_canvas_with_one_far_away() {
     let cy = s.pays("cy@example.com");
     let mut c = Device::at(&server::slow(&s.url, Duration::from_millis(300)), with(&["Away"]));
     c.sign_in(&cy);
-    a.ask("POST", &format!("/spaces/{studio}/invites"), Some(&rune_json::json!({ "email": "cy@example.com" }))).unwrap();
+    a.invites(server::What::Space(studio as u64), server::Level::Edit, "cy@example.com");
     until(&mut [&mut a, &mut c], "Cy is asked", |d| invites(d[1]) == 1);
     let i = c.app().me().unwrap().invites[0].id;
-    c.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    c.joins(i);
     let plan = 4_000_002;
     let new = Canvas { id: plan, name: "Plan".into(), space: Some(studio), pos: 1.0 };
     a.p.rt.state.enter(sandstone::spaces::Within::Only(Some(studio)));
@@ -896,4 +944,24 @@ fn everybody_comes_off_and_undo_puts_them_back() {
     p.rt.update(move |s, tx| s.move_note_to(id, None, None, tx));
     p.wait(0.3);
     assert!(p.rt.find("people").is_none());
+}
+
+/// A space is made while there is no connection, and somebody is invited right away. The answer comes, and once the space is there it works.
+#[test]
+fn invite_into_a_space_that_was_just_made() {
+    let Some(s) = Server::start("tooearly") else { return };
+    let way = Way::to(&s.url);
+    let mut a = Device::at(&way.url, App::new(Box::new(Sqlite::in_memory().unwrap())));
+    a.sign_in(&s.pays("ana@example.com"));
+    until(&mut [&mut a], "she is in", |d| d[0].done());
+    way.shut();
+    let id = a.p.rt.state.add_space("Studio");
+    let said = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let tell = said.clone();
+    a.p.rt.update(move |s, _| sandstone::share::ask_in(s, What::Space(id), Level::Edit, "bo@example.com", move |_, r, _| *tell.lock().unwrap() = Some(r)));
+    until(&mut [&mut a], "it says why not", |_| said.lock().unwrap().is_some());
+    assert!(said.lock().unwrap().take().unwrap().unwrap_err().words.contains("Try again in a moment"));
+    way.open();
+    a.invites(What::Space(id), Level::Edit, "bo@example.com");
+    assert_eq!(s.sql("SELECT count(*) FROM invites"), "1");
 }

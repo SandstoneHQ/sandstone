@@ -81,6 +81,8 @@ pub enum Menu {
     /// The icon of a space, and what happens to all that is in one that goes.
     Badge { space: u64, at: At },
     Unspace { space: u64, at: At },
+    /// Whether everybody may see what is in a private folder.
+    Unhide { folder: u64, at: At },
     /// A folder that goes to another space.
     Carry { folder: u64, at: At },
     /// A title over folders, and folders that go under one.
@@ -97,6 +99,8 @@ pub enum Naming {
     Section(u64),
     Folder(u64),
     NewSpace,
+    /// A folder in this space that only those can open who are let in.
+    NewPrivate(u64),
     Space(u64),
     /// A calendar from elsewhere.
     Outside(u64),
@@ -105,8 +109,10 @@ pub enum Naming {
 pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
     // What only changes something doesn't open where nothing may be changed.
     let locked = match &m {
-        Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Move { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
-        Menu::Name { what: Naming::Folder(id), .. } | Menu::Carry { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_change_folder(f)),
+        Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
+        Menu::Move { id, .. } => s.note(*id).is_some_and(|h| !s.may_take(h)),
+        Menu::Name { what: Naming::Folder(id), .. } => s.folder(*id).is_some_and(|f| !s.may_change_folder(f)),
+        Menu::Carry { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_take_folder(f)),
         _ => false,
     };
     if locked {
@@ -190,7 +196,7 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
         Menu::Folder { id, at } => (at, Align::End, folder(s, t, *id, at)?),
         Menu::Picked { at } => (at, Align::End, crate::picks::all(s, t, at)),
         Menu::Move { id, at, edit, pick } => (at, Align::End, mover(s, t, *id, edit, *pick)),
-        Menu::Name { what, at, edit } => (at, Align::Start, naming(t, *what, at, edit)),
+        Menu::Name { what, at, edit } => (at, Align::Start, naming(s, t, *what, at, edit)),
         Menu::Spaces { at } => (at, Align::Start, spaces::menu(s, t, at)),
         Menu::Which { of, at } => (at, Align::Start, apps::which_menu(s, t, *of)),
         Menu::About { app, at } => (at, Align::End, apps::shop::about_menu(s, t, *app)),
@@ -211,6 +217,7 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
         Menu::Remarks { at } => (at, Align::End, crate::remarks::menu(s, t)),
         Menu::Badge { space, at } => (at, Align::Start, crate::badge::menu(s, t, *space)?),
         Menu::Unspace { space, at } => (at, Align::Start, crate::unspace::menu(s, t, *space)?),
+        Menu::Unhide { folder, at } => (at, Align::Start, crate::private::ask(s, t, *folder)?),
         Menu::Carry { folder, at } => (at, Align::End, spaces::carry_menu(s, t, *folder)),
         Menu::Section { id, at } => (at, Align::Start, sections::menu(s, t, *id, at)?),
         Menu::Sections { ids, at } => (at, Align::Start, sections::choose(s, t, ids)?),
@@ -294,8 +301,8 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
     }));
     let m = list(t, title(h)).children(open).children(several);
     if h.trashed.is_some() {
-        return m.child(act("m-back", &icons::BACK, "Put back", t, move |s, tx| s.put_back(id, tx))).children(copy)
-            .child(line(t)).child(act("m-forget", &icons::TRASH, "Delete for good", t, move |s, tx| s.delete_for_good(Some(id), tx)));
+        return m.children(s.may_edit(h).then(|| act("m-back", &icons::BACK, "Put back", t, move |s, tx| s.put_back(id, tx)))).children(copy)
+            .children(s.may_take(h).then(|| line(t))).children(s.may_take(h).then(|| act("m-forget", &icons::TRASH, "Delete for good", t, move |s, tx| s.delete_for_good(Some(id), tx))));
     }
     if !s.may_edit(h) {
         return m.children(seek).children(web).children(copy);
@@ -306,7 +313,7 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
     let older = (t.phone && !from_list).then(|| act("m-past", &icons::CLOCK, "Older versions", t, past::open));
     let people = crate::given::may(s, h).then(|| act("m-people", &icons::PEOPLE, "People", t, move |s, tx| self::open(s, Menu::People { id, at: at3.clone() }, tx)));
     m.child(keyed("m-pin", pin, name, "notes_pin", s, t, move |s, _| s.pin(id)))
-        .child(keyed("m-move", &icons::FOLDER, "Move to folder", "notes_move", s, t, move |s, tx| move_note(s, id, at.clone(), tx)))
+        .children(s.may_take(h).then(|| keyed("m-move", &icons::FOLDER, "Move to folder", "notes_move", s, t, move |s, tx| move_note(s, id, at.clone(), tx))))
         .child(keyed("m-tag", &icons::TAG, "Tag or date", "notes_tag", s, t, move |s, tx| details::add(s, id, at2.clone(), tx)))
         .children(people)
         .children(crate::who::rows(s, t, h, &at4))
@@ -322,8 +329,12 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
     let f = s.folder(id)?;
     let (a, b, c, d) = (at.clone(), at.clone(), at.clone(), at.clone());
     let sharing = share::folder_row(s, t, id, at);
-    let (may, removes) = (s.may_change_folder(f), s.may_add(f.space, f.parent));
-    let mut others = s.all_spaces().filter(|x| *x != f.space);
+    let (may, removes) = (s.may_change_folder(f), s.may_take_folder(f));
+    let (private, hides, home) = (s.is_private_folder(f), s.may_hide(f) && removes, s.around(f.space));
+    let (e, inside) = (at.clone(), f.space);
+    // Who can open it is said for all of it, and not for a folder in a space that everybody is in.
+    let sharing = if private { inside.filter(|_| s.can_sync()).map(|x| act("m-share", &icons::PEOPLE, "People", t, move |s, tx| share::open_people(s, x, tx))) } else { sharing };
+    let mut others = s.all_spaces().filter(|x| *x != home);
     let carry = match (others.next(), others.next()) {
         (Some(only), None) => Some(act("m-space", &icons::LAYERS, format!("Move to {}", s.space_name(only)), t, move |s, tx| s.carry_folder(id, only, tx))),
         (Some(_), Some(_)) => Some(act("m-space", &icons::LAYERS, "Move to a space", t, move |s, tx| open(s, Menu::Carry { folder: id, at: c.clone() }, tx))),
@@ -335,18 +346,21 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
     let some = !shows.is_empty();
     let full = s.has_children(id) || s.notes.iter().any(|h| h.folder == Some(id) && h.trashed.is_none());
     Some(list(t, &f.name).children(shows).children(some.then(|| line(t)))
-        .children(sharing).children(may.then(|| col().w_full()
+        .children(sharing)
+        .children(hides.then(|| act("m-hide", &icons::FOLDER_LOCK, "Make private", t, move |s, tx| { s.make_private(id, tx); })))
+        .children((private && s.may_unhide(f)).then(|| act("m-unhide", &icons::FOLDER, "Open to everybody", t, move |s, tx| if s.others_in(s.around(inside)) == 0 { s.open_private(id, tx) } else { open(s, Menu::Unhide { folder: id, at: e.clone() }, tx) })))
+        .children(may.then(|| col().w_full()
         .child(act("m-inside", &icons::NEWF, "New folder inside", t, move |s, tx| name_folder(s, None, Some(id), a.clone(), tx)))
         .child(crate::project::folder_row(s, t, id))
         .children(full.then(|| act("m-starter", &icons::COPY, "Start a new one from this", t, move |s, tx| crate::starter::open(s, id, tx))))
         .child(act("m-rename", &icons::PEN, "Rename", t, move |s, tx| name_folder(s, Some(id), None, b.clone(), tx)))
-        .child(act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| open(s, Menu::Sections { ids: vec![id], at: d.clone() }, tx)))
-        .children(carry)
+        .children(removes.then(|| act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| open(s, Menu::Sections { ids: vec![id], at: d.clone() }, tx))))
+        .children(carry.filter(|_| removes))
         .child(line(t))
         .child(dots(t, f.color.as_deref(), true, move |s, c| s.change_folder(id, |f| f.color = c.map(str::to_owned))))))
         .children((may && removes).then(|| col().w_full().child(line(t))
             .child(act("m-several", &icons::CHECK, "Choose several", t, move |s, _| s.picks = crate::picks::Picks { ids: vec![id], each: true, ..Default::default() }))
-            .children(full.then(|| act("m-remove", &icons::UP, "Remove, keep notes", t, move |s, tx| s.remove_folder(id, tx))))
+            .children((full && !private).then(|| act("m-remove", &icons::UP, "Remove, keep notes", t, move |s, tx| s.remove_folder(id, tx))))
             .child(act("m-delete", &icons::TRASH, crate::picks::with(s, &[id]), t, move |s, tx| s.remove_folders(&[id], true, tx))))))
 }
 
@@ -382,12 +396,13 @@ fn input(edit: &TextEdit, key: &'static str, hint: &'static str, t: Theme) -> El
         .placeholder(hint, t.soft).label(hint)
 }
 
-fn naming(t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
+fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
     let (label, hint, make) = match what {
         Naming::New { .. } => ("New folder", "Folder name", "Make"),
         Naming::Folder(_) => ("Rename folder", "Folder name", "Rename"),
         Naming::NewSection(_) => ("New section", "Section name", "Make"),
         Naming::Section(_) => ("Rename section", "Section name", "Rename"),
+        Naming::NewPrivate(_) => ("New private folder", "Folder name", "Make"),
         Naming::NewSpace => ("New space", "Space name", "Make"),
         Naming::Space(_) => ("Rename space", "Space name", "Rename"),
         Naming::Outside(_) => ("Rename calendar", "Calendar name", "Rename"),
@@ -396,23 +411,29 @@ fn naming(t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
         .on_edit_opt(|s: &mut App| match &mut s.menu { Some(Menu::Name { edit, .. }) => Some(edit), _ => None })
         .on_submit(named);
     let at = at.clone();
-    let instead = if let Naming::New { parent: None, space, section: None } = what { Some(space) } else { None }.map(|space| {
-        row().key("section-instead").w_full().h(t.tall(32.0)).mt(6.0).px(9.0).gap(10.0).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
-            .role("button").label("New section instead").help("A title with folders under it").focusable(true).focus_ring(2.0, -2.0, t.ink)
+    let other = |key: &'static str, i: &'static Icon, words: &'static str, help: &'static str, to: Naming| {
+        let at = at.clone();
+        row().key(key).w_full().h(t.tall(32.0)).px(9.0).gap(10.0).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
+            .role("button").label(words).help(help).focusable(true).focus_ring(2.0, -2.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 let typed = if let Some(Menu::Name { edit, .. }) = &s.menu { edit.text.clone() } else { String::new() };
-                name(s, Naming::NewSection(space), at.clone(), tx);
+                name(s, to, at.clone(), tx);
                 if let Some(Menu::Name { edit, .. }) = &mut s.menu {
                     // What was typed goes on, so it isn't selected.
                     *edit = ui::typing(&typed);
                     edit.anchor = edit.focus;
                 }
             })
-            .child(icon(&icons::SECTION, 16.0).color(t.soft)).child(text("New section instead").font(theme::UI).color(t.ink))
-    });
-    let about = (what == Naming::NewSpace).then(|| {
-        text("Its own folders, tags and Inbox. Nothing personal shows in it.").font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0)
-    });
+            .child(icon(i, 16.0).color(t.soft)).child(text(words).font(theme::UI).color(t.ink))
+    };
+    let instead = if let Naming::New { parent: None, space, section: None } = what { Some(space) } else { None }.map(|space| col().w_full().pt(6.0)
+        .child(other("section-instead", &icons::SECTION, "New section instead", "A title with folders under it", Naming::NewSection(space)))
+        .children(space.filter(|_| s.me().is_some() && s.owns(space)).map(|x| other("private-instead", &icons::FOLDER_LOCK, "New private folder instead", "Only who you let in sees it", Naming::NewPrivate(x)))));
+    let about = match what {
+        Naming::NewSpace => Some("Its own folders, tags and Inbox. Nothing personal shows in it."),
+        Naming::NewPrivate(_) => Some("Nobody else sees that it\u{2019}s there until you let them in."),
+        _ => None,
+    }.map(|w| text(w).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0));
     sheet(t).w(308.0).px(14.0).py(14.0).role("dialog").label(label)
         .child(row().w_full().gap(8.0).items_center()
             .child(row().grow(1.0).min_w(0.0).h(t.tall(38.0)).px(12.0).items_center().radius(8.0).border(1.0, t.line).child(field))
@@ -441,6 +462,10 @@ fn named(s: &mut App, tx: &mut Tx) {
             }
             s.go(Scope::Folder(id));
         }
+        Naming::NewPrivate(space) => if let Some(id) = s.add_private(&name, Some(space)) {
+            s.relist();
+            s.go(crate::library::Scope::Folder(id));
+        },
         Naming::Space(id) => s.rename_space(id, &name),
         Naming::Section(id) => s.change_folder(id, |f| f.name = name),
         Naming::NewSection(space) => if let Some(id) = s.add_section(&name, space) {
@@ -491,7 +516,7 @@ fn mover(s: &App, t: Theme, id: u64, edit: &TextEdit, pick: usize) -> El {
                 .child(text(s.space_name(p.space).to_owned()).font(theme::UI_LABEL).color(t.soft).grow(1.0).min_w(0.0).truncate())
         });
         let color = to.and_then(|f| s.folder(f)).and_then(|f| f.color.as_deref()).and_then(hex);
-        let mut el = item(format!("to{i}"), if to.is_none() { &icons::INBOX } else { &icons::FOLDER }, s.folder_name(to), t)
+        let mut el = item(format!("to{i}"), to.map_or(&icons::INBOX, |f| s.folder_icon(f)), s.folder_name(to), t)
             .chosen(i == pick).tint(color).end(if many && typed { s.space_name(p.space) } else { "" }).el().pl(9.0 + depth as f32 * 16.0)
             .preserve_focus_on_press(true).on_press(move |s: &mut App, tx: &mut Tx| moved(s, i, tx));
         if now == Some((p.space, to)) {

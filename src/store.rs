@@ -29,7 +29,8 @@ use crate::pictures::{Pic, Width};
 use crate::tables::Cell;
 use crate::sync::book::{self, Came};
 use crate::{links, spaces, words};
-use crate::spaces::{Space, Within};
+use crate::private::Shown;
+use crate::spaces::Space;
 use crate::doc::{Changes, Data, HIGHLIGHT, Kind, highlight};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -226,9 +227,9 @@ pub trait Store: Send {
     fn put_setting(&mut self, key: &str, value: &str) -> Result<()>;
     /// Notes outside the Trash with every word of `query` in them: the best `most` of those in `within`, how
     /// many there are in it, and how many in the other spaces.
-    fn search(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Hit>, usize, usize)>;
+    fn search(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Hit>, usize, usize)>;
     /// The same for canvases, by their names and the words on them.
-    fn search_drawn(&mut self, _query: &str, _most: usize, _within: Within) -> Result<(Vec<Drawn>, usize, usize)> {
+    fn search_drawn(&mut self, _query: &str, _most: usize, _within: &Shown) -> Result<(Vec<Drawn>, usize, usize)> {
         Ok((Vec::new(), 0, 0))
     }
     /// Makes notes that changed ready for searching. True when some were left for the next call.
@@ -555,7 +556,18 @@ impl Sqlite {
                  CREATE TABLE kept (id INTEGER PRIMARY KEY, plugin TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
                  {} PRAGMA user_version = 21; COMMIT;", book::triggers(true))).map_err(why)?;
         }
-        if version > 21 {
+        if version < 22 {
+            // Everything that leaves this device is sealed from here on.
+            db.execute_batch(&format!("BEGIN; {}", crate::sync::keys::TABLES)).map_err(why)?;
+            crate::sync::keys::from_before(&db)?;
+            db.execute_batch("PRAGMA user_version = 22; COMMIT;").map_err(why)?;
+        }
+        if version < 23 {
+            // Private folders: a space can be in another one.
+            db.execute_batch("BEGIN; ALTER TABLE spaces ADD COLUMN within INTEGER;
+                 ALTER TABLE came ADD COLUMN bare INTEGER NOT NULL DEFAULT 0; UPDATE came SET bare = 1; PRAGMA user_version = 23; COMMIT;").map_err(why)?;
+        }
+        if version > 23 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
@@ -934,13 +946,13 @@ impl Store for Sqlite {
     }
 
     fn spaces(&mut self) -> Result<Vec<Space>> {
-        let mut q = self.db.prepare("SELECT id, name, pos, look FROM spaces ORDER BY pos, id").map_err(why)?;
-        q.query_map([], |r| Ok(Space { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, pos: r.get(2)?, look: r.get(3)? })).and_then(Iterator::collect).map_err(why)
+        let mut q = self.db.prepare("SELECT id, name, pos, look, within FROM spaces ORDER BY pos, id").map_err(why)?;
+        q.query_map([], |r| Ok(Space { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, pos: r.get(2)?, look: r.get(3)?, within: r.get::<_, Option<i64>>(4)?.map(|x| x as u64) })).and_then(Iterator::collect).map_err(why)
     }
 
     fn put_space(&mut self, x: &Space) -> Result<()> {
-        self.db.execute("INSERT INTO spaces (id, name, pos, look) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, pos = ?3, look = ?4",
-            params![x.id as i64, x.name, x.pos, x.look]).map(|_| ()).map_err(why)
+        self.db.execute(crate::sync::book::PUT_SPACE,
+            params![x.id as i64, x.name, x.pos, x.look, x.within.map(|w| w as i64)]).map(|_| ()).map_err(why)
     }
 
     fn drop_space(&mut self, id: u64) -> Result<()> {
@@ -975,7 +987,7 @@ impl Store for Sqlite {
         Ok(ids.len() == 200)
     }
 
-    fn search(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Hit>, usize, usize)> {
+    fn search(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Hit>, usize, usize)> {
         let terms = words::terms(query);
         if terms.is_empty() {
             return Ok((Vec::new(), 0, 0));
@@ -1006,7 +1018,7 @@ impl Store for Sqlite {
         Ok((hits.collect::<Result<_>>()?, total, others))
     }
 
-    fn search_drawn(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Drawn>, usize, usize)> {
+    fn search_drawn(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Drawn>, usize, usize)> {
         let terms = words::terms(query);
         if terms.is_empty() {
             return Ok((Vec::new(), 0, 0));
@@ -1357,7 +1369,7 @@ enum Ask {
     Versions(u64),
     Version(u64, i64),
     /// Which search this is, and what to look for.
-    Search(u64, String, Within),
+    Search(u64, String, Shown),
     Index,
     Delete(u64),
     File(u64, Sender<Result<Vec<u8>>>),
@@ -1606,7 +1618,7 @@ impl Saver {
                         }
                     }
                     Ask::Search(n, ..) if n < wanted.load(Ordering::Relaxed) => continue,
-                    Ask::Search(n, query, within) => match store.search(&query, 30, within).and_then(|a| Ok((a, store.search_drawn(&query, 6, within)?))) {
+                    Ask::Search(n, query, within) => match store.search(&query, 30, &within).and_then(|a| Ok((a, store.search_drawn(&query, 6, &within)?))) {
                         Ok(((hits, total, others), (drawn, drawn_total, drawn_others))) => Answer::Found(n, Found { hits, total, others, drawn, drawn_total, drawn_others }),
                         Err(e) => Answer::SearchFailed(e),
                     },
@@ -1723,7 +1735,7 @@ impl Saver {
         self.write(Write::Note(s));
     }
 
-    pub fn search(&self, n: u64, query: &str, within: Within) {
+    pub fn search(&self, n: u64, query: &str, within: Shown) {
         self.newest.store(n, Ordering::Relaxed);
         let _ = self.ask.send(Ask::Search(n, query.to_owned(), within));
     }

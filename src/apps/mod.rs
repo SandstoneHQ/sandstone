@@ -236,6 +236,7 @@ impl App {
         self.step(crate::phone::Stop::App(to));
         self.look_again();
         if new { crate::plug::visited(self, tx) }
+        if let (true, Page::One(id)) = (new, to) { crate::count::app(self, id) }
     }
 
     /// Opens an app, or offers it to somebody who doesn't have it.
@@ -305,7 +306,7 @@ impl App {
     /// The folder an app shows, if it is still there and in the space that is open.
     pub fn app_folder(&self, id: Id) -> Option<u64> {
         let f = self.folder(if id == Id::Calendar { self.apps.only? } else { *self.apps.folders.get(&id)? })?;
-        self.within.has(f.space).then_some(f.id)
+        self.shown().has(f.space).then_some(f.id)
     }
 
     pub fn show_folder(&mut self, id: Id, folder: Option<u64>) {
@@ -330,7 +331,7 @@ impl App {
         let inside = folder.map(|f| self.inside(f));
         self.notes.iter().filter(move |h| h.trashed.is_none() && match &inside {
             Some(all) => h.folder.is_some_and(|f| all.contains(&f)),
-            None => self.within.has(h.space),
+            None => self.shown().has(h.space),
         })
     }
 
@@ -541,7 +542,7 @@ pub(crate) fn folders_menu(s: &App, t: Theme, now: Option<u64>, f: impl Fn(&mut 
         let over = many.then(|| row().w_full().h(30.0).px(9.0).items_center().child(text(s.space_name(space).to_owned()).font(theme::UI_LABEL).color(t.soft)));
         let rows: Vec<El> = s.tree_in(space, true).into_iter().filter_map(|(id, depth)| {
             let f = s.folder(id)?;
-            Some(one(format!("wh{id:x}"), &icons::FOLDER, f.color.as_deref().and_then(hex), &f.name, depth, Some(id)))
+            Some(one(format!("wh{id:x}"), s.folder_icon(id), f.color.as_deref().and_then(hex), &f.name, depth, Some(id)))
         }).collect();
         over.filter(|_| !rows.is_empty()).into_iter().chain(rows)
     });

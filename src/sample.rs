@@ -359,7 +359,7 @@ fn dark(s: &mut App) {
 /// Signed in, with four others in Studio and somebody from outside in one folder. Gives the id of Studio.
 pub fn together(s: &mut App) -> u64 {
     let id = spaces(s);
-    let person = |id: i64, name: &str, role: Role, lets: Vec<Let>| Person { id, name: named(name), email: if role == Role::Guest { String::new() } else { format!("{}@example.com", tagged(&name.to_lowercase())) }, role, lets, of: 0 };
+    let person = |id: i64, name: &str, role: Role, lets: Vec<Let>| Person { id, name: named(name), email: if role == Role::Guest { String::new() } else { format!("{}@example.com", tagged(&name.to_lowercase())) }, role, lets, ..Person::default() };
     let folder = s.folders.iter().find(|f| f.space == Some(id)).map_or(3, |f| f.id);
     s.sync.place = Some("https://example.com".into());
     s.sync.now = Now::Here;
@@ -461,7 +461,7 @@ pub fn project(s: &mut App) {
     let company = place(s, "Oak Hill summer party", Health::Unsaid, "#3d8a5a");
     let old = place(s, "Sara and Tom", Health::Fine, "#c47a1a");
     if let Some(x) = s.sync.me.as_mut().and_then(|m| m.spaces.iter_mut().find(|x| x.id == space as i64)) {
-        x.people.push(Person { id: 7, name: "Mila".into(), email: String::new(), role: Role::Guest, lets: vec![Let { item: mila as i64, level: Level::Edit }], of: 0 });
+        x.people.push(Person { id: 7, name: "Mila".into(), role: Role::Guest, lets: vec![Let { item: mila as i64, level: Level::Edit }], ..Person::default() });
     }
     let task = |words: &str, day: Option<i32>, who: &[i64]| {
         let mut p = Plan { day: day.map(|d| today + d), by: i64::from(who.iter().any(|w| *w != 1)), ..Plan::NONE };
@@ -660,6 +660,151 @@ fn account(s: &mut App, step: Step, words: &str) {
     s.over = Some(Over::Account(Box::new(Account { email: "ana@example.com".into(), ..Account::at(step, words) })));
 }
 
+/// The letters of a key that is always the same.
+fn some_key(n: u8) -> crate::lock::Public { crate::lock::Pair::of(&crate::lock::Key::from(&[n; 32]).unwrap()).public }
+
+/// Somebody with keys, and what this device knows of them.
+fn keyed(s: &mut App) -> &mut crate::sync::wire::Me {
+    together(s);
+    let me = s.sync.me.as_mut().unwrap();
+    (me.public, me.saved) = (Some(some_key(1)), true);
+    me
+}
+
+fn helped(s: &mut App) {
+    keyed(s).helper = Some(crate::sync::wire::Helper { name: "Vesna".into(), email: "vesna@example.com".into(), public: Some(some_key(2)) });
+}
+
+fn door(name: &str, help: bool) -> crate::sync::wire::Door {
+    crate::sync::wire::Door { id: 9, device: 4, name: name.into(), email: "vesna@example.com".into(), public: Some(some_key(3)), person: help.then(|| some_key(2)), help, ..Default::default() }
+}
+
+/// This device waits for another one.
+fn dark_here(s: &mut App) {
+    helped(s);
+    let me = s.sync.me.as_mut().unwrap();
+    me.doors = vec![door("Phone", false)];
+    s.sync.held = crate::sync::keys::Held { dark: true, letters: Some(some_key(3).letters(&some_key(1))), ..Default::default() };
+}
+
+fn safe(s: &mut App, step: crate::safe::Step, words: &str) {
+    s.over = Some(Over::Safe(Box::new(crate::safe::Safe { step, edit: rune::TextEdit::new(words), ..Default::default() })));
+}
+
+fn paper(s: &mut App) { if let Some(m) = &mut s.sync.me { m.saved = false } s.sync.held.paper = Some("YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A-S0B1".into()) }
+
+/// Somebody in a space, or an agent as 0, whose key nobody has seen.
+fn strange(s: &mut App, agent: bool) {
+    let me = keyed(s);
+    let x = if agent {
+        me.agents = vec![crate::sync::wire::Far { id: 77, name: "Claude".into(), live: true, web: true, public: Some(some_key(5)), ..Default::default() }];
+        (0, 77)
+    } else {
+        let space = me.spaces.iter_mut().find(|x| !x.personal).unwrap();
+        let p = space.people.iter_mut().find(|p| p.id != me.id).unwrap();
+        p.public = Some(some_key(6));
+        (space.id, p.id)
+    };
+    s.sync.held.strangers = vec![x];
+    s.safe.odd = true;
+}
+
+/// An agent on the web that is to read as much as fits on one card.
+fn strange_with_much(s: &mut App) {
+    use crate::sync::wire::Rule;
+    strange(s, true);
+    let own = s.me().and_then(|m| m.personal()).unwrap_or(0);
+    let mut rules = vec![Rule { space: own, item: 0, level: crate::agents::Level::Read }];
+    rules.extend(s.folders.iter().filter(|f| f.space.is_none()).map(|f| Rule { space: own, item: f.id as i64, level: crate::agents::Level::Read }));
+    let me = s.sync.me.as_mut().unwrap();
+    me.agents[0].name = "The assistant of the whole studio".into();
+    me.agents[0].rules = rules;
+}
+
+/// Agents elsewhere, and one folder that they are never sent.
+fn afar_but(s: &mut App) {
+    use crate::{agents::Level, sync::wire::Rule};
+    afar(s);
+    let (space, folder) = s.folders.iter().find_map(|f| Some((f.space? as i64, f.id as i64))).unwrap();
+    if let Some(me) = &mut s.sync.me {
+        for a in &mut me.agents { if a.rules.iter().any(|r| r.space == space && r.level > Level::Off) { a.rules.push(Rule { space, item: folder, level: Level::Off }) } }
+    }
+    let me = s.sync.me.clone();
+    crate::agents::far::met(s, me.as_ref());
+}
+
+/// Studio with a private folder in it that Pavle and Vesna are let into, and different things that its members may do. Gives both ids.
+fn hidden(s: &mut App) -> (u64, u64) {
+    let id = together(s);
+    s.enter(crate::spaces::Within::Only(Some(id)));
+    let f = s.add_private(&named("Numbers"), Some(id)).expect("Ana owns it");
+    let x = s.folder(f).and_then(|f| f.space).expect("a space of its own");
+    s.add_folder_to(&named("Salaries"), Some(f), Some(x));
+    if let Some(n) = s.notes.iter().find(|h| h.space == Some(id)).map(|h| h.id) { s.place(n, |h| (h.space, h.folder) = (Some(x), Some(f))); }
+    let me = s.sync.me.as_mut().unwrap();
+    let around = me.spaces.iter_mut().find(|y| y.id == id as i64).unwrap();
+    for p in &mut around.people { p.level = match p.id { 3 => Level::Read, 4 => Level::Comment, _ => p.level } }
+    let mut people: Vec<Person> = around.people.iter().filter(|p| p.id < 4).cloned().collect();
+    people[1].level = Level::Edit;
+    let own = Space { id: x as i64, name: named("Numbers"), look: None, role: Role::Owner, open: true, within: id as i64, people, ..Space::default() };
+    me.spaces.push(own);
+    s.unfolded.insert(f);
+    (id, x)
+}
+
+/// The same for somebody who is a member of it.
+fn as_member(s: &mut App, level: Level) -> (u64, u64) {
+    let ids = hidden(s);
+    for x in s.sync.me.as_mut().unwrap().spaces.iter_mut().filter(|x| !x.personal) {
+        (x.role, x.level) = (Role::Member, level);
+        for p in &mut x.people { match p.id { 1 => (p.role, p.level) = (Role::Member, level), 2 => p.role = Role::Owner, _ => {} } }
+    }
+    ids
+}
+
+fn folder_menu(s: &mut App, id: u64) {
+    s.menu = Some(Menu::Folder { id, at: At::Key(format!("folder{id:x}")) });
+}
+
+/// The people of a space, with the letters of one of them.
+fn lettered(s: &mut App) {
+    let id = together(s);
+    let me = s.sync.me.as_mut().unwrap();
+    let who = me.id;
+    let p = me.spaces.iter_mut().find(|x| x.id == id as i64).unwrap().people.iter_mut().find(|p| p.id != who).unwrap();
+    p.public = Some(some_key(6));
+    let who = p.id;
+    people(s, id);
+    if let Some(Over::People(x)) = &mut s.over { x.open = Some(who) }
+}
+
+/// Ana with three addresses, one of them of the Studio, and who pays for that.
+fn addressed(s: &mut App, role: Role, bill: Option<crate::sync::wire::Bill>) -> u64 {
+    let id = together(s);
+    let me = s.sync.me.as_mut().unwrap();
+    me.emails = [&me.email[..], &named("ana@studio.example"), "ana.k@a-rather-long-name-of-a-company.example"].map(String::from).to_vec();
+    let to = me.emails[1].clone();
+    let x = me.spaces.iter_mut().find(|x| x.id == id as i64).unwrap();
+    (x.role, x.bill, x.paid, x.seen_as) = (role, bill, bill.is_some_and(|b| b.until > when::now()), to);
+    x.people[0].email = x.seen_as.clone();
+    if role != Role::Owner {
+        for p in &mut x.people { p.role = match p.id { 2 => Role::Owner, 1 => role, _ => p.role } }
+        (x.paid, x.bill) = (true, None);
+    }
+    id
+}
+
+fn bill(ends: i64, other: bool) -> Option<crate::sync::wire::Bill> {
+    Some(crate::sync::wire::Bill { until: when::now() + 12 * 86_400, ends: if ends > 0 { when::now() + 12 * 86_400 } else { 0 }, seats: 4, due: false, other })
+}
+
+/// The same after the card was refused, and the days that everybody could still write are over.
+fn refused(s: &mut App, space: u64) {
+    for x in &mut s.sync.me.as_mut().unwrap().spaces {
+        if x.id == space as i64 { (x.paid, x.open) = (false, false); if let Some(b) = &mut x.bill { b.due = true } }
+    }
+}
+
 /// Somebody with an account who didn't pay, and is in nobody else's space.
 fn free(s: &mut App) {
     let me = s.sync.me.as_mut().unwrap();
@@ -686,7 +831,7 @@ fn people(s: &mut App, id: u64) {
 }
 
 fn invited(s: &mut App) {
-    let one = |id, space: &str, by: &str, level: &str, kind: &str, name: &str| Invite { id, space: space.into(), by: by.into(), level: level.into(), kind: kind.into(), name: name.into() };
+    let one = |id, space: &str, by: &str, level: &str, kind: &str, name: &str| Invite { id, space: space.into(), by: by.into(), level: level.into(), kind: kind.into(), name: name.into(), ..Invite::default() };
     s.sync.me.as_mut().unwrap().invites = vec![one(1, "Rowing club", "Teo, teo@example.com", "member", "space", ""), one(2, "Personal", "Mina, mina@example.com", "comment", "folder", "Wedding")];
 }
 
@@ -764,7 +909,7 @@ fn afar(s: &mut App) {
     s.apps.page = Page::Agents;
     let now = when::now();
     let one = |n: i64, name: &str, kind: &str, web: bool, ago: i64, place: &str, rules: Vec<(i64, Level)>| Far {
-        id: n, name: name.into(), kind: kind.into(), web, live: true, seen: now - ago, place: place.into(), rules: rules.into_iter().map(|(space, level)| Rule { space, item: 0, level }).collect(),
+        id: n, name: name.into(), kind: kind.into(), web, live: true, seen: now - ago, place: place.into(), rules: rules.into_iter().map(|(space, level)| Rule { space, item: 0, level }).collect(), ..Far::default()
     };
     if let Some(me) = &mut s.sync.me {
         me.on_web = true;
@@ -912,7 +1057,7 @@ fn library(s: &mut App) {
 
 /// A copy that is counted. The address leads nowhere.
 fn counts(s: &mut App, said: &str) {
-    s.count = crate::count::read(Some(said.into()), None);
+    s.count = crate::count::read(Some(if said == "yes" { "yes 2" } else { said }.into()), None, None);
     crate::count::begin(s, Some("http://127.0.0.1:9/count".into()), false);
     s.count.never();
 }
@@ -969,6 +1114,42 @@ pub const SCENES: &[Scene] = &[
     ("dark-new-here", |s| { dark(s); first(s); s.sync.place = Some("x".into()); together(s); s.spaces.clear(); let me = s.sync.me.as_mut().unwrap(); (me.plus, me.invites, me.spaces) = (false, Vec::new(), Vec::new()); account(s, Step::Home, ""); s.sync.devices.truncate(1) }),
     ("dark-new-free", |s| { dark(s); first(s); s.sync.place = Some("x".into()); together(s); s.spaces.clear(); let me = s.sync.me.as_mut().unwrap(); (me.plus, me.invites, me.spaces) = (false, Vec::new(), Vec::new()) }),
     ("light-paying", |s| { light(s); together(s); s.sync.me.as_mut().unwrap().plus = false; account(s, Step::Home, ""); if let Some(Over::Account(a)) = &mut s.over { a.paying = true } }),
+    ("light-let-in", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Door, "") }),
+    ("dark-let-in-asked", |s| { use crate::safe::Step; dark(s); dark_here(s); s.sync.me.as_mut().unwrap().doors[0].help = true; safe(s, Step::Door, "") }),
+    ("light-let-in-same", |s| { use crate::safe::Step; light(s); dark_here(s); s.sync.held.handed = true; safe(s, Step::Door, "") }),
+    ("light-recovery-type", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Typed, "YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A"); if let Some(Over::Safe(w)) = &mut s.over { w.wrong = Some("4 letters are missing".into()) } }),
+    ("dark-start-again", |s| { use crate::safe::Step; dark(s); dark_here(s); safe(s, Step::Again, "") }),
+    ("light-recovery-key", |s| { use crate::safe::Step; light(s); keyed(s); paper(s); safe(s, Step::Paper, "") }),
+    ("dark-recovery-key", |s| { use crate::safe::Step; dark(s); keyed(s); paper(s); safe(s, Step::Paper, "") }),
+    ("light-leaving-key", |s| { use crate::safe::Step; light(s); keyed(s); paper(s); safe(s, Step::Paper, ""); if let Some(Over::Safe(w)) = &mut s.over { (w.leaving, w.sure) = (true, true) } }),
+    ("dark-leaving-key", |s| { use crate::safe::Step; dark(s); keyed(s); paper(s); safe(s, Step::Paper, ""); if let Some(Over::Safe(w)) = &mut s.over { (w.leaving, w.sure) = (true, true) } }),
+    ("light-trust", |s| { use crate::safe::Step; light(s); keyed(s); safe(s, Step::Who, "") }),
+    ("light-trust-same", |s| { use crate::safe::Step; light(s); keyed(s); safe(s, Step::Same { email: "vesna@example.com".into(), public: some_key(2) }, "") }),
+    ("light-locked", |s| { light(s); dark_here(s) }),
+    ("light-locked-empty", |s| { light(s); dark_here(s); s.notes.clear(); s.open = None; s.relist() }),
+    ("light-locked-first", |s| { light(s); first(s); dark_here(s); s.spaces.clear(); s.sync.me.as_mut().unwrap().spaces.clear() }),
+    ("dark-keep-key", |s| { dark(s); keyed(s); paper(s) }),
+    ("light-new-device", |s| { light(s); keyed(s).doors = vec![door("Pixel 10 Pro XL", false)] }),
+    ("dark-asks-help", |s| { dark(s); keyed(s).asked = vec![door("Vesna", true)] }),
+    ("light-new-keys", |s| { light(s); strange(s, false) }),
+    ("dark-web-agent-in", |s| { dark(s); strange(s, true) }),
+    ("light-web-agent-much", |s| { light(s); strange_with_much(s) }),
+    ("dark-web-agent-much", |s| { dark(s); strange_with_much(s) }),
+    ("light-account-safe", |s| { light(s); helped(s); account(s, Step::Home, "") }),
+    ("light-emails", |s| { light(s); addressed(s, Role::Owner, bill(0, false)); account(s, Step::Home, "") }),
+    ("dark-emails-open", |s| { dark(s); addressed(s, Role::Member, None); account(s, Step::Home, ""); let e = s.me().unwrap().emails[2].clone(); if let Some(Over::Account(a)) = &mut s.over { a.open = Some(e) } }),
+    ("light-emails-covered", |s| { light(s); addressed(s, Role::Member, None); let me = s.sync.me.as_mut().unwrap(); (me.plus, me.emails) = (false, vec!["ana@studio.example".into()]); me.email = "ana@studio.example".into(); account(s, Step::Home, "") }),
+    ("light-email-add", |s| { light(s); addressed(s, Role::Owner, None); account(s, Step::Email, "ana@"); if let Some(Over::Account(a)) = &mut s.over { a.more = true } }),
+    ("dark-email-taken", |s| { dark(s); addressed(s, Role::Owner, None); account(s, Step::Code, "482113"); if let Some(Over::Account(a)) = &mut s.over { (a.more, a.email) = (true, "ana@studio.example".into()) } wrong(s, "This address has its own Sandstone account. Sign in with it, move what you need, and delete that account. Then you can add it here") }),
+    ("light-space-each-pays", |s| { light(s); let id = addressed(s, Role::Owner, None); people(s, id) }),
+    ("dark-space-one-pays", |s| { dark(s); let id = addressed(s, Role::Owner, bill(0, false)); people(s, id) }),
+    ("light-space-bill-ends", |s| { light(s); let id = addressed(s, Role::Owner, bill(1, false)); people(s, id) }),
+    ("light-space-refused", |s| { light(s); let id = addressed(s, Role::Owner, bill(0, false)); refused(s, id); people(s, id) }),
+    ("dark-bill-refused", |s| { dark(s); let id = addressed(s, Role::Owner, bill(0, false)); refused(s, id); account(s, Step::Home, "") }),
+    ("light-space-bill-other", |s| { light(s); let id = addressed(s, Role::Owner, bill(1, true)); people(s, id) }),
+    ("light-space-paying", |s| { light(s); let id = addressed(s, Role::Owner, None); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.paying = true } }),
+    ("dark-space-paid-for", |s| { dark(s); let id = addressed(s, Role::Member, None); s.sync.me.as_mut().unwrap().plus = false; people(s, id) }),
+    ("light-invited-paid", |s| { light(s); addressed(s, Role::Owner, None); invited(s); for v in &mut s.sync.me.as_mut().unwrap().invites { (v.to, v.paid) = ("ana.k@a-rather-long-name-of-a-company.example".into(), true) } }),
     ("light-delete", |s| { light(s); together(s); account(s, Step::Delete, "") }),
     ("light-share", |s| { light(s); together(s); share(s, What::Note(1), "") }),
     ("dark-share", |s| { dark(s); together(s); share(s, What::Folder(3), "") }),
@@ -1005,6 +1186,22 @@ pub const SCENES: &[Scene] = &[
     ("light-invited", |s| { light(s); together(s); invited(s) }),
     ("dark-invited", |s| { dark(s); together(s); invited(s) }),
     ("light-space-people", |s| { light(s); let id = together(s); people(s, id) }),
+    ("light-private", |s| { light(s); let (_, x) = hidden(s); let f = s.private_folder(x).unwrap().id; s.go(Scope::Folder(f)) }),
+    ("dark-private", |s| { dark(s); let (_, x) = hidden(s); let f = s.private_folder(x).unwrap().id; folder_menu(s, f) }),
+    ("light-private-library", |s| { light(s); hidden(s); library(s) }),
+    ("light-private-hide", |s| { light(s); let (id, _) = hidden(s); let f = s.folders.iter().find(|f| f.space == Some(id) && f.parent.is_none()).unwrap().id; folder_menu(s, f) }),
+    ("light-private-open", |s| { light(s); let (_, x) = hidden(s); let f = s.private_folder(x).unwrap().id; s.menu = Some(Menu::Unhide { folder: f, at: At::Key(format!("folder{f:x}")) }) }),
+    ("light-private-new", |s| { light(s); let (id, _) = hidden(s); crate::popup::name(s, crate::popup::Naming::NewPrivate(id), At::Key("space".into()), &mut Tx::default()) }),
+    ("light-private-people", |s| { light(s); let (_, x) = hidden(s); s.over = Some(Over::People(Box::new(Share::of(What::Space(x))))) }),
+    ("dark-private-people", |s| { dark(s); let (_, x) = hidden(s); let mut w = Share::of(What::Space(x)); w.open = Some(3); s.over = Some(Over::People(Box::new(w))) }),
+    ("light-private-member", |s| { light(s); let (_, x) = as_member(s, Level::Edit); s.over = Some(Over::People(Box::new(Share::of(What::Space(x))))) }),
+    ("light-space-owner", |s| { light(s); let (id, _) = hidden(s); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.open = Some(4) } }),
+    ("light-space-member", |s| { light(s); let (id, _) = as_member(s, Level::Edit); people(s, id) }),
+    ("dark-space-reader", |s| { dark(s); let (id, _) = as_member(s, Level::Read); people(s, id) }),
+    ("light-private-share", |s| { light(s); let (_, x) = hidden(s); let n = s.notes.iter().find(|h| h.space == Some(x)).unwrap().id; share(s, What::Note(n), "") }),
+    ("light-reader-share", |s| { light(s); let (id, _) = as_member(s, Level::Read); let n = s.notes.iter().find(|h| h.space == Some(id)).unwrap().id; share(s, What::Note(n), "") }),
+    ("light-space-letters", |s| { light(s); lettered(s) }),
+    ("dark-space-letters", |s| { dark(s); lettered(s) }),
     ("dark-space-people", |s| { dark(s); let id = together(s); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.open = Some(3) } }),
     ("light-agents", |s| { light(s); agents(s, Tab2::Who) }),
     ("dark-agents", |s| { dark(s); agents(s, Tab2::Who) }),
@@ -1018,6 +1215,8 @@ pub const SCENES: &[Scene] = &[
     ("light-agents-other", |s| { light(s); agents(s, Tab2::Who); s.over = Some(Over::Connect("mcp".into(), None)) }),
     ("light-agents-wrong", |s| { light(s); agents(s, Tab2::Who); s.over = Some(Over::Connect("copilot".into(), Some("~/.copilot/mcp-config.json isn\u{2019}t written as expected, so nothing was changed there".into()))) }),
     ("light-agents-far", |s| { light(s); afar(s) }),
+    ("light-agents-far-but", |s| { light(s); afar_but(s) }),
+    ("dark-agents-far-but", |s| { dark(s); afar_but(s) }),
     ("dark-agents-far", |s| { dark(s); afar(s) }),
     ("light-agents-far-log", |s| { light(s); afar(s); s.agents.tab = Tab2::Log }),
     ("light-agents-far-menu", |s| { light(s); afar(s); s.menu = Some(Menu::Agent { who: "@41".into(), at: At::Key("agent-@41".into()) }) }),
@@ -1600,7 +1799,7 @@ fn search(s: &mut App, words: &str) {
     let mut notes = vec![brief()];
     notes.extend(others());
     fill(&mut store, notes);
-    let (hits, total, _) = store.search(words, 30, crate::spaces::Within::All).expect("a search");
+    let (hits, total, _) = store.search(words, 30, &crate::private::Shown::all()).expect("a search");
     let mut edit = rune::TextEdit::new(words);
     edit.focused = true;
     s.find = Some(crate::find::Find { edit, seq: 0, answered: 0, hits, total, pick: 0, wait: false, trouble: None, wide: false, others: 0, drawn: Vec::new(), drawn_total: 0, drawn_others: 0 });
@@ -1609,7 +1808,7 @@ fn search(s: &mut App, words: &str) {
 /// The same among canvases too.
 fn search_drawn(s: &mut App, words: &'static str) {
     page(s, Page::Notes);
-    let all = s.saver.hand().with(move |db| Ok((db.search(words, 30, crate::spaces::Within::All)?, db.search_drawn(words, 6, crate::spaces::Within::All)?)));
+    let all = s.saver.hand().with(move |db| Ok((db.search(words, 30, &crate::private::Shown::all())?, db.search_drawn(words, 6, &crate::private::Shown::all())?)));
     let ((hits, total, _), (drawn, drawn_total, _)) = all.expect("a search");
     search(s, words);
     if let Some(f) = &mut s.find {

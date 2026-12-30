@@ -108,6 +108,16 @@ Kanban, Calendar, Tasks, Table, Canvas and People are all made with the plugin k
 
 Bring everything from **Notion, Evernote, Obsidian, Apple Notes or Markdown** in one go. Folders, tags, pictures, boards, all of it. Hate it here? Export it all as Markdown and leave. We won’t even send a sad email.
 
+## We can’t read your notes
+
+Turn on sync and your notes get locked on your computer before they leave it. Our server holds a scrambled copy and no keys. If somebody broke in, that’s all they’d find.
+
+Lost your laptop? Get back in with your other device, your recovery key or a person you trust. [What our server does see](https://usesandstone.com/data) is on one page.
+
+## Bring your whole team
+
+One bill, $5 for each person, and guests are free. Say who can read, comment or edit. Put the salaries in a private folder, and nobody else even sees it’s there. Work and private live in one app, and your company never sees the private part.
+
 ## Go on, compare us
 
 | | Sandstone | Notion | Evernote | Obsidian |

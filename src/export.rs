@@ -64,7 +64,10 @@ pub fn open(s: &mut App, tx: &mut Tx) {
 pub fn begin(s: &mut App, at: &Path, tx: &mut Tx) {
     s.save_now();
     let spaces = (!s.spaces.is_empty()).then(|| std::iter::once((None, "Personal".to_owned())).chain(s.spaces.iter().map(|x| (Some(x.id), x.name.clone()))).collect());
-    let all = All { notes: s.notes.iter().filter(|h| h.trashed.is_none()).cloned().collect(), folders: s.folders.clone(), spaces, canvases: s.apps.canvas.all.clone(), offset: s.offset, people: s.all_spaces().flat_map(|x| crate::given::in_space(s, x)).map(|p| (p, s.person(p).map_or_else(|| s.called(p), |p| p.name.clone()))).collect() };
+    // A private folder is among the others of its space.
+    let notes = s.notes.iter().filter(|h| h.trashed.is_none()).map(|h| crate::store::Head { space: s.around(h.space), ..h.clone() }).collect();
+    let folders = s.folders.iter().map(|f| Folder { space: s.around(f.space), ..f.clone() }).collect();
+    let all = All { notes, folders, spaces, canvases: s.apps.canvas.all.clone(), offset: s.offset, people: s.all_spaces().flat_map(|x| crate::given::in_space(s, x)).map(|p| (p, s.person(p).map_or_else(|| s.called(p), |p| p.name.clone()))).collect() };
     let (hand, wake, at) = (s.saver.hand(), s.saver.waker(), at.to_owned());
     let (tell, done) = channel();
     s.say(format!("Exporting {}", many(all.notes.len())), None, tx);

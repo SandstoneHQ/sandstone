@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use rune::Tx;
 use rune_json::{Value, json};
 
-use super::Door;
+use super::{Door, Level};
 use crate::app::App;
 use crate::apps::{Place, canvas};
 use crate::apps::canvas::{Canvas, Thing};
@@ -375,6 +375,26 @@ pub fn undo_of(ops: &[Op]) -> String {
     rune_json::to_string(&Value::Array(back)).unwrap_or_default()
 }
 
+/// Whether taking this back moves notes only between places where that agent may change something. What takes the changes of an agent
+/// elsewhere back was written on its machine. It could say that a private note was in a folder that it reads. When it was turned off since,
+/// notes still go home to where nobody else is.
+fn may_go(s: &App, who: &str, ops: &[Op]) -> bool {
+    if !super::far::is(who) { return true }
+    let level = |x: &super::Agent, (space, folder): Place| s.chosen_level(x, space, folder);
+    // What it may do our server says, so the list of what this person let it into has to say it too.
+    let own = s.me().and_then(|m| m.personal());
+    let given = |a: &super::Agent, (space, folder): Place| a.there.as_ref().zip(space.map(|x| x as i64).or(own)).is_some_and(|(t, space)| {
+        let around = folder.map(|f| s.path(f)).unwrap_or_default();
+        s.sync.held.given.iter().any(|(who, at, what)| *who == t.item && *at == space && (*what == 0 || around.contains(&(*what as u64)) || folder == Some(*what as u64)))
+    });
+    let mine = |at: Place| s.agents.get(who).is_some_and(|a| level(a, at) >= Level::Ask && given(a, at));
+    let alone = |id: u64, at: Place| at.0.is_none() && !s.is_shared(id, at.0, at.1) && s.agents.others.iter().all(|a| level(a, at) == Level::Off);
+    ops.iter().all(|o| match o {
+        Op::Head { id, was, now } if was.at != now.at => mine(was.at) && mine(now.at) || alone(*id, now.at),
+        _ => true,
+    })
+}
+
 /// Takes back what an agent did, or does it again. Call it off the window's thread.
 pub fn turn_back(door: &Door, id: u64) -> Result<(), String> {
     let gone = "That is too long ago to undo";
@@ -384,6 +404,10 @@ pub fn turn_back(door: &Door, id: u64) -> Result<(), String> {
     // An agent elsewhere has a number for its person's Personal, and here it is the one without.
     let own = door.app(|s, _| s.me().and_then(|m| m.personal()))?.map(|x| x as u64);
     let ops: Vec<Op> = ops.into_iter().map(|o| o.at_home(own)).collect();
+    let (who, moves) = (id, ops.clone());
+    if !door.app(move |s, _| s.agents.did.iter().find(|d| d.id == who).is_none_or(|d| may_go(s, &d.who, &moves)))? {
+        return Err("This would move notes to where that agent wasn\u{2019}t let in, so nothing was changed. Move them yourself if they belong there".into());
+    }
     let texts: Vec<u64> = ops.iter().filter_map(|o| if let Op::Text { id, .. } = o { Some(*id) } else { None }).collect();
     for _ in 0..20 {
         let (rows, ops) = (rows(door, texts.clone())?, ops.clone());

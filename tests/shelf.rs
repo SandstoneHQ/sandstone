@@ -170,6 +170,8 @@ fn places_are_kept() {
     p.frames(2);
     let was = shown(&p);
     assert_eq!(was, ["A", "  B", "D", "C"]);
+    // Each of them is on the disk on its own, which takes long on a busy one.
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(120)));
     p.rt.state.close();
     drop(p);
     let mut p = Page::new(App::at(&db));
@@ -193,6 +195,21 @@ fn press(p: &mut Page, name: &str, mods: Mods) {
 
 fn picked(p: &Page) -> Vec<String> {
     p.rt.state.picks.ids.iter().map(|id| p.rt.state.folder_name(Some(*id)).to_owned()).collect()
+}
+
+/// It was just chosen and its first note is still being read when it goes, as on a slow disk.
+#[test]
+fn a_folder_goes_while_its_note_is_on_the_way() {
+    let mut p = open();
+    let studio = id(&p, "Studio");
+    let first = p.rt.state.notes.iter().find(|h| h.trashed.is_none() && h.folder.is_some_and(|f| p.rt.state.path(f).contains(&studio)) && p.rt.state.open.as_ref().is_none_or(|o| o.id != h.id)).unwrap().id;
+    p.rt.update(|s, tx| {
+        s.open_note(first);
+        s.remove_folders(&[studio], true, tx);
+    });
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    p.frames(3);
+    assert!(p.rt.state.open.as_ref().is_none_or(|h| h.trashed.is_none()), "what is in the Trash is not on the page");
 }
 
 #[test]

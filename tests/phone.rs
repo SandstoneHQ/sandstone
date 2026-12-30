@@ -16,6 +16,8 @@ const SIZE: (f32, f32) = (390.0, 844.0);
 fn phone(app: App) -> Page {
     let mut p = Page::new(sample::app());
     p.rt = sized(app, SIZE);
+    // A note is read from the disk beside the window, and on a slow computer that takes longer than the time that is only played here.
+    p.in_step = true;
     p.rt.use_clipboard(&p.clip);
     p.rt.set_safe_area([59.0, 0.0, 34.0, 0.0]);
     p.rt.update(|s, _| sandstone::phone::begin(s));

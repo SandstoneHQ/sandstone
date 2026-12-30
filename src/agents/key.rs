@@ -7,9 +7,10 @@ use rune_json::{Value, json};
 use super::{KNOWN, Tab, far, known, view};
 use crate::app::App;
 use crate::over::{self, Over};
+use crate::sync::http::Fail;
 use crate::sync::wire;
 use crate::theme::{self, Theme};
-use crate::{account, icons, logos, ui};
+use crate::{account, icons, lock, logos, ui};
 
 pub const INSTALL: &str = "curl -fsSL https://usesandstone.com/install.sh | sh";
 
@@ -45,15 +46,55 @@ fn at(s: &mut App) -> Option<&mut Key> {
 }
 
 pub fn open(s: &mut App, step: Step, tx: &mut Tx) {
-    let field = (step == Step::Name && s.me().is_some_and(|m| m.plus)).then_some("key-name");
+    let field = (step == Step::Name && s.me().is_some_and(|m| m.covered())).then_some("key-name");
     over::open(s, Over::Key(Box::new(Key::at(step))), field, tx);
 }
 
-fn done(s: &mut App, name: String, r: Result<Value, crate::sync::http::Fail>) {
+/// Everything a program needs to be this agent: the word it signs in with, and after a dot what the server never hears of. That is its
+/// own secret, and the public key of its person, so that nobody else can tell it what to do or read what it says.
+pub fn whole(word: &str, secret: &lock::Key, person: &lock::Public) -> String {
+    let more: String = secret.bytes().iter().chain(&person.0).map(|b| format!("{b:02x}")).collect();
+    format!("{word}.{more}")
+}
+
+/// The other way round.
+pub fn parts(key: &str) -> (&str, Option<(lock::Key, lock::Public)>) {
+    let Some((word, more)) = key.split_once('.') else { return (key, None) };
+    let b: Option<Vec<u8>> = (0..more.len() / 2).map(|i| u8::from_str_radix(more.get(i * 2..i * 2 + 2)?, 16).ok()).collect();
+    let both = b.filter(|b| b.len() == 64).and_then(|b| Some((lock::Key::from(&b[..32])?, lock::Public::from(&b[32..])?)));
+    (word, both)
+}
+
+/// Makes an agent, or another key for the one with this number. Gives its number and its key.
+pub fn hire(s: &mut App, name: &str, item: Option<i64>, then: impl FnOnce(&mut App, Result<(i64, String), Fail>, &mut Tx) + Send + 'static) {
+    let own = lock::Key::new();
+    let public = lock::Pair::of(&own).public;
+    let shown = rune_base64::STANDARD.encode(&public.0);
+    let (path, body) = match item {
+        Some(id) => (format!("/agents/{id}/key"), json!({ "public": shown })),
+        None => {
+            // Its logo, when the name says whose it is.
+            let kind = known(name).0;
+            let kind = if KNOWN.iter().any(|x| x.0 == kind) { kind } else { "mcp".into() };
+            ("/agents".into(), json!({ "name": name, "kind": kind.as_str(), "public": shown, "lets": Value::Array(Vec::new()) }))
+        }
+    };
+    s.call("POST", path, Some(body), move |s, r, tx| {
+        let r = r.and_then(|v| {
+            let id = wire::id(&v, "id");
+            s.with_keys(move |db, me| crate::sync::keys::hire(db, me, id, &public));
+            let person = s.me().and_then(|m| m.public).filter(|_| !s.sync.held.dark).ok_or(Fail { code: 0, words: "This device has no key for your notes yet".into() })?;
+            Ok((id, whole(&wire::text(&v, "key"), &own, &person)))
+        });
+        then(s, r, tx);
+    });
+}
+
+fn done(s: &mut App, name: String, r: Result<(i64, String), Fail>) {
     let Some(k) = at(s) else { return };
     k.busy = false;
     match r {
-        Ok(v) => k.step = Step::Made { name, key: wire::text(&v, "key") },
+        Ok((_, key)) => k.step = Step::Made { name, key },
         Err(e) => k.wrong = Some(e.words),
     }
 }
@@ -65,17 +106,19 @@ fn make(s: &mut App, _: &mut Tx) {
         k.wrong = Some("Give it a name first, such as Build machine".into());
         return;
     }
+    if s.me().is_none_or(|m| m.public.is_none()) || s.sync.held.dark {
+        if let Some(k) = at(s) { k.wrong = Some("This device has no key for your notes yet".into()) }
+        return;
+    }
+    let Some(k) = at(s) else { return };
     (k.busy, k.wrong) = (true, None);
-    // Its logo, when the name says whose it is.
-    let kind = known(&name).0;
-    let kind = if KNOWN.iter().any(|x| x.0 == kind) { kind } else { "mcp".into() };
-    s.call("POST", "/agents".into(), Some(json!({ "name": name.as_str(), "kind": kind.as_str(), "lets": Value::Array(Vec::new()) })), move |s, r, _| done(s, name, r));
+    hire(s, &name.clone(), None, move |s, r, _| done(s, name, r));
 }
 
 /// Another key for one that has one. What signs in with the old one is out at once.
 pub fn renew(s: &mut App, who: &str, tx: &mut Tx) {
     let Some((name, item)) = s.agents.get(who).and_then(|a| Some((a.name.clone(), a.there.as_ref()?.item))) else { return };
-    s.call("POST", format!("/agents/{item}/key"), None, move |s, r, tx| match r {
+    hire(s, "", Some(item), move |s, r, tx| match r {
         Ok(_) => {
             open(s, Step::Name, tx);
             done(s, name, r);
@@ -91,6 +134,7 @@ pub fn disconnect(s: &mut App, who: &str, tx: &mut Tx) {
         Ok(_) => {
             // The server says so too, a moment later.
             s.agents.others.iter_mut().filter(|a| a.id == far::id(item)).for_each(|a| a.on = false);
+            s.with_keys(move |db, me| crate::sync::keys::dismiss(db, me, item));
             s.say(format!("{name} is disconnected, and its copy of your notes is removed"), None, tx);
         }
         Err(e) => s.say_for(format!("{name} is still connected. {}", e.words), None, 12.0, tx),
@@ -127,7 +171,7 @@ pub fn window(s: &App, k: &Key, t: Theme, win: (f32, f32)) -> El {
     };
     let top = row().gap(12.0).items_center().pb(18.0).child(view::badge(&kind, true, t)).child(row().gap(5.0).children((0..5).map(|_| crate::apps::dot(t.line, 4.0)))).child(icon(&logos::SANDSTONE, 44.0));
     let page = col().w_full().px(26.0).pt(26.0).pb(24.0).child(top).child(text(title.clone()).font(theme::UI_PAGE).color(t.ink).w_full().wrap().pb(6.0));
-    let plus = s.me().is_some_and(|m| m.plus);
+    let plus = s.me().is_some_and(|m| m.covered());
     let page = match &k.step {
         // It goes through the server, so it is part of what pays for that.
         Step::Name | Step::Web if !plus => {

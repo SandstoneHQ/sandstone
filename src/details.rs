@@ -106,7 +106,7 @@ pub fn view(s: &App, t: Theme, h: &Head, about: String) -> El {
     let place = (t.phone && h.trashed.is_none()).then(|| {
         let name = s.place_name(h).to_owned();
         let b = button("crumb".into(), format!("Folder, {name}")).max_w(200.0).child(text(name).font(theme::UI).color(t.soft).truncate());
-        if s.may_edit(h) { b.on_press(move |s: &mut App, tx: &mut Tx| popup::move_note(s, id, At::Key("crumb".into()), tx)) } else { b }
+        if s.may_take(h) { b.on_press(move |s: &mut App, tx: &mut Tx| popup::move_note(s, id, At::Key("crumb".into()), tx)) } else { b }
     });
     let about = if t.phone { crate::when::short(h.edited, when::now(), s.offset) } else { about };
     row().w_full().flex_wrap().gap(2.0).ml(-7.0).mt(if t.phone { 8.0 } else { 12.0 }).mb(if t.phone { 18.0 } else { 28.0 })

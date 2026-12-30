@@ -51,16 +51,16 @@ impl Sizes {
 
 impl App {
     /// Everything the open note is in, from the note out.
-    fn around(&self) -> Vec<For> {
+    fn sized_by(&self) -> Vec<For> {
         let Some(h) = self.open.as_ref().filter(|_| self.in_notes() || self.web.is_some()) else { return vec![For::All] };
         let folders = h.folder.map(|f| self.path(f)).unwrap_or_default();
-        std::iter::once(For::Note(h.id)).chain(folders.into_iter().map(For::Folder)).chain([For::Space(h.space.unwrap_or(0)), For::All]).collect()
+        std::iter::once(For::Note(h.id)).chain(folders.into_iter().map(For::Folder)).chain([For::Space(self.around(h.space).unwrap_or(0)), For::All]).collect()
     }
 
     /// How large the words of the open note are, and what says so.
     pub fn size_here(&self) -> (Size, For) {
         if !self.sizes.0.is_empty() {
-            for of in self.around() {
+            for of in self.sized_by() {
                 if let Some(n) = self.sizes.0.get(&of) { return (Size(*n), of) }
             }
         }
@@ -98,7 +98,7 @@ pub fn usual(s: &mut App) -> bool {
 /// The size here is for this from now on. What was said for something nearer is forgotten.
 fn belongs(s: &mut App, to: For) {
     let now = s.size_here().0.points(s.phone.get()) as u8;
-    for of in s.around().into_iter().take_while(|of| *of != to) { s.sizes.0.remove(&of); }
+    for of in s.sized_by().into_iter().take_while(|of| *of != to) { s.sizes.0.remove(&of); }
     s.saver.write(Write::Setting("sizes", s.sizes.write()));
     if to == For::All { return }
     s.put_size(to, now);
@@ -128,7 +128,7 @@ pub fn whose(s: &App, t: Theme) -> Option<El> {
     let (_, now) = s.size_here();
     let mut all: Vec<(&'static str, &'static str, For)> = vec![("for-all", "All notes", For::All)];
     // With only one space that would be the same.
-    if !s.spaces.is_empty() { all.push(("for-space", "Space", For::Space(h.space.unwrap_or(0)))) }
+    if !s.spaces.is_empty() { all.push(("for-space", "Space", For::Space(s.around(h.space).unwrap_or(0)))) }
     // The folder that says it now, or the one the note is in.
     let folder = if let For::Folder(f) = now { Some(f) } else { h.folder };
     if let Some(f) = folder { all.push(("for-folder", "Folder", For::Folder(f))) }

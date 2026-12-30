@@ -287,6 +287,38 @@ fn every_change_can_be_undone_and_done_again() {
     }
 }
 
+/// What takes back the change of an agent elsewhere was written on its machine. It says that a private note was in a folder that it reads, and
+/// waits for somebody to press Undo.
+#[test]
+fn undo_moves_nothing_to_where_an_agent_was_not_let_in() {
+    use sandstone::agents::{Agent, far::There};
+    // From `on` it goes back to `was`, how much the agent may do in both as our server says, and whether this person let it in there.
+    let all = [(Level::Off, Level::Read, true, false), (Level::Off, Level::Change, true, false), (Level::Read, Level::Change, true, false), (Level::Ask, Level::Change, true, true), (Level::Ask, Level::Change, false, false),
+        (Level::Off, Level::Off, true, true)];
+    for (on, was, given, goes) in all {
+        let mut p = with(Level::Change);
+        let to = p.rt.state.folders.iter().find(|f| f.id != TOWER && f.space.is_none() && p.rt.state.path(f.id) == [f.id]).unwrap().clone();
+        let n = p.rt.state.notes.iter().find(|h| h.folder == Some(TOWER) && h.trashed.is_none() && !h.title.is_empty()).unwrap().clone();
+        ok(&mut p, "notes_move", json!({ "notes": [n.title.as_str()], "folder": to.name.as_str() }));
+        let at = |p: &Page| p.rt.state.note(n.id).unwrap().folder;
+        assert_eq!(at(&p), Some(to.id));
+        p.rt.update(|s, _| {
+            s.agents.did[0].who = "@7".into();
+            let me = r#"{"id":"1","email":"ana@example.com","name":"Ana","plus":true,"spaces":[{"id":"10","name":"","personal":true,"role":"owner","open":true,"people":[]}]}"#;
+            s.sync.me = Some(sandstone::sync::wire::Me::read(&rune_json::parse_owned(me).unwrap()));
+            if given { s.sync.held.given.extend([(7, 10, to.id as i64), (7, 10, TOWER as i64)]) }
+            let levels = vec![(Spot::Folder(to.id), on), (Spot::Folder(TOWER), was)];
+            s.agents.others.push(Agent { id: "@7".into(), name: "Bot".into(), on: true, seen: None, levels, free: Vec::new(), there: Some(There { item: 7, ..There::default() }) });
+        });
+        let id = did(&p).id;
+        p.rt.update(move |s, tx| { s.toast = None; sandstone::agents::take_back(s, id); let _ = tx; });
+        until(&mut p, |p| (!toast(p).is_empty()).then_some(()));
+        assert_eq!(at(&p), Some(if goes { TOWER } else { to.id }), "{on:?} to {was:?} {given}: {}", toast(&p));
+        assert_eq!(did(&p).back, if goes { Back::Undone } else { Back::Can });
+        assert_eq!(toast(&p).contains("wasn\u{2019}t let in"), !goes);
+    }
+}
+
 #[test]
 fn it_asks_and_waits_for_a_yes() {
     let mut p = with(Level::Ask);
@@ -494,7 +526,7 @@ fn it_is_all_there_the_next_time() {
     let read = ok(&mut p, "notes_read", json!({"notes": ["Kept"]}));
     assert!(read.ends_with("\n\nOne."), "{read}");
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(unix)]
@@ -567,7 +599,7 @@ mod wire {
             serves.join().unwrap();
             drop(p);
             assert!(!wire::path(&dir.join("notes.db")).exists(), "the socket goes with the app");
-            std::fs::remove_dir_all(&dir).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
@@ -675,7 +707,7 @@ fn connecting_adds_an_entry_and_disconnecting_takes_it_out() {
     p.click("connect-go");
     assert!(p.rt.state.over.is_some() && p.rt.state.agents.get("cursor").is_none());
     assert_eq!(std::fs::read_to_string(home.join(".cursor/mcp.json")).unwrap(), "[oops");
-    std::fs::remove_dir_all(&home).unwrap();
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]

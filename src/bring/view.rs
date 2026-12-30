@@ -445,7 +445,9 @@ fn told(came: usize, also: &[String], left: &[String], t: Theme, win: (f32, f32)
 pub fn welcome(s: &App, t: Theme, win: (f32, f32)) -> El {
     let big = |e: El| e.h(44.0).px(20.0);
     let syncs = s.me().is_some_and(|m| m.spaces.iter().any(|x| x.open));
+    let dark = s.sync.held.dark;
     let (title, words) = match s.me() {
+        _ if dark => ("Your notes are locked", "They are encrypted, and this device can\u{2019}t open them yet. Let it in from another device, or with your recovery key."),
         _ if s.arriving() => ("Your notes are on their way", "They come in one after another. You can write meanwhile."),
         Some(_) if syncs && s.sync.away => ("You are offline", "Your notes come as soon as you are back. You can write meanwhile."),
         Some(_) if syncs => ("You are signed in", "What you write here is on your other devices too."),
@@ -454,8 +456,9 @@ pub fn welcome(s: &App, t: Theme, win: (f32, f32)) -> El {
         None => ("Welcome to Sandstone", "Your notes are saved on this device. You can add an account later if you want them on another computer too."),
     };
     let buttons = row().gap(10.0)
-        .child(big(ui::primary(t, "first-new", "New note")).on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx)))
-        .child(big(ui::outline(t, "first-bring", "Import notes")).on_press(open));
+        .children(dark.then(|| big(ui::primary(t, "first-let-in", "Let it in")).on_press(|s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Door, tx))))
+        .child(big(if dark { ui::outline(t, "first-new", "New note") } else { ui::primary(t, "first-new", "New note") }).on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx)))
+        .children((!dark).then(|| big(ui::outline(t, "first-bring", "Import notes")).on_press(open)));
     let wide = 440.0f32.min(win.0 - 48.0);
     let inner = col().w(wide)
         .child(row().w_full().child(icon(&icons::ARCH, 40.0).color(t.ink)))

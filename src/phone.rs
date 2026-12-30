@@ -281,7 +281,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 
     let over = |root: El| root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win))
         .children(popup::view(s, t)).children(crate::over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win))
-        .children(agents::view::card(s, t, win)).children(popup::toast(s, t, win)).children(walk::next_view(s, t, win)).children(walk::letters_view(s, win)).children(crate::tray::view(s, t, win)).children(crate::drag::view(s, t, win));
+        .children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win)).children(walk::next_view(s, t, win)).children(walk::letters_view(s, win)).children(crate::tray::view(s, t, win)).children(crate::drag::view(s, t, win));
     let root = el().key("root").w_full().h(win.1).fill(t.paper).on_edge_drag(SwipeEdge::Left, 24.0, pull);
     if s.web.is_some() {
         return over(root.child(web::view(s, t, win)));
@@ -361,7 +361,7 @@ fn home(s: &App, t: Theme) -> El {
     };
     let head = row().w_full().h(52.0).mt(6.0).items_center().child(row().grow(1.0).min_w(0.0).child(title_el))
         .child(row().mr(-11.0).children(people).children(news::bell(s, t)).child(tool("themes", &icons::PALETTE, "Themes", t).on_press(looks::open)));
-    let last: Vec<El> = s.notes.iter().filter(|h| h.trashed.is_none() && s.within.has(h.space)).take(3).map(|h| recent(s, t, h)).collect();
+    let last: Vec<El> = s.notes.iter().filter(|h| h.trashed.is_none() && s.shown().has(h.space)).take(3).map(|h| recent(s, t, h)).collect();
     let last = (!last.is_empty()).then(|| col().w_full().child(label(t, "Recent")).children(last));
     let st = account::state(s);
     let sync = row().key("sync-state").w_full().h(44.0).gap(12.0).items_center().role("button").label(st.words).focusable(true).focus_ring(2.0, -2.0, t.ink)
@@ -372,7 +372,7 @@ fn home(s: &App, t: Theme) -> El {
         .on_press(|s: &mut App, tx: &mut Tx| agents::open(s, agents::Tab::Who, tx))
         .child(icon(&icons::PLUG, 20.0).color(t.ink)).child(text("Agents").font(t.ui()).color(t.ink));
     let busy = agents::view::busy(s, t).map(|b| row().w_full().h(44.0).items_center().child(b));
-    let body = col().w_full().px(20.0).pb(end(s)).child(head).children(crate::picks::bar(s, t, false)).children(crate::bring::view::progress(s, t)).children(last).children(crate::count::notice(s, t)).child(label(t, "Library")).child(side::rows(s, t))
+    let body = col().w_full().px(20.0).pb(end(s)).child(head).children(crate::picks::bar(s, t, false)).children(crate::bring::view::progress(s, t)).children(last).children(crate::safe::notice(s, t).or_else(|| crate::count::notice(s, t))).child(label(t, "Library")).child(side::rows(s, t))
         .child(col().w_full().pt(20.0).children(busy).child(agents).child(sync).children(crate::tell::line(s, t)));
     col().key("home").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).always_bounce_y(true).child(body)
 }

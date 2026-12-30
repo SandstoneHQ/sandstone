@@ -81,10 +81,16 @@ pub fn view(s: &App, t: Theme, side_hidden: bool) -> El {
             if std::mem::replace(&mut s.list_under, under) == under { tx.live_only() }
         }).always_bounce_y(t.phone).child(rows)).children((!t.phone).then(|| picks::bar(s, t, true)).flatten().map(|b| b.border_sides([1.0, 0.0, 0.0, 0.0], t.hair)))
         // The sidebar has it when there is one.
-        .children((side_hidden && !t.phone && !s.drawer).then(|| crate::count::notice(s, t)).flatten().map(|b| b.pb(10.0)))
+        .children((side_hidden && !t.phone && !s.drawer).then(|| crate::safe::notice(s, t).or_else(|| crate::count::notice(s, t))).flatten().map(|b| b.pb(10.0)))
 }
 
 fn empty(s: &App, t: Theme) -> El {
+    if s.notes.is_empty() && s.sync.held.dark && s.scope != Scope::Trash {
+        return col().w_full().grow(1.0).items_center().pt(120.0).px(24.0).gap(4.0)
+            .child(text("Your notes are locked").font(theme::UI_ON).color(t.ink))
+            .child(text("Let this device in to see them.").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
+            .child(crate::ui::outline(t, "empty-let-in", "Let it in").mt(12.0).on_press(|s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Door, tx)));
+    }
     let never = s.notes.is_empty() && s.sync.away && s.me().is_some();
     if (s.arriving() || never) && s.scope != Scope::Trash {
         let (words, more) = if never { ("You are offline", "Your notes come when you are back.") } else { ("Your notes are on their way", "You can write meanwhile.") };

@@ -275,7 +275,7 @@ fn show(s: &mut App, x: Step, tx: &mut Tx) {
         s.change_within(x.within);
         s.relist();
     }
-    let there_too = match x.scope { Scope::Folder(f) => s.folder(f).is_some_and(|f| s.within.has(f.space)), Scope::Tag(t) => s.tags.iter().any(|k| k.0 == t), _ => true };
+    let there_too = match x.scope { Scope::Folder(f) => s.folder(f).is_some_and(|f| s.shown().has(f.space)), Scope::Tag(t) => s.tags.iter().any(|k| k.0 == t), _ => true };
     let page = if there(s, &Step { sought: None, ..x.clone() }) { x.page } else { Page::Notes };
     let was = s.apps.page;
     if there_too && s.scope != x.scope {

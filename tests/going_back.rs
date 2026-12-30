@@ -4,7 +4,6 @@ mod common;
 mod server;
 
 use common::*;
-use rune_json::json;
 use sandstone::doc::{Data, Kind};
 use sandstone::store::Sqlite;
 use sandstone::sync;
@@ -130,10 +129,10 @@ fn spaces_of_others_after_going_back() {
     a.p.rt.update(|s, tx| s.move_note_to(ours, Some(studio), None, tx));
     until(&mut [&mut a, &mut b], "both are done", |d| d.iter().all(|d| d.done()));
     let join = |a: &mut Device, b: &mut Device, space: u64| {
-        a.ask("POST", &format!("/spaces/{space}/invites"), Some(&json!({ "email": "bo@example.com" }))).unwrap();
+        a.invites(server::What::Space(space as u64), server::Level::Edit, "bo@example.com");
         until(&mut [a, b], "the invitation is there", |d| !d[1].app().sync.me.as_ref().unwrap().invites.is_empty());
         let i = b.app().sync.me.as_ref().unwrap().invites[0].id;
-        b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+        b.joins(i);
     };
     join(&mut a, &mut b, studio);
     until(&mut [&mut a, &mut b], "the note is there", |d| d[1].app().notes.len() == 2 && d[1].done());

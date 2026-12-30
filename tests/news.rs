@@ -68,13 +68,14 @@ fn three(s: &Server) -> (Device, Device, Device) {
         a.p.rt.update(move |s, tx| s.move_note_to(n, Some(studio), None, tx));
     }
     until(&mut [&mut a, &mut b], "both are done", |d| d.iter().all(|d| d.done()));
-    a.ask("POST", &format!("/spaces/{studio}/invites"), Some(&rune_json::json!({ "email": "bo@example.com" }))).unwrap();
+    a.invites(server::What::Space(studio as u64), server::Level::Edit, "bo@example.com");
     until(&mut [&mut a, &mut b], "Bo is asked", |d| d[1].app().me().unwrap().invites.len() == 1);
-    b.ask("POST", &format!("/invites/{}", b.app().me().unwrap().invites[0].id), None).unwrap();
+    let i = b.app().me().unwrap().invites[0].id;
+    b.joins(i);
     until(&mut [&mut a, &mut b], "Bo has the notes", |d| d[1].app().notes.len() == 3 && d.iter().all(|d| d.done()));
     let mut c = Device::of(s, App::new(Box::new(Sqlite::in_memory().unwrap())));
     c.sign_in(&s.again("bo@example.com"));
-    until(&mut [&mut c], "the other one has them too", |d| d[0].app().notes.len() == 3 && d[0].done());
+    until(&mut [&mut b, &mut c], "the other one has them too", |d| d[1].app().notes.len() == 3 && d[1].done());
     for d in [&mut a, &mut b, &mut c] {
         let own = d.app().notes.iter().find(|h| h.space.is_none()).unwrap().id;
         look(d, own);

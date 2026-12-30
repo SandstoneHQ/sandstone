@@ -17,8 +17,10 @@ impl App {
             return if crate::agents::client::level(self, space, folder) >= crate::agents::Level::Ask { Level::Edit } else { Level::Read };
         }
         let Some(x) = space.and_then(|id| self.sync.me.as_ref()?.space(id as i64)) else { return Level::Edit };
-        if x.role != Role::Guest {
-            return Level::Edit;
+        match x.role {
+            Role::Owner => return Level::Edit,
+            Role::Member => return x.level,
+            Role::Guest => {}
         }
         // What was said about a folder goes for all that is in it, and the most of it counts.
         let mut path = vec![item];
@@ -35,6 +37,16 @@ impl App {
         self.allowed(0, space, folder) == Level::Edit
     }
 
+    /// It can leave the place where it is, or be gone for good. What somebody was let into, a folder or one note, stays where its owner has it.
+    /// Only what is in that folder is theirs to take.
+    pub fn may_take(&self, h: &Head) -> bool {
+        self.may_edit(h) && self.may_add(h.space, h.folder)
+    }
+
+    pub fn may_take_folder(&self, f: &Folder) -> bool {
+        self.may_change_folder(f) && self.may_add(f.space, f.parent) && (!self.is_private_folder(f) || self.may_unhide(f))
+    }
+
     pub fn may_change_folder(&self, f: &Folder) -> bool {
         self.allowed(f.id, f.space, Some(f.id)) == Level::Edit
     }
@@ -47,7 +59,8 @@ impl App {
     pub(crate) fn others_may_draw(&self, who: i64, canvas: u64) -> bool {
         let space = self.apps.canvas.all.iter().find(|c| c.id == canvas).and_then(|c| c.space);
         let Some(p) = space.and_then(|x| self.sync.me.as_ref()?.space(x as i64)?.people.iter().find(|p| p.id == who)) else { return true };
-        p.role != Role::Guest || p.lets.is_empty() || p.lets.iter().any(|l| l.item as u64 == canvas && l.level == Level::Edit)
+        if p.role != Role::Guest { return p.role == Role::Owner || p.level == Level::Edit }
+        p.lets.is_empty() || p.lets.iter().any(|l| l.item as u64 == canvas && l.level == Level::Edit)
     }
 
     /// The open note belongs to somebody who lets others only read it, or comment on it.

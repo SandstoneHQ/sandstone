@@ -13,6 +13,8 @@ use rune::{El, Tx, col, row, text};
 #[derive(Clone, Debug)]
 pub struct Wiped {
     space: Space,
+    /// Its private folders.
+    inner: Vec<Space>,
     folders: Vec<Folder>,
     sections: Vec<Folder>,
     notes: Vec<Head>,
@@ -26,8 +28,8 @@ pub struct Wiped {
 fn count(s: &App, id: u64) -> [usize; 3] {
     let id = Some(id);
     [
-        s.notes.iter().filter(|h| h.space == id && h.trashed.is_none()).count(),
-        s.folders.iter().chain(&s.sections).filter(|f| f.space == id).count(),
+        s.notes.iter().filter(|h| s.around(h.space) == id && h.trashed.is_none()).count(),
+        s.folders.iter().chain(&s.sections).filter(|f| s.around(f.space) == id).count(),
         s.apps.canvas.all.iter().filter(|c| c.space == id).count(),
     ]
 }
@@ -85,6 +87,8 @@ impl App {
     pub fn wipe_space(&mut self, id: u64, tx: &mut Tx) {
         let Some(at) = self.spaces.iter().position(|x| x.id == id) else { return };
         let own = Some(id);
+        let inner: Vec<Space> = self.private_in(id).cloned().collect();
+        let theirs: std::collections::HashSet<spaces::Id> = inner.iter().map(|x| Some(x.id)).chain([own]).collect();
         let n = count(self, id);
         let (within, scope) = (self.within, self.scope);
         let ids: Vec<u64> = self.apps.canvas.all.iter().filter(|c| c.space == own).map(|c| c.id).collect();
@@ -97,11 +101,11 @@ impl App {
             canvases.extend(self.apps.canvas.all.iter().find(|x| x.id == c).map(|x| (x.clone(), things)));
         }
         let now = when::now();
-        let notes = self.place_many(|h| h.space == own, |h| {
+        let notes = self.place_many(|h| theirs.contains(&h.space), |h| {
             (h.space, h.folder) = (None, None);
             h.trashed.get_or_insert(now);
         });
-        let take = |all: &mut Vec<Folder>| { let (gone, stay) = std::mem::take(all).into_iter().partition(|f| f.space == own); *all = stay; gone };
+        let take = |all: &mut Vec<Folder>| { let (gone, stay) = std::mem::take(all).into_iter().partition(|f| theirs.contains(&f.space)); *all = stay; gone };
         let (folders, sections): (Vec<Folder>, Vec<Folder>) = (take(&mut self.folders), take(&mut self.sections));
         for f in folders.iter().chain(&sections) {
             self.saver.write(Write::DropFolder(f.id));
@@ -112,6 +116,7 @@ impl App {
             self.apps.canvas.shown.remove(&c.id);
             self.saver.write(Write::DropCanvas(c.id));
         }
+        self.drop_private(id);
         let space = self.spaces.remove(at);
         self.saver.write(Write::DropSpace(id));
         self.step_out(id, None);
@@ -125,16 +130,16 @@ impl App {
             0 => format!("{} deleted", space.name),
             n => format!("{} deleted. {} {} in Trash", space.name, crate::tags::many(n), if n == 1 { "is" } else { "are" }),
         };
-        self.say(words, Some(Undo::Wiped(Box::new(Wiped { space, folders, sections, notes, canvases, within, scope, open }))), tx);
+        self.say(words, Some(Undo::Wiped(Box::new(Wiped { space, inner, folders, sections, notes, canvases, within, scope, open }))), tx);
     }
 
     pub(crate) fn unwipe(&mut self, w: Wiped) {
-        let own = Some(w.space.id);
         // Somebody else may have made it again meanwhile, and then it is there already.
         self.spaces.retain(|x| x.id != w.space.id);
         self.saver.write(Write::Space(w.space.clone()));
         self.spaces.push(w.space);
         self.spaces.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.id.cmp(&b.id)));
+        self.keep_private(w.inner);
         for x in w.sections {
             self.restore_section(x);
         }
@@ -151,7 +156,7 @@ impl App {
         let was: std::collections::HashMap<u64, Head> = w.notes.into_iter().map(|h| (h.id, h)).collect();
         self.place_many(|h| was.contains_key(&h.id), |h| {
             let w = &was[&h.id];
-            (h.space, h.folder, h.trashed) = (own, w.folder, w.trashed);
+            (h.space, h.folder, h.trashed) = (w.space, w.folder, w.trashed);
         });
         for (c, things) in w.canvases {
             self.put_canvas(c, things);

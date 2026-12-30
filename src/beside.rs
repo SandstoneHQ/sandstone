@@ -504,7 +504,7 @@ mod tests {
             me.spaces.iter_mut().find(|x| x.id == space as i64).unwrap().people.iter_mut().find(|p| p.id == 6).unwrap().lets = vec![Let { item, level }];
         };
         let says = br#"{"p":[1,2],"l":[0,0,9,9],"m":[50,0],"z":["5",-900000000,0]}"#;
-        let mut drawn = |s: &mut App, by: i64| {
+        let drawn = |s: &mut App, by: i64| {
             s.beside = Beside { item: Some(4242), all: vec![Other::new(7, by, String::new())], ..Beside::default() };
             live(s, 7, 4242, says, 0.0);
             // Where they point is seen either way.

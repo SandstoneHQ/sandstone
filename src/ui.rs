@@ -40,7 +40,7 @@ pub fn knob(t: Theme, on: bool) -> El {
     el().size(34.0, 20.0).radius(10.0).fill(if on { t.ink } else { t.line }).child(knob)
 }
 
-fn button(t: Theme, key: impl Into<String>, name: &str) -> El {
+pub fn button(t: Theme, key: impl Into<String>, name: &str) -> El {
     row().key(key.into()).h(t.tall(32.0)).px(if t.phone { 16.0 } else { 12.0 }).gap(8.0).radius(if t.phone { 10.0 } else { 8.0 }).center().role("button").label(name.to_owned()).focusable(true).focus_ring(2.0, 1.0, t.ink)
 }
 

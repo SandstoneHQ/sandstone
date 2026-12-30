@@ -174,6 +174,7 @@ pub fn delete(s: &mut App, tx: &mut Tx) {
 
 /// Everything that is chosen goes to a folder of `space`, or to its Inbox. Folders can't be in the Inbox, and stay.
 pub fn move_to(s: &mut App, space: crate::spaces::Id, to: Option<u64>, tx: &mut Tx) {
+    if s.lost_space(space, tx) { return }
     let p = std::mem::take(&mut s.picks);
     let (folders, notes) = both(s, &p);
     let folders = if to.is_some() { folders } else { Vec::new() };
@@ -285,7 +286,7 @@ fn gather(s: &mut App, tx: &mut Tx) {
     let ids = std::mem::take(&mut s.picks).ids;
     let ids = s.outermost(&ids);
     let Some(first) = ids.first().and_then(|id| s.folder(*id)).cloned() else { return };
-    let to = s.add_folder_to("New folder", first.parent, first.space);
+    let to = s.add_folder_to("New folder", first.parent, s.around(first.space));
     let before = s.before(first.id).filter(|x| *x != to);
     s.move_folder(to, first.parent, before, tx);
     s.move_folders(&ids, first.space, Some(to), None, tx);

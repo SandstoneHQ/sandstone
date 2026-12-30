@@ -33,9 +33,15 @@ pub struct Ours {
     seen: Option<(u64, usize)>,
 }
 
+/// Whether the dates of this space may go to a calendar elsewhere. Somebody chose that on a device, and what the server says isn't enough.
+fn goes(s: &App, space: crate::spaces::Id) -> bool {
+    let all = &s.sync.held.dates;
+    all.contains(&0) || s.shared(space).is_some_and(|x| all.contains(&x.id))
+}
+
 /// Every note with a day. A time is sent as the moment it is here, so nobody else has to know where that is.
 pub fn dates(s: &App) -> Value {
-    let mut all: Vec<&crate::store::Head> = s.notes.iter().filter(|h| h.trashed.is_none() && h.date.is_some()).collect();
+    let mut all: Vec<&crate::store::Head> = s.notes.iter().filter(|h| h.trashed.is_none() && h.date.is_some() && goes(s, h.space)).collect();
     all.sort_by_key(|h| (h.date, h.id));
     // The newest are what somebody looks for.
     let skip = all.len().saturating_sub(MOST);
@@ -54,7 +60,7 @@ pub fn links(s: &App) -> &[Link] {
 
 pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) {
     let n = links(s).len();
-    if n == 0 || s.is_client() || !s.me().is_some_and(|m| m.plus) {
+    if n == 0 || s.sync.held.dates.is_empty() || s.is_client() || !s.me().is_some_and(|m| m.covered()) {
         s.apps.ours.seen = None;
         return;
     }
@@ -118,15 +124,24 @@ pub fn make(s: &mut App, space: Option<i64>) {
                 m.links.retain(|x| x.id != l.id);
                 m.links.push(l);
             }
+            choose(s, space, true);
             tx.request_poll();
         }
     });
 }
 
+fn choose(s: &mut App, space: Option<i64>, yes: bool) {
+    let space = space.unwrap_or(0);
+    if yes { s.sync.held.dates.insert(space); } else { s.sync.held.dates.remove(&space); }
+    s.with_keys(move |db, me| crate::sync::keys::dates(db, me, space, yes));
+}
+
 pub fn unmake(s: &mut App, id: i64) {
     s.call("DELETE", format!("/calendars/{id}"), None, move |s, r, tx| match r {
         Ok(_) => {
+            let space = links(s).iter().find(|l| l.id == id).map(|l| l.space);
             if let Some(m) = s.sync.me.as_mut() { m.links.retain(|x| x.id != id) }
+            if let Some(space) = space.filter(|x| !links(s).iter().any(|l| l.space == *x)) { choose(s, space, false) }
             s.say("Nobody can use that link any more", None, tx);
         }
         Err(f) => s.say(f.words, None, tx),

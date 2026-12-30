@@ -229,7 +229,7 @@ fn library(count: usize) {
     println!("{name:<8} making them all ready to search, once, on the other thread: {first:.0} ms");
     let mut ask = |what: &str, q: &str| {
         let mut n = 0;
-        let ms = (0..40).map(|_| timed(|| n = store.search(q, 30, sandstone::spaces::Within::All).unwrap().1)).collect();
+        let ms = (0..40).map(|_| timed(|| n = store.search(q, 30, &sandstone::private::Shown::all()).unwrap().1)).collect();
         say(name, &format!("search {what}, {n} found"), ms);
     };
     ask("one letter", "a");

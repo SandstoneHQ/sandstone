@@ -895,7 +895,7 @@ def counted_once(w):
     # OK is the left of the two buttons at the bottom of the sidebar.
     w.do(f"click 65 {w.size[1] - 70}")
     w.until(lambda: got, "the message", 15)
-    assert got[0][0] == "/count" and got[0][2]["new"] is True and set(got[0][2]) == {"version", "system", "new", "week", "month"}, got
+    assert got[0][0] == "/count" and got[0][2]["new"] is True and set(got[0][2]) == {"version", "system", "new", "week", "month", "notes", "minutes", "apps", "age"}, got
     w.until(lambda: "sent {" in dict(w.ask("SELECT key, value FROM settings")).get("counted", ""), "what was sent, kept here")
     w.close()
     w.start()

@@ -243,11 +243,10 @@ fn between_people() {
     b.sign_in(&bo);
     until(&mut [&mut a], "it is all there", |d| d[0].done());
     let id = a.app().open.as_ref().unwrap().id;
-    let personal = a.app().me().unwrap().personal().unwrap();
-    a.ask("POST", &format!("/spaces/{personal}/invites"), Some(&rune_json::json!({ "email": "bo@example.com", "item": format!("{id}"), "level": "comment", "name": "Plan" }))).unwrap();
+    a.invites(server::What::Note(id), server::Level::Comment, "bo@example.com");
     until(&mut [&mut a, &mut b], "Bo is asked", |d| d[1].app().me().unwrap().invites.len() == 1);
     let i = b.app().me().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     until(&mut [&mut a, &mut b], "Bo has it", |d| d[1].app().notes.iter().any(|h| h.id == id) && d[1].app().sync.comments.len() == 1);
     b.p.rt.state.open_note(id);
     until(&mut [&mut b], "it is open", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == id));

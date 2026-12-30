@@ -65,7 +65,7 @@ fn of(s: &App, id: &str, which: &Which, by: Option<By>, down: bool) -> Vec<u64> 
         Which::Folder(Some(f)) if s.folder(*f).is_none() => Vec::new(),
         Which::Folder(f) => {
             let inside = f.map(|f| s.inside(f));
-            let all = s.notes.iter().filter(|h| match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.within.has(h.space) } && sees(h)).collect();
+            let all = s.notes.iter().filter(|h| match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && sees(h)).collect();
             order(s, all, by.unwrap_or(By::Date), down)
         }
         Which::These(all) => {

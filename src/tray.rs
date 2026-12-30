@@ -156,7 +156,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let one = |(key, tile, name, depth): &(String, Tile, String, usize)| {
         let (pic, tint) = match tile {
             Tile::Place(Scope::Trash) => (&icons::TRASH, None),
-            Tile::Place(Scope::Folder(f)) => (&icons::FOLDER, s.folder(*f).and_then(|f| f.color.as_deref()).and_then(rune::hex)),
+            Tile::Place(Scope::Folder(f)) => (s.folder_icon(*f), s.folder(*f).and_then(|f| f.color.as_deref()).and_then(rune::hex)),
             _ => (&icons::INBOX, None),
         };
         let tile = mark(row().key(key.clone()).w_full().h(TILE - 6.0).px(12.0).gap(11.0).items_center().radius(9.0).label(name.clone()), tile)

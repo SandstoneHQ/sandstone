@@ -42,7 +42,7 @@ fn sort(all: &mut [&Head]) {
 /// Everybody that a plugin may see, by name. An app of ours goes with the space that is open.
 fn of(s: &App, id: &str, which: &Which) -> Vec<u64> {
     let own = plug::app_of(id).is_some();
-    let sees = |h: &&Head| h.card.is_some() && h.trashed.is_none() && s.plug_people(id, h.space) >= Level::Read && (!own || s.within.has(h.space));
+    let sees = |h: &&Head| h.card.is_some() && h.trashed.is_none() && s.plug_people(id, h.space) >= Level::Read && (!own || s.shown().has(h.space));
     let mut all: Vec<&Head> = match which {
         Which::Folder(Some(f)) if s.folder(*f).is_none() => Vec::new(),
         Which::Folder(f) => { let inside = f.map(|f| s.inside(f)); s.notes.iter().filter(|h| inside.as_ref().is_none_or(|x| h.folder.is_some_and(|f| x.contains(&f)))).filter(sees).collect() }

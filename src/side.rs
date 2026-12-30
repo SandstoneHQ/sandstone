@@ -37,7 +37,7 @@ pub fn view(s: &App, t: Theme) -> El {
         .child(col().key("side-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_drag_auto_scroll(rune::DragAutoScroll::default().on_pointer_drag(true)).child(rows))
         .children(picks::bar(s, t, false))
         .children(crate::bring::view::progress(s, t))
-        .children(crate::count::notice(s, t))
+        .children(crate::safe::notice(s, t).or_else(|| crate::count::notice(s, t)))
         .children(crate::tell::line(s, t))
         .child(foot)
 }
@@ -45,7 +45,7 @@ pub fn view(s: &App, t: Theme) -> El {
 /// Everything between the search and the foot.
 pub fn rows(s: &App, t: Theme) -> El {
     let count = |n: usize| if n == 0 { String::new() } else { thousands(n) };
-    let asked = s.me().is_some_and(|m| !m.invites.is_empty());
+    let asked = share::asked(s).next().is_some();
     col().w_full().px(if t.phone { 0.0 } else { 10.0 })
         .children(asked.then(|| el().w_full().pb(12.0).child(share::invites(s, t, true))))
         .child(place(s, t, "side-inbox", &icons::INBOX, "Inbox", &count(s.in_inbox), Scope::Inbox))
@@ -167,14 +167,14 @@ fn heading(s: &App, t: Theme, space: spaces::Id) -> El {
 fn folder(s: &App, t: Theme, id: u64, depth: usize) -> El {
     let Some(f) = s.folder(id) else { return el() };
     let tint = f.color.as_deref().and_then(hex);
-    let mut r = base(s, t, format!("folder{id:x}"), &icons::FOLDER, tint, &f.name, depth, Scope::Folder(id))
+    let mut r = base(s, t, format!("folder{id:x}"), s.folder_icon(id), tint, &f.name, depth, Scope::Folder(id))
         .on_secondary_press(move |s: &mut App, p, tx| picks::menu(s, id, At::Point([p.x, p.y]), tx))
         .on_key(move |s: &mut App, ev, tx| shelf::on_key(s, id, ev, tx));
     r = drag::source(t, r, What::Folder(id), move |s| if s.picks.has_folder(id) { s.picks.words() } else { s.folder_name(Some(id)).to_owned() });
     if s.gap.is_none_or(|g| g.under != Some(id)) && s.hand.as_ref().is_some_and(|h| matches!(h.what, What::Folder(f) if s.path(id).contains(&f))) {
         r = r.opacity(0.4);
     }
-    if let Some(g) = s.gap.filter(|g| g.under == Some(id) || (g.under.is_none() && g.space == f.space && s.lines(f.space).first() == Some(&Line::Folder(id, depth)))) {
+    if let Some(g) = s.gap.filter(|g| g.under == Some(id) || (g.under.is_none() && g.space == s.around(f.space) && s.lines(g.space).first() == Some(&Line::Folder(id, depth)))) {
         let y = if g.under.is_some() { shelf::row_h(t.phone) - if t.phone { 1.0 } else { 2.0 } } else { -2.0 };
         let from = shelf::from(t.phone, g.depth);
         r = r.child(el().key("gap").absolute(from, y).w(s.shown_widths.get().side - if t.phone { 40.0 } else { 20.0 } - from).h(2.0).radius(1.0).fill(t.accent));

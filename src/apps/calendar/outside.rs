@@ -403,7 +403,7 @@ pub fn on(s: &App, from: i64, to: i64) -> Vec<(i64, &One, &Time)> {
     for x in s.apps.outside.all.iter().filter(|x| !x.kept.off) {
         for (d, all) in x.days.range(from..=to) {
             for t in all {
-                let shown = s.note_of(x, t).is_some_and(|h| h.date.is_some_and(|n| n.day == *d) && s.within.has(h.space));
+                let shown = s.note_of(x, t).is_some_and(|h| h.date.is_some_and(|n| n.day == *d) && s.shown().has(h.space));
                 if !shown { out.push((*d, x, t)) }
             }
         }

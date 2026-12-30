@@ -1,6 +1,6 @@
 [package]
 name = "sandstone"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
@@ -40,6 +40,8 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Already here through rustls. Signing in to services, and handing keys from one device to another.
 ring = "0.17"
+# What rustls uses too. Seals notes before they leave the device, see src/lock.rs.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # The sealed box that plugins run in. It only follows instructions one by one, so it is the same on every system.
 wasmi = { version = "=2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
 

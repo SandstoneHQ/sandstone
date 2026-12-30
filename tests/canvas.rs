@@ -15,7 +15,7 @@ use std::time::Duration;
 const TOWER: u64 = 900;
 
 fn page(app: App) -> Page {
-    let mut p = Page::new(app);
+    let p = Page::new(app);
     p.rt.state.saver.set_waker(std::sync::Arc::new(|| {}));
     p
 }

@@ -191,7 +191,7 @@ fn searching_finds_a_note_by_the_new_title_of_its_link() {
     let head = |id| heads.iter().find(|h| h.id == id).unwrap().clone();
     let mut doc = sandstone::doc::Doc::new(s.load(1).unwrap().into_iter().map(|r| r.0).collect());
     s.save(&Save { head: head(1), changes: doc.take_changes() }).unwrap();
-    assert_eq!(s.search("harbour", 9, sandstone::spaces::Within::All).unwrap().1, 0);
+    assert_eq!(s.search("harbour", 9, &sandstone::private::Shown::all()).unwrap().1, 0);
     let mut two = head(2);
     two.title = "Harbour".into();
     let mut other = sandstone::doc::Doc::load(s.load(2).unwrap());
@@ -200,7 +200,7 @@ fn searching_finds_a_note_by_the_new_title_of_its_link() {
     other.select_all();
     other.type_text("Harbour", 0.0);
     s.save(&Save { head: two, changes: other.take_changes() }).unwrap();
-    assert_eq!(s.search("harbour", 9, sandstone::spaces::Within::All).unwrap().0.iter().map(|h| h.id).collect::<std::collections::BTreeSet<_>>(), [1, 2].into());
+    assert_eq!(s.search("harbour", 9, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<std::collections::BTreeSet<_>>(), [1, 2].into());
     let rows = s.load(1).unwrap();
     let one = &rows.iter().find(|r| r.0.kind == Kind::Text).unwrap().0;
     assert_eq!(one.text, "Harbour is next");

@@ -24,7 +24,7 @@ fn apple_notes_come_with_folders_and_pictures() {
     std::fs::write(&run, format!("#!/bin/sh\ncat '{}'\n", at.join("said").display())).unwrap();
     std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
     let ok = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "child_reads_apple_notes", "--nocapture"]).env("SANDSTONE_APPLE_NOTES", &run).output().unwrap();
-    std::fs::remove_dir_all(&at).unwrap();
+    let _ = std::fs::remove_dir_all(&at);
     assert!(ok.status.success(), "{}{}", String::from_utf8_lossy(&ok.stdout), String::from_utf8_lossy(&ok.stderr));
 }
 

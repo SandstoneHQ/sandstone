@@ -1,0 +1,2 @@
+# The layout of the sync server, which is closed. Not in the public repository, where the tests that need it skip themselves.
+server.sql export-ignore

@@ -92,7 +92,7 @@ impl App {
 
     /// Those of the space that is open.
     pub fn projects(&self) -> impl Iterator<Item = &Folder> {
-        self.folders.iter().filter(|f| f.project.is_some() && self.within.has(f.space))
+        self.folders.iter().filter(|f| f.project.is_some() && self.shown().has(f.space))
     }
 
     /// The list of notes is shown, beside a note or beside the page of a project.
@@ -361,7 +361,7 @@ pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
         let h = f.project.unwrap_or(Health::Unsaid);
         let around = if let Some(p) = f.parent { Some(s.folder_name(Some(p)).to_owned()) } else { many.then(|| s.space_name(f.space).to_owned()) };
         let next = x.next.first().map(|(d, n)| (*d, match n { Thing::Note(id) => s.note(*id).map_or("", title).to_owned(), Thing::Task(i) => tasks::words(s, *i) }));
-        let name = row().gap(9.0).items_center().min_w(0.0).child(icon(&icons::FOLDER, 17.0).color(s.tint(Some(id), t))).child(text(f.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate().shrink_by(0.0).max_w(if t.phone { 170.0 } else { 420.0f32.min(w - 400.0).max(120.0) }))
+        let name = row().gap(9.0).items_center().min_w(0.0).child(icon(s.folder_icon(id), 17.0).color(s.tint(Some(id), t))).child(text(f.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate().shrink_by(0.0).max_w(if t.phone { 170.0 } else { 420.0f32.min(w - 400.0).max(120.0) }))
             .children(around.map(|a| text(a).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate()));
         let end = x.end.map_or_else(|| ui::small(t, "No day yet"), |d| text(left(d, today)).font(theme::UI).color(if d < today { t.soft } else { t.ink }));
         let first = text(next.map_or("Nothing planned".into(), |(d, w)| if w.is_empty() { words(d, s) } else { format!("{w}, {}", words(d, s)) })).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate();

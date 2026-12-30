@@ -338,7 +338,7 @@ fn a_table_is_saved_and_found() {
     back.sort_by(|a, b| a.1.total_cmp(&b.1));
     let back: Vec<Data> = back.into_iter().map(|r| r.0).collect();
     assert_eq!(back, b);
-    assert_eq!(store.search("dose", 5, sandstone::spaces::Within::All).unwrap().0.len(), 1);
+    assert_eq!(store.search("dose", 5, &sandstone::private::Shown::all()).unwrap().0.len(), 1);
 }
 
 #[test]
