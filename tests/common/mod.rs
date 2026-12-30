@@ -119,7 +119,8 @@ impl Page {
 
     pub fn frames(&mut self, n: usize) {
         for _ in 0..n {
-            if self.in_step {
+            // GitHub's Windows computers are slow, and what is read beside the window takes longer there than the time that is only played here.
+            if self.in_step || cfg!(windows) {
                 assert!(self.rt.state.saver.settle(std::time::Duration::from_secs(5)));
             }
             self.rt.frame(1.0 / 60.0);
