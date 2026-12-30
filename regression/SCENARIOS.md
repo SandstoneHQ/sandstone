@@ -1082,6 +1082,8 @@ What the script plays:
 | WIN-03 | It is in the list of apps, with its version and who made it |
 | WIN-04 | It opens a window and stays open |
 | WIN-05 | The notes are where Windows apps keep theirs |
+| WIN-18 | All of the window is on the screen, also on a small one |
+| WIN-19 | The window has the icon of Sandstone, small and large |
 | WIN-06 | An agent's call reaches the open app and comes back |
 | WIN-07 | A second start brings the first one to the front instead of opening another |
 | WIN-08 | It closes when its window is closed |

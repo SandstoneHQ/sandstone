@@ -59,6 +59,9 @@ fn main() {
     }
     // What the desktop knows the window by: its icon, its place in the dock, its rules.
     rune::set_app_id(update::ID);
+    // In the title bar and the taskbar, from the program itself. The first one in there is ours, from `build.rs`.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
     // And Windows the reminders.
     #[cfg(windows)]
     if let Err(e) = rune_notify::register(&rune_notify::Identity::new(update::ID, "Sandstone")) {

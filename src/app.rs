@@ -952,7 +952,12 @@ pub fn spec(init: fn() -> App) -> AppSpec<App> {
 /// The app as every system starts it: a window on a computer, the whole screen of a phone.
 pub fn whole(init: fn() -> App) -> rune::App<App> {
     crate::dash::keys::on_this_device();
-    rune::App::new(spec(init)).on_close_request(|s, tx| s.close_soon(tx)).on_close(|s, _| s.close()).on_quit(|s, _| {
+    let app = rune::App::new(spec(init));
+    // Windows opens a window wherever it likes and as large as it is asked for, also when the screen is smaller. In the middle it stays
+    // on the screen.
+    #[cfg(windows)]
+    let app = app.centered();
+    app.on_close_request(|s, tx| s.close_soon(tx)).on_close(|s, _| s.close()).on_quit(|s, _| {
         s.close();
         if let Some(u) = &mut s.updates {
             u.quitting();

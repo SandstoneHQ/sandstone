@@ -25,6 +25,24 @@ function Picture($name) {
     [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
     $p.Save((Join-Path (Resolve-Path $Pictures) "$name.png"))
 }
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Win {
+    [StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Box b);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr w, uint m, IntPtr a, IntPtr b);
+}
+"@
+# Windows counts a border that nobody sees as part of a window.
+function OnScreen {
+    Add-Type -AssemblyName System.Windows.Forms
+    $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $b = New-Object Win+Box; $slack = 16
+    [Win]::GetWindowRect((Get-Process sandstone).MainWindowHandle, [ref]$b) | Out-Null
+    if ($b.Left -lt $a.Left - $slack -or $b.Top -lt $a.Top - $slack -or $b.Right -gt $a.Right + $slack -or $b.Bottom -gt $a.Bottom + $slack) {
+        throw "The window is at $($b.Left) $($b.Top) $($b.Right) $($b.Bottom), and there is room from $($a.Left) $($a.Top) to $($a.Right) $($a.Bottom)"
+    }
+    return $true
+}
 # Whether a call gets to the app and comes back. Nobody gave this one anything to read yet, and the app says so. An agent reads until
 # the end, so that has to come although the app stays open.
 function Reaches {
@@ -50,6 +68,11 @@ Start-Process $exe
 Check "WIN-04" "It opens a window and stays open" { Await 40 { (Get-Process sandstone -ErrorAction SilentlyContinue).MainWindowHandle -ne 0 } }
 Start-Sleep 6
 Picture "first"
+Check "WIN-18" "All of the window is on the screen, also on a small one" { OnScreen }
+Check "WIN-19" "The window has the icon of Sandstone, small and large" {
+    $w = (Get-Process sandstone).MainWindowHandle
+    @(0, 1 | Where-Object { [Win]::SendMessage($w, 0x7F, [IntPtr]$_, [IntPtr]::Zero) -ne [IntPtr]::Zero }).Count -eq 2
+}
 Check "WIN-05" "The notes are where Windows apps keep theirs" { Test-Path $notes }
 Check "WIN-06" "An agent's call reaches the open app and comes back" { Reaches }
 Check "WIN-07" "A second start brings the first one to the front instead of opening another" {
