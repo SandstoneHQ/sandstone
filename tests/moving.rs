@@ -254,7 +254,8 @@ fn an_evernote_notebook_comes_whole() {
     let hash = {
         let p = at.put("pic.png", &pic);
         let out = std::process::Command::new("md5sum").arg(p).output().unwrap().stdout;
-        String::from_utf8(out[..32].to_vec()).unwrap()
+        // With a \ in front when there is one in the path, as on Windows.
+        String::from_utf8(out.strip_prefix(b"\\").unwrap_or(&out)[..32].to_vec()).unwrap()
     };
     let one = ennote("Trip to Kotor &amp; back",
         &format!("<div>We leave <b>early</b>, see <a href=\"evernote:///view/1/s1/aa/aa/\">Packing list</a> and <a href=\"https://example.com/a?b=1&amp;c=2\">the map</a>.</div><div><br/></div>\

@@ -391,7 +391,7 @@ fn a_space_gets_an_icon() {
     p.click("m-badge");
     p.click("dot0");
     assert_eq!(look(&p), "");
-    std::fs::remove_dir_all(&dir).unwrap();
+    common::gone(&dir);
 }
 
 #[test]
@@ -429,7 +429,7 @@ fn they_are_there_the_next_time() {
     assert_eq!((s.within, s.within_name()), (Within::Only(Some(id)), "Studio"));
     assert_eq!((s.folders[0].space, s.notes[0].space, s.open.as_ref().unwrap().title.as_str()), (Some(id), Some(id), "Kitchens"));
     drop(s);
-    std::fs::remove_dir_all(&dir).unwrap();
+    common::gone(&dir);
 }
 
 #[test]
@@ -450,7 +450,7 @@ fn a_note_left_behind_joins_its_folder_the_next_time() {
     let h = s.note(55).unwrap();
     assert_eq!((h.space, h.folder), (Some(space), Some(folder)));
     drop(s);
-    std::fs::remove_dir_all(&dir).unwrap();
+    common::gone(&dir);
 }
 
 #[test]

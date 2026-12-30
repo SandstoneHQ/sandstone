@@ -161,6 +161,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | FOLD-09 | Several at once | Ctrl or Cmd and a click, Shift and a click, Esc, then delete, or remove and keep the notes | The right ones are chosen and all go together, with one Undo | `shelf::several_folders_are_chosen_and_deleted_together` |
 | FOLD-10 | Move several | Drag one of those that are chosen, or put them in a new folder | All of them go there in the same order, with one Undo | `shelf::several_folders_are_moved_together` |
 | FOLD-11 | One by one | Choose several in the menu of a folder, press others, then Done | Each press adds one or takes it out. After Done a press opens a folder again | `shelf::folders_are_chosen_one_by_one_from_the_menu` |
+| FOLD-12 | Delete a folder in the moment it is opened | On a slow disk, choose a folder and delete it with what is in it before its first note is on the page | The note doesn't come onto the page any more. The first one that is left does | `shelf::a_folder_goes_while_its_note_is_on_the_way` |
 
 ## Sections in the sidebar
 
@@ -1084,7 +1085,7 @@ What the script plays:
 | WIN-06 | An agent's call reaches the open app and comes back |
 | WIN-07 | A second start brings the first one to the front instead of opening another |
 | WIN-08 | It closes when its window is closed |
-| WIN-09 | A call opens it when it is closed |
+| WIN-09 | A call opens it when it is closed, and ends while it stays open |
 | WIN-10 | Installing it again over itself works |
 | WIN-11 | Taking it off removes the program, the Start menu and the list |
 | WIN-12 | The notes are still there afterwards |

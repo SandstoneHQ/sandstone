@@ -153,21 +153,14 @@ pub fn reach(db: &Path, start: Start) -> Result<Stream, String> {
         return Err(closed.into());
     }
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut run = std::process::Command::new(program);
-    if start == Start::Client {
-        run.args(["serve", "--idle"]);
-    }
-    run.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    // It stays when the agent goes.
-    near::alone(&mut run);
-    let mut app = run.spawn().map_err(|_| closed)?;
+    let mut app = near::start(&program, start == Start::Client).map_err(|_| closed)?;
     let since = Instant::now();
     while since.elapsed() < Duration::from_secs(20) {
         std::thread::sleep(Duration::from_millis(80));
         if let Ok(c) = near::connect(&at) {
             return Ok(c);
         }
-        if matches!(app.try_wait(), Ok(Some(e)) if !e.success()) {
+        if app.as_mut().is_some_and(|a| matches!(a.try_wait(), Ok(Some(e)) if !e.success())) {
             break;
         }
     }

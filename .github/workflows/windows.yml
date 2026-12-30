@@ -67,6 +67,7 @@ jobs:
           path: target/release-files
           if-no-files-found: error
       - name: It installs, opens, answers and goes again
+        timeout-minutes: 15
         shell: pwsh
         run: tools/windows-check.ps1 -Setup target/release-files/Sandstone-windows-x86_64-setup.exe
       - uses: actions/upload-artifact@v4
@@ -100,6 +101,8 @@ jobs:
           mkdir -p ~/.config/sandstone-release target/two
           target/tools/bin/rune-update-sign.exe keygen --out "$(cygpath -w ~/.config/sandstone-release/seed)" | sed -n 's/^public_key_hex: //p' | python -c 'import sys; open("assets/update.key", "wb").write(bytes.fromhex(sys.stdin.read().strip()))'
           [ "$(wc -c < assets/update.key)" = 32 ]
+          # The updater takes nothing that doesn't come over https, except from this computer when it is built like this.
+          mkdir -p .cargo; printf '[profile.release.package.rune-update]\ndebug-assertions = true\n' >> .cargo/config.toml
           was="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
           bin/pack-windows; mv target/release-files target/two/old
           sed -i "0,/^version = \"$was\"/s//version = \"9.0.1\"/" Cargo.toml
@@ -107,6 +110,7 @@ jobs:
           bin/pack-windows; mv target/release-files target/two/new
           echo "For the test" > docs/releases/9.0.1.md
       - name: It changes over
+        timeout-minutes: 15
         shell: pwsh
         run: tools/windows-update.ps1 -Old target/two/old -New target/two/new
       - uses: actions/upload-artifact@v4

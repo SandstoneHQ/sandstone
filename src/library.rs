@@ -778,7 +778,8 @@ impl App {
             self.scope = to.map_or(Scope::All, Scope::Folder);
         }
         self.relist();
-        let open = self.open.as_ref().map(|h| h.id).filter(|id| whole && notes.iter().any(|h| h.id == *id && h.trashed.is_none()));
+        // The one on the page, or the one that is about to be there.
+        let open = self.chosen().filter(|id| whole && notes.iter().any(|h| h.id == *id && h.trashed.is_none()));
         if open.is_some() { self.show_first() }
         let n = notes.iter().filter(|h| h.trashed.is_none()).count();
         let what = if let [one] = ids[..] { gone.iter().find(|f| f.id == one).map(|f| f.name.clone()).unwrap_or_default() } else { format!("{} folders", ids.len()) };

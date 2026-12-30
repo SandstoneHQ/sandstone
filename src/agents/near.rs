@@ -41,9 +41,12 @@ mod socket {
         std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(path).ok()?).into()
     }
 
-    /// It stays when whoever started it goes.
-    pub fn alone(run: &mut std::process::Command) {
-        std::os::unix::process::CommandExt::process_group(run, 0);
+    /// Starts the app, or `sandstone serve` for a `client`. It stays when whoever started it goes.
+    pub fn start(program: &Path, client: bool) -> Result<Option<std::process::Child>> {
+        let mut run = std::process::Command::new(program);
+        if client { run.args(["serve", "--idle"]); }
+        std::os::unix::process::CommandExt::process_group(&mut run, 0);
+        run.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(Some)
     }
 }
 
@@ -153,12 +156,34 @@ mod port {
         read(path).ok().map(|(_, s)| u64::from_be_bytes(s[..8].try_into().unwrap_or_default()))
     }
 
-    /// It stays when whoever started it goes, and opens no black window.
+    /// Starts the app, or `sandstone serve` for a `client`. It stays when whoever started it goes. A program that is started here holds
+    /// on to what this one writes to, and the agent waits for the end of that until the app is closed. One that the desktop starts doesn't.
     #[cfg(windows)]
-    pub fn alone(run: &mut std::process::Command) {
-        const DETACHED: u32 = 0x8;
-        const NEW_GROUP: u32 = 0x200;
-        std::os::windows::process::CommandExt::creation_flags(run, DETACHED | NEW_GROUP);
+    pub fn start(program: &Path, client: bool) -> Result<Option<std::process::Child>> {
+        if !client { return rune::open_path(program).map(|()| None).map_err(|e| Error::other(e.to_string())) }
+        // The desktop passes no words on, only what is around. So another one of these asks it, and is gone as soon as the client answers.
+        let mut run = std::process::Command::new(program);
+        run.arg(AWAY).env(AS, "serve");
+        run.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map(Some)
+    }
+
+    #[cfg(windows)]
+    pub const AWAY: &str = "start-serve";
+    #[cfg(windows)]
+    const AS: &str = "SANDSTONE_AS";
+
+    /// Whether this is the client, started by the desktop.
+    #[cfg(windows)]
+    pub fn is_client() -> bool { std::env::args_os().len() == 1 && std::env::var(AS).is_ok_and(|a| a == "serve") }
+
+    #[cfg(windows)]
+    pub fn away(socket: &Path) {
+        let Ok(program) = std::env::current_exe() else { return };
+        if rune::open_path(program).is_err() { return }
+        for _ in 0..200 {
+            std::thread::sleep(Duration::from_millis(100));
+            if connect(socket).is_ok() { return }
+        }
     }
 }
 

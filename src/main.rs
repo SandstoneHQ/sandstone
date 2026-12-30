@@ -42,6 +42,12 @@ fn main() {
         // An agent started this one, to talk to the one with the window.
         return agents::mcp::main(std::env::args().nth(2));
     }
+    #[cfg(windows)]
+    {
+        use agents::{near, wire};
+        if near::is_client() { std::process::exit(agents::client::main(true)) }
+        if std::env::args().nth(1).as_deref() == Some(near::AWAY) { return near::away(&wire::path(&store::default_path())) }
+    }
     if std::env::args().nth(1).as_deref() == Some("serve") {
         std::process::exit(agents::client::main(std::env::args().any(|a| a == "--idle")));
     }

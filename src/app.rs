@@ -795,14 +795,14 @@ impl App {
         CloseResponse::Defer
     }
 
-    /// The window is closing. Waits for the disk, but not for ever.
+    /// The window is closing. Waits for the disk, but not for ever. That is a moment, and much longer when it is a slow one with a lot to write.
     pub fn close(&mut self) {
         crate::plug::finish(self);
         self.save_now();
         self.keep_quick();
         self.forget_going();
         self.keep_prefs();
-        if !self.saver.settle(Duration::from_secs(3)) {
+        if !self.saver.settle(Duration::from_secs(20)) {
             eprintln!("sandstone: the last change may not have been saved");
         }
     }

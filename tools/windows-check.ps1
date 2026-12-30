@@ -25,14 +25,18 @@ function Picture($name) {
     [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
     $p.Save((Join-Path (Resolve-Path $Pictures) "$name.png"))
 }
-function Call($name, $what) {
+# Whether a call gets to the app and comes back. Nobody gave this one anything to read yet, and the app says so. An agent reads until
+# the end, so that has to come although the app stays open.
+function Reaches {
     $o = New-Object System.Diagnostics.ProcessStartInfo $exe
     $o.RedirectStandardOutput = $o.RedirectStandardError = $true; $o.UseShellExecute = $false
-    $o.Arguments = "call $name `"" + ($what -replace '"', '\"') + "`""
+    $o.Arguments = "call folders_list {}"
     $p = [System.Diagnostics.Process]::Start($o)
-    $err = $p.StandardError.ReadToEndAsync(); $said = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
-    if ($p.ExitCode -ne 0) { throw "$name said $($p.ExitCode): $($err.Result)" }
-    return $said
+    $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(40000)) { throw "It didn't come back" }
+    if (-not [System.Threading.Tasks.Task]::WaitAll(@($out, $err), 5000)) { throw "It came back, and the app still holds on to where it writes" }
+    if ($err.Result -notmatch "may not see anything") { throw "It said $($p.ExitCode): $($out.Result)$($err.Result)" }
+    return $true
 }
 
 $p = Start-Process $Setup -ArgumentList "--quiet", "--no-launch" -PassThru -Wait
@@ -47,14 +51,15 @@ Check "WIN-04" "It opens a window and stays open" { Await 40 { (Get-Process sand
 Start-Sleep 6
 Picture "first"
 Check "WIN-05" "The notes are where Windows apps keep theirs" { Test-Path $notes }
-Check "WIN-06" "An agent's call reaches the open app and comes back" { (Call "folders_list" "{}").Length -gt 0 }
+Check "WIN-06" "An agent's call reaches the open app and comes back" { Reaches }
 Check "WIN-07" "A second start brings the first one to the front instead of opening another" {
     Start-Process $exe; Start-Sleep 5; @(Get-Process sandstone).Count -eq 1
 }
 Picture "second"
 Get-Process sandstone | ForEach-Object { $_.CloseMainWindow() | Out-Null }
 Check "WIN-08" "It closes when its window is closed" { Await 20 { -not (Get-Process sandstone -ErrorAction SilentlyContinue) } }
-Check "WIN-09" "A call opens it when it is closed" { (Call "folders_list" "{}").Length -gt 0 }
+Check "WIN-09" "A call opens it when it is closed, and ends while it stays open" { (Reaches) -and @(Get-Process sandstone).Count -eq 1 }
+Picture "called"
 Get-Process sandstone -ErrorAction SilentlyContinue | ForEach-Object { $_.CloseMainWindow() | Out-Null }
 Await 20 { -not (Get-Process sandstone -ErrorAction SilentlyContinue) } | Out-Null
 $p = Start-Process $Setup -ArgumentList "--quiet", "--no-launch" -PassThru -Wait
