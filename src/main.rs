@@ -88,6 +88,15 @@ fn main() {
         if let Some(file) = plug::cli::asked(launch.args(), launch.cwd()) { s.plugs.opens = Some(file) }
         tx.focus_window("main")
     }).single_instance_dbus(std::env::var_os("SANDSTONE_DB").is_none()).standard_menus();
+    // Windows opens a window wherever it likes and as large as it is asked for, also when the screen is smaller. It opens in the middle, and
+    // asking for its size once more makes it as small as the screen needs.
+    #[cfg(windows)]
+    let app = app.centered().on_window_geometry(|_, g, tx| {
+        static FITS: std::sync::Once = std::sync::Once::new();
+        let (w, h) = (g.physical_size.0 as f64 / g.scale_factor, g.physical_size.1 as f64 / g.scale_factor);
+        if !g.maximized && !g.full_screen && w > 0.0 { FITS.call_once(|| tx.resize_window_instant((w as f32, h as f32))) }
+        false
+    });
     #[cfg(target_os = "macos")]
     let app = app.titlebar(rune::Titlebar::new(48.0).traffic_lights(LIGHTS.0, LIGHTS.1));
     // Elsewhere the desktop would ask about these keys the first time, or they would type a letter in other apps.
