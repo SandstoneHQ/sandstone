@@ -23,6 +23,8 @@ FILES = [
     ("Sandstone-macos.zip", ["macos arm64", "macos x86_64"], ["darwin-aarch64", "darwin-x86_64"]),
     ("Sandstone-linux-x86_64.tar.gz", ["linux x86_64"], []),
     ("Sandstone-linux-x86_64.tar.zst", [], ["linux-x64-zst"]),
+    ("Sandstone-windows-x86_64-setup.exe", ["windows x86_64"], []),
+    ("Sandstone-windows-x86_64.tar.zst", [], ["windows-x64-zst"]),
 ]
 
 

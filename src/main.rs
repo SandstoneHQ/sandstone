@@ -53,6 +53,11 @@ fn main() {
     }
     // What the desktop knows the window by: its icon, its place in the dock, its rules.
     rune::set_app_id(update::ID);
+    // And Windows the reminders.
+    #[cfg(windows)]
+    if let Err(e) = rune_notify::register(&rune_notify::Identity::new(update::ID, "Sandstone")) {
+        eprintln!("sandstone: reminders may not show: {e}");
+    }
     // Pictures and scripts show sample notes, and must never open or change someone's own.
     let headless = std::env::args().any(|a| matches!(a.as_str(), "--snap" | "--script" | "--tree" | "--scene" | "--sample"));
     // A second copy would write over what the first one knows. It says what it was asked for and goes.

@@ -90,6 +90,12 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     true
 }
 
+/// Windows has these for printers and the like, and no file can have them, whatever its ending.
+pub(crate) fn reserved(name: &str) -> bool {
+    let low = name.split('.').next().unwrap_or_default().trim_end().to_lowercase();
+    matches!(low.as_str(), "con" | "prn" | "aux" | "nul") || (low.len() == 4 && (low.starts_with("com") || low.starts_with("lpt")) && low.ends_with(|c: char| c.is_ascii_digit()))
+}
+
 /// Names in one folder, none of them twice. Some computers see no difference between "a" and "A".
 #[derive(Default)]
 struct Names(HashSet<String>);
@@ -103,9 +109,7 @@ impl Names {
         clean.truncate(cut);
         let clean = clean.trim_matches(|c: char| c == '.' || c == ' ');
         // Windows keeps these for itself.
-        let low = clean.to_lowercase();
-        let kept = matches!(low.as_str(), "con" | "prn" | "aux" | "nul") || (low.len() == 4 && (low.starts_with("com") || low.starts_with("lpt")) && low.ends_with(|c: char| c.is_ascii_digit()));
-        let clean = if clean.is_empty() { "Untitled".to_owned() } else if kept { format!("{clean} note") } else { clean.to_owned() };
+        let clean = if clean.is_empty() { "Untitled".to_owned() } else if reserved(clean) { format!("{clean} note") } else { clean.to_owned() };
         for n in 1.. {
             let one = if n == 1 { format!("{clean}{end}") } else { format!("{clean} {n}{end}") };
             if self.0.insert(one.to_lowercase()) { return one }

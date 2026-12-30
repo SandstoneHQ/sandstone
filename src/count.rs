@@ -27,7 +27,9 @@ const AGAIN: i64 = 1_800;
 const TRIES: u32 = 4;
 const DAY: i64 = 86_400;
 
-pub const SYSTEM: &str = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "android") { "android" } else { "linux" };
+pub const SYSTEM: &str = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "android") { "android" } else if cfg!(windows) { "windows" } else { "linux" };
+/// The same, as people write it.
+pub const SYSTEM_NAME: &str = if cfg!(target_os = "macos") { "macOS" } else if cfg!(target_os = "android") { "Android" } else if cfg!(windows) { "Windows" } else { "Linux" };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Said {
@@ -312,8 +314,7 @@ pub fn open(s: &mut App, tx: &mut Tx) {
 /// At the bottom of the sidebar, or of the list in a window without one. On a phone it is in the library.
 pub fn notice(s: &App, t: Theme) -> Option<El> {
     if !asks(s) { return None }
-    let here = match SYSTEM { "macos" => "macOS", "android" => "Android", _ => "Linux" };
-    let words = format!("Once a day, Sandstone sends us its version, your system ({here}), and if it\u{2019}s the first time this week, this month or ever. It never sends your notes or who you are.");
+    let words = format!("Once a day, Sandstone sends us its version, your system ({SYSTEM_NAME}), and if it\u{2019}s the first time this week, this month or ever. It never sends your notes or who you are.");
     let small = |e: El| if t.phone { e } else { e.h(28.0).px(10.0) };
     let b = col().key("count").w_full().px(if t.phone { 16.0 } else { 12.0 }).pt(12.0).pb(10.0).gap(4.0).radius(12.0).fill(t.lift).border(1.0, t.line).role("group").label("We count installs")
         .child(text("We count installs").font(theme::UI_ON).color(t.ink))

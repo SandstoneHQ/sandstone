@@ -31,6 +31,7 @@ says which passed. Run it before every commit and after every new feature.
 | Plugins | The sealed box, what each may do, adding, removing, the list, blocks, reminders, making one | PLUG |
 | Agents | What each may do, asking, undo, connecting | AG |
 | Syncing and people | More than one device, sharing, comments, news, no connection | SY SH CM NEW ARR |
+| Windows | What is different there | WIN |
 | Look | Themes, reading, widths, drawing | LOOK READ EDGE DRAW |
 
 What fails is played once more by itself, because on a busy computer a window can take too long. The run says so each time. Something that is in there often is a fault to find.
@@ -1059,6 +1060,34 @@ With the real server, as Syncing. A stand-in says who has paid.
 | UPD-12 | Nothing personal in the files for people | `bin/pack`, then look for the home folder of this computer in the program | It is in none of them, and packing stops if it is | `packing::what_people_download_names_no_computer` |
 | UPD-13 | Files that GitHub built | Pack the app without saying which server | It talks to ours. A copy you build yourself has none until you name one | `packing::what_people_download_knows_our_server` |
 | UPD-14 | Nothing personal in the public code | Look into every file, also zipped ones, for the home folder of this computer | It is in none of them | `packing::no_file_names_the_folders_of_this_computer` |
+
+## On Windows
+
+`tools/windows-check.ps1` plays the ones without a test on a Windows computer that has no Sandstone, and GitHub does it for every change on Windows. All other tests run there too.
+
+| Code | Scenario | Steps | Expected | Checked by |
+|---|---|---|---|---|
+| WIN-20 | An agent on Windows | It asks the open app for something | There is no socket there. It finds the way in from a file that only this person can read, and both ends show that they know what is in it | `unit::agents::near::tests::who_can_read_the_notes_gets_in` |
+| WIN-21 | Another program on the same computer | Finds the port and sends something | It stays outside | `unit::agents::near::tests::who_does_not_know_the_secret_stays_out` |
+| WIN-22 | A program that pretends to be Sandstone | Waits where Sandstone was, also one that says back what it hears | The agent tells it nothing | `unit::agents::near::tests::nobody_else_is_taken_for_sandstone` |
+| WIN-23 | A newer Sandstone at the same notes | Close the older one | It doesn't take away the way in to the newer one | `unit::agents::near::tests::a_newer_one_is_another_file` |
+
+What the script plays:
+
+| Code | Expected |
+|---|---|
+| WIN-01 | The installer finishes without asking for anything |
+| WIN-02 | It is in the Start menu |
+| WIN-03 | It is in the list of apps, with its version and who made it |
+| WIN-04 | It opens a window and stays open |
+| WIN-05 | The notes are where Windows apps keep theirs |
+| WIN-06 | An agent's call reaches the open app and comes back |
+| WIN-07 | A second start brings the first one to the front instead of opening another |
+| WIN-08 | It closes when its window is closed |
+| WIN-09 | A call opens it when it is closed |
+| WIN-10 | Installing it again over itself works |
+| WIN-11 | Taking it off removes the program, the Start menu and the list |
+| WIN-12 | The notes are still there afterwards |
 
 ## Feedback
 
