@@ -59,7 +59,8 @@ try {
     [System.Windows.Forms.SendKeys]::SendWait("Before the update{ENTER}These words stay"); Start-Sleep 3
     Picture "typed"
     Check "WIN-14" "What is typed is in the notes" { (Words) -match "These words stay" }
-    $ready = Await 60 { @(Get-ChildItem "$data\Updates" -Recurse -Filter "ready-*" -ErrorAction SilentlyContinue).Count }
+    # The new one waits beside the one that runs, under a name of its own.
+    $ready = Await 60 { @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Force -Filter ".Sandstone.ready-*" -ErrorAction SilentlyContinue).Count }
     Get-ChildItem "$data\Updates" -Recurse -Depth 1 | ForEach-Object { Write-Host $_.FullName }
     Close-It
     Check "WIN-15" "A new version is fetched while it runs, and is in place after the window is closed" { $ready -and (Await 40 { (Test-Path $exe) -and (Version) -eq $next }) }
