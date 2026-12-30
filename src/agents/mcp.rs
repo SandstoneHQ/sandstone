@@ -44,13 +44,12 @@ struct Server {
     /// What an older agent called itself.
     client: Mutex<String>,
     /// Calls on their way, by the id they came with.
-    #[cfg(unix)]
     calls: Mutex<HashMap<String, Option<wire::Stream>>>,
 }
 
 /// Answers an agent until it hangs up.
 pub fn serve(input: impl BufRead, out: Out, agent: Option<String>, db: &Path, start: wire::Start) {
-    let s = Arc::new(Server { agent, db: db.to_owned(), start, out, client: Mutex::default(), #[cfg(unix)] calls: Mutex::default() });
+    let s = Arc::new(Server { agent, db: db.to_owned(), start, out, client: Mutex::default(), calls: Mutex::default() });
     for line in input.lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
@@ -65,14 +64,12 @@ pub fn serve(input: impl BufRead, out: Out, agent: Option<String>, db: &Path, st
         }
     }
     // It hung up, so nobody waits for these.
-    #[cfg(unix)]
     for c in s.calls.lock().unwrap().values().flatten() {
         let _ = c.shutdown(std::net::Shutdown::Both);
     }
 }
 
 /// Answers one message that our server passed on, and stops with it when that hangs up.
-#[cfg(unix)]
 pub fn one(message: &Value, c: &wire::Stream, db: &Path) {
     let Ok(out) = c.try_clone() else { return };
     let s = Arc::new(Server { agent: None, db: db.to_owned(), start: wire::Start::No, out: Arc::new(Mutex::new(out)), client: Mutex::default(), calls: Mutex::default() });
@@ -183,7 +180,6 @@ impl Server {
         }
     }
 
-    #[cfg(unix)]
     fn call(self: &Arc<Self>, id: Value, new: bool, t: &'static Tool, client: String, args: Value, token: Option<Value>) {
         let key = key(&id);
         self.calls.lock().unwrap().insert(key.clone(), None);
@@ -214,23 +210,14 @@ impl Server {
         });
     }
 
-    #[cfg(not(unix))]
-    fn call(self: &Arc<Self>, id: Value, new: bool, _: &'static Tool, _: String, _: Value, _: Option<Value>) {
-        self.right(id, new, vec![("content", json!([{ "type": "text", "text": "Agents can't connect on Windows yet" }])), ("isError", true.into())]);
-    }
-
     fn stop(&self, id: &Value) {
-        #[cfg(unix)]
         if let Some(Some(c)) = self.calls.lock().unwrap().remove(&key(id)) {
             let _ = c.shutdown(std::net::Shutdown::Both);
         }
-        #[cfg(not(unix))]
-        let _ = id;
     }
 }
 
 /// `1` and `"1"` are two ids.
-#[cfg(unix)]
 fn key(id: &Value) -> String {
     rune_json::to_string(id).unwrap_or_default()
 }

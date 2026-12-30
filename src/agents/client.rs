@@ -510,29 +510,20 @@ pub fn call(tool: Option<String>, args: Option<String>) -> i32 {
             return 2;
         }
     };
-    #[cfg(unix)]
-    {
-        let (db, start) = at();
-        let done = wire::reach(&db, start).and_then(|c| {
-            wire::send(&c, None, "Command line", &tool, &args)?;
-            wire::wait(&c, Duration::from_secs(60), || {})
-        });
-        match done {
-            Ok(x) => {
-                println!("{x}");
-                0
-            }
-            Err(e) => {
-                eprintln!("{e}");
-                1
-            }
+    let (db, start) = at();
+    let done = wire::reach(&db, start).and_then(|c| {
+        wire::send(&c, None, "Command line", &tool, &args)?;
+        wire::wait(&c, Duration::from_secs(60), || {})
+    });
+    match done {
+        Ok(x) => {
+            println!("{x}");
+            0
         }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        eprintln!("Agents can't connect on Windows yet");
-        1
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
     }
 }
 

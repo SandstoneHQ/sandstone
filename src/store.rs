@@ -1855,6 +1855,17 @@ pub fn instance(id: &str) -> String {
     }
 }
 
+/// The folder of this person.
+pub fn home() -> PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default()
+}
+
+/// Where apps on Windows keep what stays on this computer. Not the folder that some companies copy from one computer to
+/// the next as people sign in: a database that is open there breaks.
+pub(crate) fn local() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join("AppData").join("Local"))
+}
+
 /// Where notes are kept: `$SANDSTONE_DB`, or the usual place for an app's data.
 pub fn default_path() -> PathBuf {
     if let Some(p) = std::env::var_os("SANDSTONE_DB") {
@@ -1864,10 +1875,11 @@ pub fn default_path() -> PathBuf {
     if let Some(p) = rune::dirs::android_files_dir() {
         return p.join("notes.db");
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = home();
     if cfg!(target_os = "macos") {
         return home.join("Library/Application Support/Sandstone/notes.db");
     }
+    if cfg!(windows) { return local().join("Sandstone").join("notes.db") }
     std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".local/share")).join("sandstone/notes.db")
 }

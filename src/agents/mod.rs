@@ -9,6 +9,7 @@ pub mod client;
 pub mod far;
 pub mod key;
 pub mod mcp;
+mod near;
 pub mod ops;
 pub mod setup;
 pub mod view;

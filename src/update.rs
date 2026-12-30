@@ -19,6 +19,7 @@ use rune_update::transport::UreqTransport;
 use rune_update::trust::{SignatureMode, TrustPolicy};
 
 use crate::app::App;
+use crate::store::home;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const ID: &str = "com.usesandstone.Sandstone";
@@ -37,14 +38,11 @@ pub struct Updates {
     trouble: Option<String>,
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
-}
-
 fn folder() -> PathBuf {
     if cfg!(target_os = "macos") {
         return home().join("Library/Caches").join(ID).join("Updates");
     }
+    if cfg!(windows) { return crate::store::local().join("Sandstone").join("Updates") }
     std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".cache")).join("sandstone/updates")
 }
 

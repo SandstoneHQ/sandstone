@@ -1,0 +1,48 @@
+name: Windows
+# Builds and tests the app on Windows, for every change on the branch it is made on.
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: windows-test-${{ hashFiles('Cargo.lock') }}-
+      - name: It compiles, with all its tests
+        shell: bash
+        run: cargo test --no-run
+      - name: The tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --no-fail-fast 2>&1 | tee target/tests.txt | grep -vE '\.\.\. ok$'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests
+          path: target/tests.txt
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
