@@ -162,7 +162,7 @@ fn what_was_hidden_before_an_update_stays_hidden() {
     let p = open();
     assert_eq!(hidden(&p), (false, true, 1, false));
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn what_a_calendar_said_is_there_the_next_time_without_asking() {
     when_so(&mut p, "it is there", |p| !named(p, "Budget").is_empty());
     assert_eq!(g.asked().len(), n, "it was heard from a moment ago, so nobody is asked again");
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

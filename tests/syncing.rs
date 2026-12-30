@@ -197,7 +197,7 @@ fn a_file_too_large_for_the_server_stays_where_it_is() {
     std::fs::write(&small, [1, 0, 2]).unwrap();
     at(&mut a, 1);
     a.p.rt.update(move |s, tx| sandstone::pictures::add_files(s, &[film, small], tx));
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
     same(&mut [&mut a, &mut b]);
     let atts: Vec<_> = a.app().doc.blocks().iter().filter_map(|b| if let Kind::File(a) = b.kind { Some(a) } else { None }).collect();
     assert_eq!(atts.len(), 2);

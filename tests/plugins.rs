@@ -1050,7 +1050,7 @@ fn the_window_asks_for_people_in_whole_spaces() {
     hit(&mut p, "plug-add");
     until(&mut p, "it is here", |p| p.rt.state.plugs.get("notes.troll").is_some());
     assert_eq!(p.rt.state.plugs.get("notes.troll").unwrap().allowed, [Want::People { change: true }]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
