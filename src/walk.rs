@@ -64,6 +64,10 @@ pub fn go(s: &mut App, way: Way, tx: &mut Tx) -> bool {
     }
     let side = tx.focus_within("side");
     let list = tx.focus_within("list");
+    if s.peek.is_some() {
+        near(Some("peek"), way, tx);
+        return true;
+    }
     if let Some(went) = crate::plug::stage::walk(s, way, tx) {
         if !went && way == Way::Left && s.side_shown.get() {
             let row = side_row(s);
@@ -118,6 +122,10 @@ pub fn end(s: &mut App, last: bool, tx: &mut Tx) -> bool {
     }
     if s.aside() {
         return false;
+    }
+    if s.peek.is_some() {
+        if last { tx.scroll_to_bottom("page") } else { tx.scroll_to_y("page", 0.0) }
+        return true;
     }
     let side = tx.focus_within("side");
     if !side && !s.in_notes() {

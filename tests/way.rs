@@ -65,13 +65,20 @@ fn go(p: &mut Page, app: Id) {
     settle(p);
 }
 
+/// From the note over an app to the note itself.
+fn whole(p: &mut Page) {
+    p.click("peek-whole");
+    settle(p);
+}
+
 /// Away from here with a press, and back with the button: the same page, scrolled as far, and the same thing has the keyboard.
 fn there_and_back(p: &mut Page, press: &str, name: &str) {
     let (page, at, within, scope) = (p.rt.state.apps.page, p.rt.state.app_at, p.rt.state.within, p.rt.state.scope);
     let was = rect(p, press);
     p.click(press);
     settle(p);
-    assert!(p.rt.state.in_notes(), "{press} opens a note");
+    whole(p);
+    assert!(p.rt.state.notes_page(), "{press} opens a note");
     assert_eq!(says(p).as_deref(), Some(format!("Back to {name}").as_str()));
     p.click(BUTTON);
     // At once, before its plugin has drawn it again.
@@ -110,6 +117,7 @@ fn a_card_leads_back_to_its_board() {
     // A new card too.
     p.rt.update(|s, tx| sandstone::apps::kanban::add(s, Some(2), 0, tx));
     settle(&mut p);
+    whole(&mut p);
     assert!(p.rt.state.in_notes());
     assert_eq!(says(&p).as_deref(), Some("Back to Board"));
 }
@@ -224,6 +232,7 @@ fn a_project_has_one_way_back() {
     assert_eq!(p.rt.state.apps.page, At::Project(f));
     p.click("event3b6");
     settle(&mut p);
+    whole(&mut p);
     assert!(says(&p).as_deref() == Some("Back to Mila and Jonas") && !has(&p, "project-page"));
     p.click(BUTTON);
     settle(&mut p);
@@ -258,6 +267,7 @@ fn what_is_beside_the_note_has_no_button() {
     let k = format!("n{:x}", id(&p, "Fire strategy"));
     p.click(&k);
     settle(&mut p);
+    whole(&mut p);
     assert!(says(&p).is_some());
     let other = p.rt.elements().into_iter().filter(|e| e.rect[1] > 80.0 && e.rect[1] < 600.0 && !e.exiting).filter_map(|e| e.key).map(|x| x.to_string()).find(|x| *x != k && x.strip_prefix('n').is_some_and(|x| u64::from_str_radix(x, 16).is_ok())).unwrap();
     p.click(&other);
@@ -275,6 +285,7 @@ fn several_steps_go_back_and_on() {
     let k = format!("n{:x}", id(&p, "Fire strategy"));
     p.click(&k);
     settle(&mut p);
+    whole(&mut p);
     let b = id(&p, "Attic at no. 9");
     p.rt.update(move |s, tx| sandstone::links::follow(s, b, tx));
     settle(&mut p);
@@ -319,6 +330,7 @@ fn what_is_gone_is_passed_over() {
     let k = format!("n{:x}", id(&p, "Fire strategy"));
     p.click(&k);
     settle(&mut p);
+    whole(&mut p);
     p.rt.update(|s, tx| s.remove_folder(2, tx));
     settle(&mut p);
     keys(&mut p, LEFT);
@@ -382,9 +394,10 @@ fn the_keys_collide_with_nothing() {
             p.frames(2);
             if vim { p.typed(keys_first); }
             let words = p.rt.state.doc.blocks()[0].edit.text.to_string();
+            let note = p.rt.state.chosen().unwrap();
             keys(&mut p, LEFT);
             assert_eq!(on(&p), "One(Calendar)", "vim {vim}, {keys_first}");
-            assert_eq!(p.rt.state.doc.blocks()[0].edit.text.to_string(), words);
+            assert_eq!(p.rt.state.note(note).unwrap().title, words);
         }
     }
     // In a field of the search too, where the way back is what was there before it.
@@ -394,7 +407,9 @@ fn the_keys_collide_with_nothing() {
     p.typed("attic");
     settle(&mut p);
     keys(&mut p, LEFT);
-    assert!(p.rt.state.find.is_none() && on(&p) == "One(Calendar)");
+    assert!(p.rt.state.find.is_none() && p.rt.state.peek.is_some(), "first the search, then the note over the page");
+    keys(&mut p, LEFT);
+    assert_eq!(on(&p), "One(Calendar)");
     // Not under a window that lies over it.
     p.rt.update(|s, tx| { sandstone::shortcuts::toggle(s, tx); });
     settle(&mut p);

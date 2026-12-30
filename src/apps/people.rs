@@ -166,7 +166,7 @@ fn person(s: &App, t: Theme, h: &Head, c: &who::Card, (tall, w): (f32, f32), on:
     let mail = (!c.mail.is_empty()).then(|| if on.live { who::mail_button(t, on.key(format_args!("write{id:x}")), &c.mail, false) } else { el() });
     let r = row().key(on.key(format_args!("person{id:x}"))).grow(1.0).min_w(0.0).h_full().gap(13.0).items_center().radius(8.0).child(face(h, 34.0)).child(words);
     let r = if on.live {
-        r.cursor(rune::Cursor::Pointer).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.read_note(id, tx))
+        r.cursor(rune::Cursor::Pointer).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
             .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
     } else { r };
     let ends = row().gap(4.0).items_center().children(phone.map(|e| if full { e.fill(t.paper) } else { e })).children(mail);
@@ -175,15 +175,15 @@ fn person(s: &App, t: Theme, h: &Head, c: &who::Card, (tall, w): (f32, f32), on:
 }
 
 /// The first of them, for a picture of the page.
-pub fn some(s: &App, t: Theme, n: usize) -> El {
+pub fn some(s: &App, t: Theme, n: usize, w: f32) -> El {
     let mut all: Vec<&Head> = s.notes_in(s.app_folder(Id::People)).filter(|h| h.card.is_some()).collect();
     if all.is_empty() {
         // Nobody yet: what a page of them looks like.
-        return col().w(560.0).children([210.0, 160.0, 240.0, 180.0, 200.0].map(|w| {
+        return col().w(w).children([210.0, 160.0, 240.0, 180.0, 200.0].map(|w| {
             row().w_full().h(56.0).gap(13.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair).child(el().size(34.0, 34.0).radius(17.0).fill(t.line))
                 .child(col().gap(8.0).child(el().w(w).h(9.0).radius(4.5).fill(t.line)).child(el().w(w * 0.6).h(7.0).radius(3.5).fill(t.hair)))
         }));
     }
     sort(&mut all);
-    col().w(560.0).children(all.into_iter().take(n).filter_map(|h| Some(person(s, t, h, h.card.as_deref()?, (56.0, 560.0), On::STILL))))
+    col().w(w).children(all.into_iter().take(n).filter_map(|h| Some(person(s, t, h, h.card.as_deref()?, (56.0, w), On::STILL))))
 }

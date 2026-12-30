@@ -81,10 +81,11 @@ pub fn month_name(m: i64) -> &'static str {
     MONTHS[(m - 1).rem_euclid(12) as usize]
 }
 
-/// "Sat 14 Nov", with the year when it isn't this one.
+/// "Sat 14 Nov", with the year when it could be meant for another one. In December nobody needs it to know which January is next.
 pub fn day_words(d: i64, today: i64) -> String {
     let (y, m, n) = date(d);
-    let year = if y == date(today).0 { String::new() } else { format!(" {y}") };
+    let near = (-45..=183).contains(&(d - today));
+    let year = if near || y == date(today).0 { String::new() } else { format!(" {y}") };
     format!("{} {n} {}{year}", &DAYS[weekday(d)][..3], &month_name(m)[..3])
 }
 
@@ -231,7 +232,9 @@ mod tests {
             let (y, m, n) = date(d);
             assert_eq!(day(y, m, n), if y > 0 { Some(d) } else { None });
         }
-        assert_eq!(day_words(day(2027, 1, 2).unwrap(), today), "Sat 2 Jan 2027");
+        assert_eq!(day_words(day(2027, 1, 2).unwrap(), today), "Sat 2 Jan", "the next January needs no year");
+        assert_eq!(day_words(day(2027, 11, 2).unwrap(), today), "Tue 2 Nov 2027");
+        assert_eq!(day_words(day(2025, 8, 4).unwrap(), today), "Mon 4 Aug 2025");
     }
 
     #[test]

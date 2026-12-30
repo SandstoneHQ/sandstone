@@ -440,17 +440,17 @@ def move_a_folder(w):
     def shelf():
         return w.ask("SELECT f.name, p.name FROM folders f LEFT JOIN folders p ON p.id = f.parent ORDER BY f.pos")
     write_note(w, "Harbour", "First.")
-    w.do("click 80 216", "wait .4", "type Work", "key enter", "wait .8")
+    w.do("click 80 248", "wait .4", "type Work", "key enter", "wait .8")
     w.until(lambda: shelf() == [("Work", None)], "the folder")
-    w.do("move 100 188", "wait .3", "click 206 188", "wait .4", "type Home", "key enter", "wait .8")
+    w.do("move 100 220", "wait .3", "click 206 220", "wait .4", "type Home", "key enter", "wait .8")
     w.until(lambda: shelf() == [("Work", None), ("Home", None)], f"two folders, not {shelf()}")
     w.picture("two")
     # Home above Work, then into it.
-    w.do("move 90 249", "hold", "move 90 237", "move 90 207", "wait .4")
+    w.do("move 90 281", "hold", "move 90 269", "move 90 239", "wait .4")
     w.picture("line")
     w.do("letgo", "wait .6")
     w.until(lambda: shelf() == [("Home", None), ("Work", None)], f"Home first, not {shelf()}")
-    w.do("move 90 217", "hold", "move 90 232", "move 90 249", "wait .4")
+    w.do("move 90 249", "hold", "move 90 264", "move 90 281", "wait .4")
     w.picture("into")
     w.do("letgo", "wait .6")
     w.until(lambda: sorted(shelf()) == [("Home", "Work"), ("Work", None)], f"Home in Work, not {shelf()}")
@@ -588,7 +588,7 @@ def empty_the_trash(w):
     w.do("wait .8", "click 1246 32", "wait .4", "click 1160 309", "wait .8")
     w.until(lambda: w.ask("SELECT title FROM notes WHERE trashed IS NOT NULL") == [("Permit",)], "Permit in the Trash")
     # Trash is under the apps.
-    w.do("click 60 436", "wait .5")
+    w.do("click 60 468", "wait .5")
     w.picture("trash")
     w.do("click 490 32", "wait .5")
     w.picture("deleted")
@@ -609,7 +609,7 @@ def web_page(w):
 
 def drag_to_folder(w):
     write_note(w, "Harbour", "First.")
-    w.do("click 80 223", "wait .4", "type Work", "key enter", "wait .8", "click 60 147", "wait .4", "move 380 130", "hold", "move 300 150", "move 90 223", "wait .4")
+    w.do("click 80 255", "wait .4", "type Work", "key enter", "wait .8", "click 60 147", "wait .4", "move 380 130", "hold", "move 300 150", "move 90 255", "wait .4")
     w.picture("over")
     w.do("letgo", "wait .8")
     w.picture("moved")

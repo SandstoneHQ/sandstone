@@ -221,7 +221,7 @@ pub fn add(s: &mut App, tx: &mut Tx) {
 pub(crate) fn add_at(s: &mut App, at: crate::apps::Place, tx: &mut Tx) {
     begin(s);
     s.note_at(at, |h| h.card = Some(Box::default()), tx);
-    if at.1.is_none() {
+    if at.1.is_none() && s.notes_page() {
         // The Inbox doesn't show it.
         s.look_in(Scope::All);
     }

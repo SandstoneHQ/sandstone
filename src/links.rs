@@ -79,9 +79,16 @@ pub fn make(s: &mut App, title: &str) -> u64 {
     id
 }
 
+/// Over an app the next note comes in the place of this one.
+fn go(s: &mut App, id: u64, tx: &mut Tx) {
+    if s.peek.is_some() { return s.look_into(id, tx) }
+    crate::way::to_note(s, id, false, tx);
+    s.open_note(id);
+}
+
 /// Opens the note a link leads to.
 pub fn follow(s: &mut App, id: u64, tx: &mut Tx) {
-    if s.notes.iter().any(|h| h.id == id) { crate::way::to_note(s, id, false, tx); s.open_note(id) } else { s.say("That note is gone", None, tx) }
+    if s.notes.iter().any(|h| h.id == id) { go(s, id, tx) } else { s.say("That note is gone", None, tx) }
 }
 
 /// The notes that link to the open one, under its words.
@@ -93,7 +100,7 @@ pub fn mentioned(s: &App, t: Theme) -> Option<El> {
         let id = h.id;
         row().key(format!("from{id:x}")).h(32.0).px(9.0).gap(9.0).items_center().radius(8.0).max_w_full().hover_fill(t.wash).press_fill(t.chosen)
             .role("link").label(title(h).to_owned()).focusable(true).focus_ring(2.0, -2.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| { crate::way::to_note(s, id, false, tx); s.open_note(id) })
+            .on_press(move |s: &mut App, tx: &mut Tx| go(s, id, tx))
             .child(icon(&icons::NOTES, 16.0).color(t.soft))
             .child(text(title(h).to_owned()).font(theme::UI_ON).color(t.ink).min_w(0.0).truncate())
     }).collect();

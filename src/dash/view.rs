@@ -74,7 +74,7 @@ fn known(p: &board::Shared) -> Vec<String> {
 impl Ears for Leads {
     fn pressed(&self, s: &mut App, what: &str, tx: &mut Tx) {
         if let Some(n) = what.strip_prefix("sandstone://note/").and_then(|n| u64::from_str_radix(n, 16).ok()) {
-            return if s.note(n).is_some() { s.read_note(n, tx) } else { s.say("That note isn\u{2019}t here any more", None, tx) };
+            return if s.note(n).is_some() { s.look_into(n, tx) } else { s.say("That note isn\u{2019}t here any more", None, tx) };
         }
         let known = self.from.iter().any(|h| crate::leave::belongs(board::host(what), h));
         crate::leave::go(s, &format!("dash {:x}", self.block), &self.name, what, known, tx);

@@ -86,7 +86,7 @@ fn keep_plans(old: &[Data], new: &mut [Data], now: Now, me: i64) {
         let Some((Kind::Todo { done: had, plan: w, .. }, shown)) = was.get(&d.id).copied() else { continue };
         let Kind::Todo { level, done, plan: mut p } = d.kind else { continue };
         if done && !shown { (p.every, p.day) = (p.every.or(w.every), p.day.or(w.day)) }
-        (p.who, p.by, p.done) = (w.who, w.by, w.done);
+        (p.who, p.given, p.by, p.done) = (w.who, w.given, w.by, w.done);
         if done != shown { press.push((i, done)) }
         d.kind = Kind::Todo { level, done: had, plan: p };
     }

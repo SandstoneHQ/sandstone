@@ -141,7 +141,7 @@ fn note(s: &App, t: Theme, i: usize, n: usize) -> El {
     let Some(h) = s.notes.get(n) else { return el() };
     let id = h.id;
     // On a phone the open one is on another screen. While some are chosen only those look like it.
-    let lit = |id: u64| if s.picks.list && s.picks.any() { s.picks.notes.contains(&id) } else { s.chosen() == Some(id) && !t.phone && s.in_notes() };
+    let lit = |id: u64| if s.picks.list && s.picks.any() { s.picks.notes.contains(&id) } else { s.chosen() == Some(id) && !t.phone && s.notes_page() };
     let chosen = |r: Option<&Row>| matches!(r, Some(Row::Note(n)) if s.notes.get(*n).is_some_and(|h| lit(h.id)));
     let on = lit(id);
     let name = title(h);

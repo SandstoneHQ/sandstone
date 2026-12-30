@@ -176,6 +176,7 @@ fn letting_go_without_moving_opens_the_menu() {
     let mut p = phone(sample::app());
     for key in [row(&p, "Home"), "last1".to_owned()] {
         if p.rt.find(&key).is_none() { continue }
+        reach(&mut p, &key);
         let at = take(&mut p, &key);
         let_go(&mut p, at);
         assert!(p.rt.state.menu.is_some(), "{key}");

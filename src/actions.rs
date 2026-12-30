@@ -9,7 +9,7 @@ use crate::plug::{self, stage};
 use crate::doc::{Kind, Pos};
 use crate::library::Scope;
 use crate::popup::{self, At, Menu, Naming};
-use crate::{planned, account, agents, bring, clip, details, editor, export, find, icons, keys, looks, past, quick, remarks, seek, share, shortcuts, tags, update, vim, walk, way, web, who};
+use crate::{planned, account, agents, bring, clip, details, editor, export, find, icons, keys, looks, past, project, quick, remarks, seek, share, shortcuts, tags, update, vim, walk, way, web, who};
 
 /// Where it is in the shortcuts window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +75,24 @@ pub static ALL: &[Action] = &[
     new(Everywhere, "go_all", "Go to All notes", "g a", "", Some(&icons::NOTES), |s, _| go(s, Scope::All)),
     new(Everywhere, "go_trash", "Go to Trash", "g x", "", Some(&icons::TRASH), |s, _| go(s, Scope::Trash)),
     new(Everywhere, "go_tags", "All tags", "g l", "", Some(&icons::TAG), |s, tx| yes(tags::open(s, tx))),
-    new(Everywhere, "go_projects", "Projects", "g j", "", Some(&icons::FLAG), |s, tx| s.projects().next().is_some() && yes(s.visit(Page::Projects, tx))),
+    new(Everywhere, "go_projects", "Projects", "g j", "", Some(&icons::FLAG), |s, tx| yes(s.visit(Page::Projects, tx))),
+    new(Folders, "projects_create", "New project", "", "", Some(&icons::FLAG), |s, tx| {
+        let (at, space) = (At::Key(button(s).into()), s.home());
+        yes(popup::name(s, Naming::NewProject(space), at, tx))
+    }),
+    new(Tasks, "task_create", "New task", "", "", Some(&icons::TASKS), |s, tx| {
+        let (at, of) = (At::Key(button(s).into()), project::on(s));
+        yes(popup::name(s, Naming::Task(of), at, tx))
+    }),
+    new(Calendar, "event_create", "New event", "", "", Some(&icons::CALENDAR), |s, tx| {
+        let (at, of) = (At::Key(button(s).into()), project::on(s));
+        yes(calendar::ask(s, of, at, tx))
+    }),
+    new(Kanban, "card_create", "New card", "", "", Some(&icons::KANBAN), |s, tx| {
+        let of = project::on(s);
+        yes(lanes::add_from(s, of, tx))
+    }),
+    new(People, "person_create", "New person", "", "", Some(&icons::PEOPLE), |s, tx| yes(who::add(s, tx))),
     new(Everywhere, "go_themes", "Themes", "g h", "", Some(&icons::PALETTE), |s, tx| yes(looks::open(s, tx))),
     new(Everywhere, "go_apps", "All apps", "g p", "", Some(&icons::APPS), |s, tx| yes(s.visit(Page::Apps, tx))),
     new(Everywhere, "go_agents", "Agents", "g e", "", Some(&icons::PLUG), |s, tx| yes(agents::open(s, agents::Tab::Who, tx))),
@@ -207,6 +224,9 @@ pub static ALL: &[Action] = &[
     new(Canvas, "canvas_new", "New canvas", "shift+n", "", Some(&icons::PLUS), |s, tx| plug::does(s, "new", tx)),
 ];
 
+/// What an app can make from everywhere, while it is there.
+const MAKES: [&str; 4] = ["task_create", "event_create", "card_create", "person_create"];
+
 /// What the Calendar can do from everywhere, while it is there.
 const DATES: [&str; 3] = ["calendar_set", "calendar_others", "calendar_ours"];
 
@@ -218,7 +238,7 @@ fn card(s: &App, tx: &Tx) -> Option<u64> {
 impl Action {
     /// The app it belongs to, for those that only do something on its page.
     pub fn app(&self) -> Option<Id> {
-        Id::of(self.part).filter(|_| !self.id.ends_with("_read") && !DATES.contains(&self.id))
+        Id::of(self.part).filter(|_| !self.id.ends_with("_read") && !DATES.contains(&self.id) && !MAKES.contains(&self.id))
     }
 
     /// Whether these two would get in each other's way with the same keys. The keys of the app on the screen come first.
@@ -241,8 +261,10 @@ pub fn get(id: &str) -> Option<&'static Action> {
 pub fn here(s: &App) -> impl Iterator<Item = &'static Action> {
     let page = s.apps.page;
     // Those of the app on the screen come first.
-    let mine = ALL.iter().filter(move |a| a.app().is_some_and(|id| page == Page::One(id)));
+    let over = s.peek.is_some();
+    let mine = ALL.iter().filter(move |a| !over && a.app().is_some_and(|id| page == Page::One(id)));
     mine.chain(ALL.iter().filter(|a| a.app().is_none()))
+        .filter(move |a| !MAKES.contains(&a.id) || Id::of(a.part).is_some_and(|id| s.has_app(id)))
         .filter(move |a| (!DATES.contains(&a.id) || s.has_app(Id::Calendar)) && (a.id != "calendar_ours" || s.can_sync()))
 }
 
@@ -373,7 +395,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if k == "escape" && !open && s.hand.is_none() && crate::picks::done(s) {
             return true;
         }
-        if k == "escape" && !open && s.hand.is_none() && stage::key(s, ev, tx) {
+        if k == "escape" && !open && s.hand.is_none() && s.peek.is_none() && stage::key(s, ev, tx) {
             return true;
         }
         if k == "escape" {
@@ -388,7 +410,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.seq = None;
     }
     // The page of a plugin has keys of its own, as our apps do.
-    if !open && !tx.text_focused() && s.seq.is_none() && !keys::free(&k) {
+    if !open && s.peek.is_none() && !tx.text_focused() && s.seq.is_none() && !keys::free(&k) {
         if let Page::Plug(n) = s.apps.page && let Some(c) = s.plugs.by(n).and_then(|p| p.about.keys.iter().find(|x| x.0 == k)).map(|x| x.1.clone()) {
             if !tx.key_repeat() { crate::plug::command(s, n, &c, tx) }
             return true;
@@ -413,6 +435,10 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Somebody is in the middle of a text that the keyboard slipped away from. They mean a letter, not the note.
     if a.id == "notes_trash" && !open && !s.left && s.picked.is_none() && tx.focused().is_none() && s.in_notes() && s.doc.selection().is_some() {
         editor::take_back(s, tx);
+        return true;
+    }
+    // Over a board the letter for a new card is not for a new note, which would leave the board.
+    if a.id == "notes_create" && !open && s.peek.is_some() && !keys::free(&k) {
         return true;
     }
     // A key that is held down does its thing once.

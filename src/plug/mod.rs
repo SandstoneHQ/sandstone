@@ -639,7 +639,7 @@ impl App {
 
     /// The page of a plugin that shows a canvas, when that is on the screen and the plugin may see the canvas.
     pub(crate) fn stage(&self) -> Option<(&Plug, &str, &stage::Stage)> {
-        let p = self.plugs.by(self.plug_page()?).filter(|_| !self.in_notes())?;
+        let p = self.plugs.by(self.plug_page()?).filter(|_| !self.notes_page())?;
         p.stages.iter().filter(|x| x.0.0.is_none()).find(|x| x.1.canvas.is_some_and(|c| self.apps.canvas.all.iter().any(|k| k.id == c && self.plug_canvases(&p.about.id, k.space) >= Level::Read))).map(|x| (p, x.0.1.as_str(), x.1))
     }
 
@@ -652,6 +652,11 @@ impl App {
     pub(crate) fn stage_mut(&mut self) -> Option<&mut stage::Stage> {
         let (id, key) = self.stage().map(|(p, k, _)| (p.about.id.clone(), k.to_owned()))?;
         self.plugs.of(&id)?.stages.get_mut(&(None, key))
+    }
+
+    /// The same, when no note is over it.
+    pub(crate) fn canvas_here(&self) -> Option<(u64, spaces::Id)> {
+        self.drawing().filter(|_| self.peek.is_none())
     }
 
     /// The canvas that is on the screen.
@@ -680,7 +685,7 @@ fn shown(s: &App) -> Vec<(String, At, Place)> {
         out.push((p.about.id.clone(), None, Place { width: view::page_width(s.pane.get(), phone), height: view::page_height(s), phone, text: String::new(), reads: false, day, folder: s.plug_folder(p) }));
     }
     if let Some(_) = s.open.as_ref().filter(|h| s.in_notes() && !s.aside() && h.trashed.is_none()) {
-        let width = (pictures::column(s, s.theme()) - 2.0).round();
+        let width = (pictures::column(s, s.note_theme()) - 2.0).round();
         for b in s.doc.blocks().iter().filter(|b| b.kind == Kind::Plug) {
             let (id, text) = split(&b.edit.text);
             if s.plugs.get(id).is_some_and(|p| !p.about.block.is_empty()) { out.push((id.into(), Some(b.id), Place { width, height: 0.0, phone, text: text.into(), reads: s.reads(), day, folder: None })) }
@@ -1121,7 +1126,7 @@ pub fn first_task(s: &App) -> Option<u64> {
 
 /// Notes were changed, by whomever. Those that may read some look again, when they are on the screen.
 pub fn notes_changed(s: &mut App) {
-    if s.in_notes() { crate::apps::table::again(s); crate::apps::people::again(s) }
+    if s.notes_page() { crate::apps::table::again(s); crate::apps::people::again(s) }
     let ids: HashSet<String> = shown(s).into_iter().map(|x| x.0).filter(|id| s.plugs.get(id).is_some_and(|p| p.run.is_some() && p.allowed.iter().any(|w| matches!(w, Want::Notes { .. } | Want::Every | Want::People { .. } | Want::Canvases { .. })))).collect();
     for id in ids {
         // One that may read a single folder doesn't hear when something else is written.

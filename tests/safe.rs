@@ -212,7 +212,8 @@ fn somebody_they_trust_helps() {
     a.p.typed("bo@example.com\n");
     until(&mut [&mut a, &mut b], "it shows their letters", |d| d[0].says("Is it really them?") && there(d[0], "safe-letters"));
     b.p.rt.update(sandstone::account::open);
-    until(&mut [&mut a, &mut b], "they see the same", |d| d[1].says(&shown(d[0], "safe-letters")));
+    click(&mut [&mut a, &mut b], 1, "safe-code");
+    until(&mut [&mut a, &mut b], "they see the same", |d| there(d[1], "safe-letters") && shown(d[1], "safe-letters") == shown(d[0], "safe-letters"));
     b.p.rt.update(sandstone::over::close);
     click(&mut [&mut a, &mut b], 0, "safe-same");
     until(&mut [&mut a, &mut b], "it is them", |d| d[0].says("bo@example.com can help you now") && d[0].app().me().unwrap().helper.is_some());
@@ -262,7 +263,8 @@ fn starting_again_with_nothing_left() {
     until(&mut [&mut b, &mut c], "Bo is asked about her", |d| there(d[0], "safe-card") && d[0].says("for Studio?"));
     assert!(titles(&c) == ["On the new laptop"], "{:?}", titles(&c));
     c.p.rt.update(sandstone::account::open);
-    until(&mut [&mut b, &mut c], "she sees the same letters", |d| d[1].says(&shown(d[0], "card-letters")));
+    click(&mut [&mut b, &mut c], 1, "safe-code");
+    until(&mut [&mut b, &mut c], "she sees the same letters", |d| there(d[1], "safe-letters") && shown(d[1], "safe-letters") == shown(d[0], "card-letters"));
     c.p.rt.update(sandstone::over::close);
     click(&mut [&mut b, &mut c], 0, "card-yes");
     until(&mut [&mut b, &mut c], "the studio is back", |d| d.iter().all(|d| d.done()) && titles(d[1]) == ["For the studio", "On the new laptop"]);

@@ -1696,6 +1696,9 @@ fn a_note_that_a_plugin_opened_leads_back_to_it() {
     ask(&mut p, id, true, json!({ "do": "open", "note": format!("{note:x}") })).get("ok").unwrap();
     until(&mut p, "the note is open", |p| p.rt.state.in_notes() && p.rt.state.open.as_ref().is_some_and(|h| h.id == note));
     let name = p.rt.state.plugs.get(id).unwrap().about.name.clone();
+    p.frames(3);
+    p.click("peek-whole");
+    p.frames(3);
     let b = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("way-back")).unwrap();
     assert_eq!(b.label.as_deref(), Some(format!("Back to {name}").as_str()));
     p.click("way-back");

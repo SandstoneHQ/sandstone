@@ -84,7 +84,7 @@ fn a_project_says_how_it_goes() {
     let x = project::facts(&p.rt.state, id);
     let today = p.rt.state.wall().day();
     assert_eq!((x.end, x.open, x.late_all), (Some(today + 159), 5, 2));
-    assert_eq!(x.late.iter().map(|i| words(&p, *i)).collect::<Vec<_>>(), ["Pay the florist\u{2019}s deposit"]);
+    assert_eq!(x.late.iter().map(|n| match n { Thing::Task(i) => words(&p, *i), Thing::Note(id) => p.rt.state.note(*id).unwrap().title.as_str() }).collect::<Vec<_>>(), ["Pay the florist\u{2019}s deposit"]);
     // What waits for the guest is there once, the late one on top.
     let [(7, waits)] = &x.waits[..] else { panic!("{:?}", x.waits) };
     assert_eq!(waits.iter().map(|i| words(&p, *i)).collect::<Vec<_>>(), ["Send the final guest list", "Choose peonies or ranunculus", "Who sits next to Aunt Vera?"]);
@@ -105,7 +105,9 @@ fn what_is_done_there_is_done_in_the_notes() {
     // A note opens from it, and one button leads back: the one over the note.
     p.click("event3b6");
     settle(&mut p);
-    assert!(p.rt.state.in_notes() && p.rt.state.open.as_ref().is_some_and(|h| h.title == "The day"));
+    p.click("peek-whole");
+    settle(&mut p);
+    assert!(p.rt.state.notes_page() && p.rt.state.open.as_ref().is_some_and(|h| h.title == "The day"));
     assert!(!has(&p, "project-page"));
     p.click("way-back");
     settle(&mut p);
@@ -155,7 +157,7 @@ fn one_word_about_it_is_kept() {
     p.click("m-project");
     settle(&mut p);
     assert_eq!((said(&p), p.rt.state.apps.page), (None, Shown::Notes));
-    assert!(!has(&p, "side-projects"));
+    assert!(has(&p, "side-projects"), "the way to begin one stays");
 }
 
 #[test]
@@ -222,4 +224,91 @@ fn the_next_one_is_a_project_too() {
     let new = folder(&p, "Iva and Petar");
     assert_eq!(p.rt.state.apps.page, Shown::Project(new));
     assert_eq!(p.rt.state.folder(new).unwrap().project, Some(Health::Unsaid), "how the old one goes says nothing about it");
+}
+
+#[test]
+fn a_project_is_worked_on_from_its_page() {
+    let mut p = weddings();
+    let id = open(&mut p, "Eva and Luka");
+    let (space, count) = (p.rt.state.folder(id).unwrap().space, p.rt.state.notes_in(Some(id)).count());
+    // A task goes among those of the project, and the page has it at once.
+    p.click("project-task");
+    p.frames(3);
+    p.typed("Taste the cake");
+    p.click("make");
+    settle(&mut p);
+    settle(&mut p);
+    let k = p.rt.state.apps.tasks.all.iter().find(|t| t.data.text == "Taste the cake").expect("the task").note;
+    assert_eq!(p.rt.state.note(k).map(|h| (h.folder, h.space)), Some((Some(id), space)));
+    assert!(has(&p, &task(&p, "Taste the cake")), "without a day it is on the page too");
+    assert_eq!((p.rt.state.apps.page, project::facts(&p.rt.state, id).free.len()), (Shown::Project(id), 1));
+    // An event.
+    p.click("project-event");
+    p.frames(3);
+    p.typed("Rehearsal tomorrow at 18:00");
+    p.click("make");
+    settle(&mut p);
+    let e = p.rt.state.notes.iter().find(|h| h.title == "Rehearsal").expect("the event").clone();
+    assert_eq!((e.folder, e.date.map(|d| (d.day, d.minute))), (Some(id), Some((i64::from(p.rt.state.wall().day()) + 1, Some(1080)))));
+    assert!(has(&p, &format!("event{:x}", e.id)));
+    // A card, which is written over the page.
+    p.click("project-card");
+    settle(&mut p);
+    p.typed("Invitations");
+    p.click("peek-close");
+    settle(&mut p);
+    let c = p.rt.state.notes.iter().find(|h| h.title == "Invitations").expect("the card").clone();
+    assert_eq!((c.folder, p.rt.state.column(&c).map(|c| c.id.clone())), (Some(id), Some(p.rt.state.columns(Some(id))[0].id.clone())));
+    assert_eq!((p.rt.state.apps.page, p.rt.state.notes_in(Some(id)).count()), (Shown::Project(id), count + 3));
+}
+
+#[test]
+fn a_card_past_its_due_date_is_late_in_its_project() {
+    let mut p = weddings();
+    let id = open(&mut p, "Eva and Luka");
+    let today = i64::from(p.rt.state.wall().day());
+    let first = p.rt.state.columns(Some(id))[0].id.clone();
+    let done = p.rt.state.columns(Some(id)).iter().find(|c| c.stage == sandstone::stage::Stage::Done).unwrap().id.clone();
+    assert_eq!(project::facts(&p.rt.state, id).late_all, 0);
+    let space = p.rt.state.folder(id).unwrap().space;
+    p.rt.update(move |s, tx| { s.note_at((space, Some(id)), |h| (h.status, h.date) = (Some(first), Some(sandstone::when::Date { day: today - 2, minute: None })), tx); });
+    settle(&mut p);
+    p.typed("Send the menu");
+    p.click("peek-close");
+    settle(&mut p);
+    let n = p.rt.state.notes.iter().find(|h| h.title == "Send the menu").unwrap().id;
+    let x = project::facts(&p.rt.state, id);
+    assert_eq!((x.late_all, x.late), (1, vec![Thing::Note(n)]));
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && !e.exiting);
+    assert!(says(&p, "2 days late"));
+    // Done, it isn't late any more, and it isn't what comes next either.
+    p.rt.update(move |s, _| { s.place(n, |h| h.status = Some(done)); });
+    settle(&mut p);
+    let x = project::facts(&p.rt.state, id);
+    assert!(x.late_all == 0 && x.next.iter().all(|t| t.1 != Thing::Note(n)) && !says(&p, "2 days late"));
+}
+
+#[test]
+fn a_new_project_from_the_page_and_from_the_search() {
+    let mut p = Page::new(sample::app());
+    p.frames(3);
+    // The page is there before there is any, and says what one is.
+    p.click("side-projects");
+    settle(&mut p);
+    assert_eq!(p.rt.state.projects().count(), 0);
+    p.click("new-project");
+    p.frames(3);
+    p.typed("Kitchen");
+    p.click("make");
+    settle(&mut p);
+    let id = folder(&p, "Kitchen");
+    assert!(p.rt.state.is_project(id) && p.rt.state.apps.page == Shown::Project(id));
+    assert!(sandstone::actions::get("projects_create").is_some_and(|a| sandstone::actions::here(&p.rt.state).any(|b| *a == *b)));
+    for (key, what) in [("task_create", "New task"), ("event_create", "New event"), ("projects_create", "New project")] {
+        p.rt.update(move |s, tx| { (sandstone::actions::get(key).unwrap().run)(s, tx); });
+        p.frames(3);
+        assert!(p.rt.elements().iter().any(|e| e.label.as_deref() == Some(what) && !e.exiting), "{what}");
+        p.key(Key::Escape);
+        p.frames(3);
+    }
 }

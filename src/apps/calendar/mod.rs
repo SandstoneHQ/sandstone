@@ -179,7 +179,7 @@ impl<'a> Item<'a> {
             _ if let Some((ear, what)) = &own => if !what.is_empty() { ear.pressed(s, what, tx) },
             (Some((id, time)), _) => popup::open(s, Menu::Event { id, time, at: at.clone() }, tx),
             (_, Some(block)) => tasks::go(s, note, block, tx),
-            _ => s.read_note(note, tx),
+            _ => s.look_into(note, tx),
         }
     }
 }
@@ -321,7 +321,7 @@ pub fn this_week(s: &App) -> i64 {
 /// The month that a plugin drew on the open page, or in this block of the open note.
 fn from(s: &App, block: Option<u64>) -> Option<(&Piece, Ear)> {
     let p = match block {
-        None => s.plugs.by(s.plug_page().filter(|_| !s.in_notes())?)?,
+        None => s.plugs.by(s.plug_page().filter(|_| !s.notes_page())?)?,
         Some(b) => s.plugs.get(plug::split(&s.doc.get(b).filter(|b| b.kind == crate::doc::Kind::Plug)?.edit.text).0)?,
     };
     Some((p.month(block)?, Ear::new(p.about.id.clone(), block, false)))
@@ -514,9 +514,12 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     let some: &[Item] = all.get(&d).map_or(&[], Vec::as_slice);
     let fit = (((h - 36.0) / ENTRY).floor() as usize).max(2);
     let shown = if some.len() > fit { fit - 1 } else { some.len() };
+    let space = Space::of(some, d, h - 38.0);
     let words = when::day_words(d, today);
-    let number = text(n.to_string()).font(if d == today { theme::UI_LABEL } else { theme::UI_SMALL })
-        .color(if d == today { t.on_accent } else if out { t.soft } else { t.ink }).opacity(if out && d != today { 0.75 } else { 1.0 });
+    // The first of another month says which one it is.
+    let named = out && (n == 1 || d == sheet.weeks().0);
+    let number = text(if named { format!("{n} {}", &when::month_name(mm)[..3]) } else { n.to_string() }).font(if d == today { theme::UI_LABEL } else { theme::UI_SMALL })
+        .color(if d == today { t.on_accent } else if out { t.soft } else { t.ink }).opacity(if out && d != today { 0.85 } else { 1.0 });
     let cell = on.key(format_args!("cell{d}"));
     let mut b = el().min_w(24.0).h(24.0).px(5.0).radius(12.0).center().child(number);
     b = if d == today { b.fill(t.accent) } else { b.hover_fill(t.chosen) };
@@ -535,10 +538,10 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
             .child(ui::small(t, words))
     });
     let to = on.drop(s) == Some(&Drop::Day(d));
-    let fill = if to { t.chosen } else if i > 4 { t.ink.alpha(0.018) } else { Color::TRANSPARENT };
+    let fill = if to { t.chosen } else if out { t.ink.alpha(if t.dark { 0.045 } else { 0.03 }) } else { Color::TRANSPARENT };
     let mut c = col().key(on.key(format_args!("cell{d}"))).w(w).min_w(w).grow(if i == 6 { 1.0 } else { 0.0 }).h(h).px(5.0).pt(5.0).fill(fill)
         .border_sides([0.0, if i == 6 { 0.0 } else { 1.0 }, if last { 0.0 } else { 1.0 }, 0.0], t.hair)
-        .child(row().key("number").child(b)).children(some[..shown].iter().map(|n| match n { Item::Note(h) => entry(s, t, h, w, out, on), Item::Task(x, h) => task(s, t, *x, h, w, out, on), Item::Event(..) | Item::Own(..) => event(s, t, *n, d, w, out, on) })).children(more);
+        .child(row().key("number").child(b)).children(some[..shown].iter().map(|n| match n { Item::Note(h) => entry(s, t, h, (w, space), out, on), Item::Task(x, h) => task(s, t, *x, h, (w, space), out, on), Item::Event(..) | Item::Own(..) => event(s, t, *n, d, (w, space), out, on) })).children(more);
     if live {
         // Also beside the number: the whole day is there to be pressed.
         let at = on.key(format_args!("cell{d}"));
@@ -551,7 +554,40 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     c
 }
 
-fn entry(s: &App, t: Theme, h: &Head, w: f32, out: bool, on: On) -> El {
+/// How much of the things on a day fits in it.
+#[derive(Clone, Copy, PartialEq)]
+enum Space {
+    /// One line for each.
+    One,
+    /// The time has a line of its own.
+    Two,
+    /// And a long name goes on, in so many lines.
+    All(usize),
+}
+
+impl Space {
+    fn of(some: &[Item], d: i64, room: f32) -> Space {
+        let times = some.iter().filter(|x| x.minute(d).is_some()).count() as f32;
+        let n = some.len() as f32;
+        if n * 67.0 + times * 17.0 <= room { Space::All(3) } else if n * 48.0 + times * 17.0 <= room { Space::All(2) } else if n * 28.0 + times * 17.0 <= room { Space::Two } else { Space::One }
+    }
+
+    /// Its name, with its time before it or under it.
+    fn words(self, t: Theme, name: El, time: Option<String>, w: f32) -> El {
+        let time = time.map(|x| text(x).font(theme::UI_SMALL).color(t.ink).opacity(0.75));
+        match self {
+            Space::One => row().grow(1.0).min_w(0.0).gap(6.0).items_center().children(time.filter(|_| w >= 172.0)).child(name.grow(1.0).min_w(0.0).truncate()),
+            Space::Two => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().truncate()).children(time),
+            Space::All(lines) => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().wrap().max_lines(lines)).children(time),
+        }
+    }
+
+    fn shape(self, e: El) -> El {
+        if self == Space::One { e.h(22.0).items_center() } else { e.min_h(22.0).items_start() }
+    }
+}
+
+fn entry(s: &App, t: Theme, h: &Head, (w, space): (f32, Space), out: bool, on: On) -> El {
     let live = on.live;
     let id = h.id;
     let c = s.tint(h.folder, t);
@@ -559,16 +595,15 @@ fn entry(s: &App, t: Theme, h: &Head, w: f32, out: bool, on: On) -> El {
     let time = h.date.and_then(|d| d.minute).map(when::clock);
     let label = time.as_ref().map_or(name.clone(), |x| format!("{name}, {x}"));
     let held = matches!(&s.hand, Some(h) if h.what == What::Note(id));
-    let e = row().key(on.key(format_args!("n{id:x}"))).w_full().h(22.0).mt(2.0).px(7.0).gap(6.0).items_center().radius(6.0)
+    let e = space.shape(row()).key(on.key(format_args!("n{id:x}"))).w_full().mt(2.0).px(7.0).radius(6.0)
         .fill(c.alpha(if t.dark { 0.28 } else { 0.15 })).hover_fill(c.alpha(if t.dark { 0.58 } else { 0.26 }))
-        .opacity(if held { 0.4 } else if out { 0.65 } else { 1.0 })
-        .children(time.filter(|_| w >= 172.0).map(|x| text(x).font(theme::UI_SMALL).color(t.ink).opacity(0.8)))
-        .child(text(name.clone()).font(theme::UI_LABEL).color(t.ink).grow(1.0).min_w(0.0).truncate());
+        .opacity(if held { 0.4 } else if out { 0.75 } else { 1.0 })
+        .child(space.words(t, text(name.clone()).font(theme::UI_LABEL).color(t.ink), time, w));
     if !live {
         return e;
     }
     let e = e.role("button").label(label.clone()).help(label).focusable(true).focus_ring(2.0, 0.0, t.ink)
-        .on_press(move |s: &mut App, tx: &mut Tx| s.read_note(id, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
         .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx));
     drag::source(t, e, What::Note(id), move |_| name.clone())
 }
@@ -595,17 +630,16 @@ fn words_of(t: Theme, d: Dated, name: &str, font: rune::TextStyle) -> El {
 }
 
 /// A task: a box and its words, with nothing behind them, so that it isn't taken for a note.
-fn task(s: &App, t: Theme, d: Dated, h: &Head, w: f32, out: bool, on: On) -> El {
+fn task(s: &App, t: Theme, d: Dated, h: &Head, (w, space): (f32, Space), out: bool, on: On) -> El {
     let (x, id) = (Item::Task(d, h), d.tick.data.id);
     let (name, time) = (x.name(), d.minute.map(when::clock));
     let label = time.as_ref().map_or(name.clone(), |x| format!("{name}, {x}"));
     let key = on.key(x.key(d.day));
     let held = matches!(&s.hand, Some(h) if h.what == What::Task(id)) && !d.again;
-    let e = row().key(key.clone()).w_full().h(22.0).mt(2.0).pl(6.0).pr(5.0).gap(7.0).items_center().radius(6.0).hover_fill(t.wash)
-        .opacity(if held { 0.4 } else if out { 0.65 } else { 1.0 })
-        .child(check(s, t, d, h, format!("{key}-box"), 13.0, on.live))
-        .children(time.filter(|_| w >= 172.0).map(|x| text(x).font(theme::UI_SMALL).color(t.soft)))
-        .child(words_of(t, d, &name, theme::UI).grow(1.0).min_w(0.0).truncate());
+    let e = space.shape(row()).key(key.clone()).w_full().mt(2.0).pl(6.0).pr(5.0).gap(7.0).radius(6.0).hover_fill(t.wash)
+        .opacity(if held { 0.4 } else if out { 0.75 } else { 1.0 })
+        .child(el().mt(if space == Space::One { 0.0 } else { 5.0 }).child(check(s, t, d, h, format!("{key}-box"), 13.0, on.live)))
+        .child(space.words(t, words_of(t, d, &name, theme::UI), time, w));
     if !on.live {
         return e;
     }
@@ -620,14 +654,13 @@ fn task(s: &App, t: Theme, d: Dated, h: &Head, w: f32, out: bool, on: On) -> El 
 }
 
 /// An event of another calendar, or something that a plugin made. It has an edge instead of being filled, because it isn't a note.
-fn event(s: &App, t: Theme, x: Item, d: i64, w: f32, out: bool, on: On) -> El {
+fn event(s: &App, t: Theme, x: Item, d: i64, (w, space): (f32, Space), out: bool, on: On) -> El {
     let (c, name, time) = (x.color(s, t), x.name(), x.minute(d).map(when::clock));
     let label = time.as_ref().map_or(name.clone(), |x| format!("{name}, {x}"));
     let key = on.key(x.key(d));
-    let e = row().key(key.clone()).w_full().h(22.0).mt(2.0).pl(5.0).pr(7.0).gap(6.0).items_center().radius(6.0).border(1.0, c.alpha(if t.dark { 0.55 } else { 0.4 })).hover_fill(c.alpha(if t.dark { 0.3 } else { 0.12 })).opacity(if out { 0.65 } else { 1.0 })
-        .child(el().w(3.0).h(12.0).radius(1.5).fill(c))
-        .children(time.filter(|_| w >= 172.0).map(|x| text(x).font(theme::UI_SMALL).color(t.ink).opacity(0.8)))
-        .child(text(name).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).truncate());
+    let e = space.shape(row()).key(key.clone()).w_full().mt(2.0).pl(5.0).pr(7.0).gap(6.0).radius(6.0).border(1.0, c.alpha(if t.dark { 0.55 } else { 0.4 })).hover_fill(c.alpha(if t.dark { 0.3 } else { 0.12 })).opacity(if out { 0.75 } else { 1.0 })
+        .child(el().w(3.0).h(12.0).mt(if space == Space::One { 0.0 } else { 5.0 }).radius(1.5).fill(c))
+        .child(space.words(t, text(name).font(theme::UI).color(t.ink), time, w));
     if !on.live {
         return e;
     }
@@ -728,6 +761,11 @@ fn new_on(s: &mut App, day: i64, whose: Whose, at: At, tx: &mut Tx) {
         }
     }
     popup::name(s, popup::Naming::Event { day, whose }, at, tx);
+}
+
+/// Asks for a new event from anywhere: today, unless it says another day, and in this folder.
+pub fn ask(s: &mut App, of: Option<u64>, at: At, tx: &mut Tx) {
+    popup::name(s, popup::Naming::Event { day: when::today(s.offset), whose: Whose::Folder(of) }, at, tx);
 }
 
 /// Puts what was typed on its day, in the folder of the month if it has one: "Lunch with Ana at 13:00".

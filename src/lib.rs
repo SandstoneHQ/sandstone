@@ -42,6 +42,7 @@ pub mod motion;
 pub mod news;
 pub mod over;
 pub mod past;
+pub mod peek;
 pub mod people;
 pub mod phone;
 pub mod plan;

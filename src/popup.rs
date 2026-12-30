@@ -104,6 +104,10 @@ pub enum Naming {
     Space(u64),
     /// A calendar from elsewhere.
     Outside(u64),
+    /// A new folder that is a project.
+    NewProject(spaces::Id),
+    /// A new task, in this folder or among those that are in none.
+    Task(Option<u64>),
     /// Something on a day of the calendar.
     Event { day: i64, whose: apps::calendar::Whose },
 }
@@ -400,14 +404,16 @@ fn input(edit: &TextEdit, key: &'static str, hint: &'static str, t: Theme) -> El
 
 fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
     let (label, hint, make) = match what {
-        Naming::New { .. } => ("New folder", "Folder name", "Make"),
+        Naming::New { .. } => ("New folder", "Folder name", "Create"),
         Naming::Folder(_) => ("Rename folder", "Folder name", "Rename"),
-        Naming::NewSection(_) => ("New section", "Section name", "Make"),
+        Naming::NewSection(_) => ("New section", "Section name", "Create"),
         Naming::Section(_) => ("Rename section", "Section name", "Rename"),
-        Naming::NewPrivate(_) => ("New private folder", "Folder name", "Make"),
-        Naming::NewSpace => ("New space", "Space name", "Make"),
+        Naming::NewPrivate(_) => ("New private folder", "Folder name", "Create"),
+        Naming::NewSpace => ("New space", "Space name", "Create"),
         Naming::Space(_) => ("Rename space", "Space name", "Rename"),
         Naming::Outside(_) => ("Rename calendar", "Calendar name", "Rename"),
+        Naming::NewProject(_) => ("New project", "Project name", "Create"),
+        Naming::Task(_) => ("New task", "Call the bank on Friday at 10:00", "Add"),
         Naming::Event { .. } => ("New event", "Lunch with Ana at 13:00", "Add"),
     };
     let field = input(edit, "folder-name", hint, t)
@@ -433,13 +439,19 @@ fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
         .child(other("section-instead", &icons::SECTION, "New section instead", "A title with folders under it", Naming::NewSection(space)))
         .children(space.filter(|_| s.me().is_some() && s.owns(space)).map(|x| other("private-instead", &icons::FOLDER_LOCK, "New private folder instead", "Only people you add can see it", Naming::NewPrivate(x)))));
     let about = match what {
-        Naming::NewSpace => Some("Its own folders, tags and Inbox. Nothing personal shows in it."),
-        Naming::NewPrivate(_) => Some("Only people you add can see it."),
-        Naming::Event { .. } => Some("Without a time it is for the whole day."),
+        Naming::NewSpace => Some("Its own folders, tags and Inbox. Nothing personal shows in it.".to_owned()),
+        Naming::NewPrivate(_) => Some("Only people you add can see it.".into()),
+        Naming::NewProject(_) => Some("A folder with a page that shows its tasks, events, files and people.".into()),
+        Naming::Event { .. } => Some("Without a time it is for the whole day.".into()),
+        // What it makes of the words, while they are typed.
+        Naming::Task(_) => Some(apps::tasks::understood(s, &edit.text).map(|x| crate::planned::words(s, &x.plan)).filter(|w| !w.is_empty()).unwrap_or_else(|| "You can add a day, a time or a name.".into())),
         _ => None,
-    }.map(|w| text(w.to_owned()).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0));
+    }.map(|w| text(w).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0));
     // The day says which one was pressed.
-    let head = if let Naming::Event { day, .. } = what { Some(row().w_full().pb(12.0).px(2.0).gap(8.0).items_center()
+    let head = if matches!(what, Naming::NewProject(_) | Naming::Task(_)) { Some(row().w_full().pb(12.0).px(2.0).gap(8.0).items_center()
+        .child(text(label).font(theme::UI_STRONG).color(t.ink)).child(el().grow(1.0))
+        .children(if let Naming::Task(Some(f)) = what { Some(text(s.folder_name(Some(f)).to_owned()).font(theme::UI).color(t.soft).min_w(0.0).truncate()) } else { None }))
+    } else if let Naming::Event { day, .. } = what { Some(row().w_full().pb(12.0).px(2.0).gap(8.0).items_center()
         .child(text("New event").font(theme::UI_STRONG).color(t.ink)).child(el().grow(1.0))
         .child(text(crate::when::day_words(day, crate::when::today(s.offset))).font(theme::UI).color(t.soft))) } else { None };
     sheet(t).w(if head.is_some() { 340.0 } else { 308.0 }).px(14.0).py(14.0).role("dialog").label(label)
@@ -481,6 +493,12 @@ fn named(s: &mut App, tx: &mut Tx) {
             tx.scroll_into_view(sections::key(id));
         },
         Naming::Outside(id) => apps::calendar::outside::change(s, id, |c| c.name = name),
+        Naming::NewProject(space) => {
+            let id = s.add_folder_to(&name, None, space);
+            s.change_folder(id, |f| f.project = Some(crate::project::Health::Unsaid));
+            if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(apps::Page::Project(id), tx) } else { s.go(Scope::Folder(id)) }
+        }
+        Naming::Task(of) => apps::tasks::add_from(s, &name, of, tx),
         Naming::Event { day, whose } => apps::calendar::add(s, &name, day, whose, tx),
         Naming::NewSpace => {
             let id = s.add_space(&name);

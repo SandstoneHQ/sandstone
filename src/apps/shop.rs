@@ -40,6 +40,9 @@ fn add(s: &mut App, id: Id, tx: &mut Tx) {
 
 /// A small picture of the app, drawn from the notes there are.
 fn picture(s: &App, t: Theme, id: Id, (w, h): (f32, f32), at: [f32; 2], scale: f32) -> El {
+    // A canvas is drawn as large as the picture. A list is as wide as it, so that its right side is there too.
+    let (at, scale) = match id { Id::Tasks | Id::People => (at, scale * 1.19), Id::Canvas => ([0.0; 2], 1.0), _ => (at, scale) };
+    let across = (w - 2.0 * at[0]) / scale;
     let page = match id {
         Id::Kanban => {
             // The folder with the most cards says the most.
@@ -51,14 +54,11 @@ fn picture(s: &App, t: Theme, id: Id, (w, h): (f32, f32), at: [f32; 2], scale: f
             col().child(text(calendar::month_name(s, 0, false)).font(theme::UI_TITLE).color(t.ink).h(36.0))
                 .child(calendar::grid(s, t.wide(), &all, (861.0, 560.0), calendar::this_week(s), calendar::Sheet::after(s, 0, On::STILL)).border(1.0, t.hair).radius(8.0))
         }
-        Id::Tasks if s.apps.tasks.all.is_empty() => none(t),
-        Id::Tasks => tasks::some(s, t.wide(), 12),
+        Id::Tasks => tasks::some(s, t.wide(), 12, across).unwrap_or_else(|| none(t)),
         Id::Table => table::some(s, t.wide(), 14),
-        Id::People => super::people::some(s, t.wide(), 7),
+        Id::People => super::people::some(s, t.wide(), 7, across),
         Id::Canvas => canvas::view::picture(s, t, [w, h]),
     };
-    // A canvas is drawn as large as the picture.
-    let (at, scale) = match id { Id::Tasks | Id::People => (at, scale * 1.19), Id::Canvas => ([0.0; 2], 1.0), _ => (at, scale) };
     el().w(w).h(h).fill(t.bg).clip_rounded(0.0).inert().a11y_hidden()
         .child(el().absolute(at[0], at[1]).child(page.scale(scale).origin(0.0, 0.0)))
         .child(el().absolute(0.0, h - 44.0).w(w).h(44.0).gradient(t.bg.alpha(0.0), t.bg))
@@ -102,12 +102,12 @@ fn card(s: &App, t: Theme, a: &'static Info, w: f32) -> El {
     } else {
         ui::primary(t, format!("get-{}", a.key), "Add").label(format!("Add {}", a.name)).on_press(move |s: &mut App, tx: &mut Tx| offer(s, id, tx))
     };
-    let show = el().key(format!("app-{}", a.key)).w_full().h(172.0).role("button").label(format!("{} {}", if has { "Open" } else { "About" }, a.name))
-        .focusable(true).focus_ring(2.0, -3.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.open_app(id, tx))
-        .child(picture(s, t, id, (w, 172.0), [20.0, 18.0], 0.52));
-    col().w(w).radius(12.0).clip_corners([12.0; 4]).fill(t.lift).border(1.0, t.hair).hover_border(t.line)
+    // All of it opens the app, and only what is at its end does something else.
+    col().key(format!("app-{}", a.key)).w(w).role("button").label(format!("{} {}", if has { "Open" } else { "About" }, a.name))
+        .focusable(true).focus_ring(2.0, 0.0, t.ink).cursor(rune::Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| s.open_app(id, tx))
+        .radius(12.0).clip_corners([12.0; 4]).fill(t.lift).border(1.0, t.hair).hover_border(t.line)
         .shadow(1.0, 3.0, rune::Color::BLACK.alpha(if t.dark { 0.0 } else { 0.04 }))
-        .child(show).child(ui::hair(t))
+        .child(picture(s, t, id, (w, 172.0), [20.0, 18.0], 0.52)).child(ui::hair(t))
         .child(row().w_full().pl(14.0).pr(12.0).py(14.0).gap(13.0).items_center().child(icon(a.logo, 40.0))
             .child(col().grow(1.0).min_w(0.0).child(text(a.name).font(theme::UI_PART_SMALL).color(t.ink)).child(ui::small(t, a.about).w_full().wrap())).child(end))
 }

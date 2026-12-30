@@ -69,6 +69,8 @@ pub enum Step {
     Who,
     /// Whether they are who they say, with their key.
     Same { email: String, public: Public },
+    /// A security code to compare: of somebody in a space, or their own.
+    Code { public: Public, of: Option<(String, u64)> },
 }
 
 #[derive(Default)]
@@ -354,7 +356,8 @@ pub fn halves(l: String) -> Vec<String> {
 /// Letters that two people compare, or that somebody writes down.
 fn letters(t: Theme, key: &'static str, lines: Vec<String>) -> El {
     col().key(key).w_full().py(18.0).px(10.0).gap(4.0).items_center().radius(12.0).fill(t.wash).border(1.0, t.hair).role("group").label(lines.join("-"))
-        .children(lines.into_iter().map(|l| text(l).font(if t.phone { theme::UI_ALOUD_SMALL } else { theme::UI_ALOUD }).color(t.ink).selectable(true)))
+        // Four at a time, far enough apart to be read out one after the other.
+        .children(lines.into_iter().map(|l| row().gap(if t.phone { 18.0 } else { 22.0 }).children(l.split('-').map(|x| text(x.to_owned()).font(if t.phone { theme::UI_ALOUD_SMALL } else { theme::UI_ALOUD }).color(t.ink).selectable(true)).collect::<Vec<_>>())))
 }
 
 pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
@@ -411,10 +414,19 @@ pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
             .child(small("safe-back", "Back").mt(8.0).on_press(crate::account::open))),
         Step::Same { email, public } => {
             let (to, p) = (email.clone(), *public);
-            ("Compare the codes", top(&icons::SHIELD, "Is it really them?", format!("Call {email}. In Sandstone, under Account, they see their security code. Continue only if it matches this one."))
+            ("Compare the codes", top(&icons::SHIELD, "Is it really them?", format!("Call {email}. In Sandstone they open Account and press Show next to Your security code. Continue only if it matches this one."))
                 .child(el().w_full().pt(20.0).child(letters(t, "safe-letters", halves(public.letters(public))))).children(wrong())
                 .child(main("safe-same", "They match").on_press(move |s: &mut App, _: &mut Tx| choose(s, &to, p)))
                 .child(small("safe-back", "Back").mt(8.0).on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Who, tx))))
+        }
+        Step::Code { public, of } => {
+            let (title, words) = match of {
+                Some((name, _)) => (format!("{name}\u{2019}s security code"), format!("Call {name}. They open Account and press Show next to Your security code. If they read out the same code, it\u{2019}s really {name}.")),
+                None => ("Your security code".to_owned(), "Read it to somebody who wants to check that they are really sharing notes with you. They see the same one.".to_owned()),
+            };
+            let space = of.as_ref().map(|x| x.1);
+            ("Security code", top(&icons::SHIELD, &title, words).child(el().w_full().pt(20.0).child(letters(t, "safe-letters", halves(public.letters(public)))))
+                .child(main("safe-done", "Done").on_press(move |s: &mut App, tx: &mut Tx| match space { Some(id) => crate::share::open_people(s, id, tx), None => crate::account::open(s, tx) })))
         }
     };
     ui::window_around(t, win, 440.0, name, page.px(32.0).pt(34.0).pb(24.0))
@@ -577,5 +589,5 @@ pub fn part(s: &App, t: Theme) -> El {
     col().key("safe-part").w_full()
         .child(row().w_full().gap(10.0).pb(6.0).child(icon(&icons::SHIELD, 16.0).color(t.soft)).child(text("Your notes are encrypted on your devices before they sync. Nobody else can read them, and neither can we.").font(theme::UI).color(t.soft).grow(1.0).min_w(0.0).wrap()))
         .child(paper).child(who)
-        .child(line("Your security code", own.letters(&own), None))
+        .child(line("Your security code", "People you share with can check that it\u{2019}s really you".into(), Some(ui::outline(t, "safe-code", "Show").on_press(move |s: &mut App, tx: &mut Tx| open(s, Step::Code { public: own, of: None }, tx)))))
 }

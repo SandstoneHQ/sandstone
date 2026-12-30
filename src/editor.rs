@@ -151,6 +151,7 @@ pub fn let_go(s: &mut App) {
 
 /// Done writing: keys do things now, and `actions::write` goes back to where the caret was.
 pub fn leave(s: &mut App, tx: &mut Tx) {
+    if s.peek.is_some() { return crate::peek::close(s, tx) }
     let_go(s);
     vim::left(s);
     s.left = true;
@@ -176,14 +177,22 @@ pub fn take_back_after(s: &mut App, tx: &mut Tx) {
 
 pub fn view(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
     let bar = if t.phone { crate::phone::note_bar(s, t) } else { bar(s, t, narrow, dim) };
-    let page = if s.open.is_some() { page(s, t) } else { nothing(s, t) };
+    let page = paper(s, t);
     let page = if t.phone { crate::phone::page(page) } else { page };
     col().key("main").grow(1.0).min_w(0.0).h_full().child(bar).child(page).children(if t.phone { crate::phone::tools(s, t) } else { None }).children(seek::view(s, t))
 }
 
+/// The note itself, without what is over it.
+pub fn paper(s: &App, t: Theme) -> El {
+    if s.open.is_some() { page(s, t) } else { nothing(s, t) }
+}
+
 fn page(s: &App, t: Theme) -> El {
     // Blocks take their new places at once: easing them would trail behind the typing.
-    let page = col().key("page").instant_changes().w_full().grow(1.0).min_h(0.0).fill(t.paper)
+    let page = col().key("page").instant_changes().w_full().min_h(0.0).fill(t.paper);
+    // Over an app it is as tall as what is in it.
+    let page = match s.peek.is_some() { true => page.max_h(crate::peek::tall(s)), false => page.grow(1.0) };
+    let page = page
         .scroll(ScrollSpec { stick_bottom: false })
         .on_scroll_offset_state(move |s: &mut App, at, tx| {
             let y = at.offset[1];
@@ -210,7 +219,7 @@ fn page(s: &App, t: Theme) -> El {
     let Some(body) = body(s, t) else {
         return page.children(trouble);
     };
-    let tail = el().key("tail").label("Write at the end").w_full().h(if t.phone { (s.window.get().1 * 0.5).max(200.0) } else { 320.0 }).cursor(Cursor::Text).on_press(|s: &mut App, tx: &mut Tx| {
+    let tail = el().key("tail").label("Write at the end").w_full().h(if t.phone { (s.window.get().1 * 0.5).max(200.0) } else if s.peek.is_some() { 96.0 } else { 320.0 }).cursor(Cursor::Text).on_press(|s: &mut App, tx: &mut Tx| {
         if s.reads() {
             return;
         }
@@ -226,7 +235,7 @@ fn page(s: &App, t: Theme) -> El {
             after(s, None, tx);
         }
     });
-    page.children(trouble).child(col().w_full().items_center().pt(if t.phone { 8.0 } else { 28.0 }).child(body).children(links::mentioned(s, t)).child(tail))
+    page.children(trouble).child(col().w_full().items_center().pt(if t.phone || s.peek.is_some() { 8.0 } else { 28.0 }).child(body).children(links::mentioned(s, t)).child(tail))
 }
 
 /// The title and the words under it.
@@ -291,7 +300,7 @@ fn shape(s: &App, t: Theme, i: usize) -> El {
     let step = b.kind.level().unwrap_or(0) as f32 * t.indent();
     match b.kind {
         Kind::Title => {
-            outer.child(field(s, t, i, b)).children(s.open.as_ref().filter(|_| s.web.is_none()).and_then(|h| crate::who::card(s, t, h))).children(if s.web.is_some() { web::by(s, t) } else { s.open.as_ref().map(|h| details::view(s, t, h, about(s))) })
+            outer.child(field(s, t, i, b)).children(s.open.as_ref().filter(|_| s.web.is_none()).and_then(|h| crate::who::card(s, t, h))).children(if s.web.is_some() { web::by(s, t) } else { s.open.as_ref().map(|h| if s.peek.is_some() { details::rows(s, t, h) } else { details::view(s, t, h, about(s)) }) })
         }
         Kind::Quote => outer.child(col().w_full().pl(t.quote_pad()).child(field(s, t, i, b))),
         Kind::Code => outer.child(col().w_full().px(18.0).py(16.0).radius(8.0).fill(t.wash).child(field(s, t, i, b))),

@@ -90,7 +90,7 @@ pub fn open_here(s: &mut App, tx: &mut Tx) -> bool {
     if !s.can_sync() {
         return false;
     }
-    let what = if let Some(c) = s.drawing() { Some(What::Canvas(c.0)) } else { s.open.as_ref().filter(|h| s.in_notes() && h.trashed.is_none()).map(|h| What::Note(h.id)) };
+    let what = if let Some(c) = s.canvas_here() { Some(What::Canvas(c.0)) } else { s.open.as_ref().filter(|h| s.in_notes() && h.trashed.is_none()).map(|h| What::Note(h.id)) };
     let Some(what) = what else { return false };
     open(s, what, At::Key("share".into()), tx);
     true
@@ -607,20 +607,21 @@ fn who(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
             let name = if s.is_me(p.id) { format!("{} (you)", p.name) } else { p.name.clone() };
             let role = if p.role == Role::Owner { "Owner" } else { can(p.level) };
             let r = people::line(t, people::mark(s, p.id, 24.0), &name, &p.email);
-            let letters = p.public.filter(|_| !s.is_me(p.id)).map(|k| k.letters(&k));
+            // Whoever wants to be sure that nobody is in between compares it with them.
+            let code = p.public.filter(|_| !s.is_me(p.id)).map(|public| {
+                let of = Some((p.name.clone(), id));
+                ui::outline(t, "person-code", "Security code").h(t.tall(30.0)).on_press(move |s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Code { public, of: of.clone() }, tx))
+            });
             let acts = owner && !s.is_me(p.id);
-            all = all.child(r.key(format!("person{who:x}")).child(if acts || letters.is_some() { choices(t, format!("choices{who:x}"), role, on, who) } else { small(role) }));
-            if on && let Some(l) = letters {
-                // Whoever wants to be sure that nobody is in between compares them.
-                all = all.child(col().key("person-letters").w_full().pl(34.0).pb(10.0).role("group").label(l.clone())
-                    .children(crate::safe::halves(l).into_iter().map(|l| text(l).font(theme::UI_LABEL).color(t.ink).selectable(true))).child(text(format!("This is their security code. {} sees the same one under Account", p.name)).font(theme::UI_SMALL).color(t.soft).w_full().wrap()));
-            }
+            all = all.child(r.key(format!("person{who:x}")).child(if acts || code.is_some() { choices(t, format!("choices{who:x}"), role, on, who) } else { small(role) }));
             if acts && on {
                 let gives = !s.is_private(Some(id));
                 all = all.child(col().w_full().pb(8.0).gap(6.0)
                     .child(levels(t, "person-", p.level, move |s, to| set_can(s, id, who, to)))
-                    .child(row().w_full().gap(6.0).child(ui::outline(t, "person-remove", "Remove").h(t.tall(30.0)).on_press(move |s: &mut App| remove(s, id, who)))
-                        .children(gives.then(|| ui::outline(t, "person-give", "Make owner").h(t.tall(30.0)).on_press(move |s: &mut App| give(s, id, who))))));
+                    .child(row().w_full().gap(6.0).flex_wrap().child(ui::outline(t, "person-remove", "Remove").h(t.tall(30.0)).on_press(move |s: &mut App| remove(s, id, who)))
+                        .children(gives.then(|| ui::outline(t, "person-give", "Make owner").h(t.tall(30.0)).on_press(move |s: &mut App| give(s, id, who)))).children(code)));
+            } else if on {
+                all = all.child(row().w_full().pb(8.0).children(code));
             }
         }
         let guests: Vec<&Person> = space.people.iter().filter(|p| p.role == Role::Guest).collect();

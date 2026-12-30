@@ -1351,7 +1351,7 @@ fn add_tasks(c: &Call) -> Yes<Plan> {
         if let Some(said) = plan::read(&d.text, now, &names).filter(|_| p.is_none()) {
             d.remove(said.at..d.text.len());
             p = said.plan;
-            if p.people().any(|x| x != me) { p.by = me }
+            p = p.signed(&plan::Plan::NONE, me, now.at);
         }
         d.kind = Kind::Todo { level: 0, done: false, plan: p };
         d

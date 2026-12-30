@@ -26,6 +26,8 @@ pub struct Plan {
     pub done: Option<(i64, i64)>,
     /// Who gave it to somebody else.
     pub by: i64,
+    /// When each of `who` got it, in the same order. 0 when that isn't known.
+    pub given: [i64; MOST],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -214,10 +216,10 @@ fn ordinal(n: u8) -> String {
 
 /// What the parts of a plan are called where it is kept. Each is a field of its own in a synced note, so that one
 /// person can move the day while another gives it to somebody.
-pub const KEYS: [&str; 6] = ["d", "t", "w", "r", "x", "g"];
+pub const KEYS: [&str; 7] = ["d", "t", "w", "r", "x", "g", "h"];
 
 impl Plan {
-    pub const NONE: Plan = Plan { day: None, minute: None, who: [0; MOST], every: None, done: None, by: 0 };
+    pub const NONE: Plan = Plan { day: None, minute: None, who: [0; MOST], every: None, done: None, by: 0, given: [0; MOST] };
 
     pub fn is_none(&self) -> bool {
         *self == Plan::NONE
@@ -233,16 +235,31 @@ impl Plan {
     }
 
     pub fn give(&mut self, who: i64, on: bool) -> bool {
-        let mut all: Vec<i64> = self.people().filter(|p| *p != who).collect();
+        let mut all: Vec<(i64, i64)> = self.who.into_iter().zip(self.given).filter(|p| p.0 != 0 && p.0 != who).collect();
         if on {
-            all.push(who);
+            all.push((who, 0));
         }
         if all.len() > MOST {
             return false;
         }
-        self.who = [0; MOST];
-        self.who[..all.len()].copy_from_slice(&all);
+        (self.who, self.given) = ([0; MOST], [0; MOST]);
+        for (i, (p, at)) in all.into_iter().enumerate() { (self.who[i], self.given[i]) = (p, at) }
         true
+    }
+
+    /// When this one of `who` got it.
+    pub fn got(&self, who: i64) -> Option<i64> {
+        self.who.iter().position(|p| *p == who && who != 0).map(|i| self.given[i]).filter(|at| *at != 0)
+    }
+
+    /// Who gave it and when, once its people changed. Those who had it already keep their time.
+    pub fn signed(mut self, was: &Plan, me: i64, at: i64) -> Plan {
+        if self.who == was.who { return Plan { given: was.given, by: was.by, ..self } }
+        self.by = if self.people().any(|x| x != me) { me } else { 0 };
+        for (i, p) in self.who.into_iter().enumerate() {
+            self.given[i] = if p == 0 || p == me || self.by == 0 { 0 } else if was.who.contains(&p) { was.got(p).unwrap_or(0) } else { at };
+        }
+        self
     }
 
     /// ` d=20834 t=600`, with a space in front of each, or nothing.
@@ -255,12 +272,15 @@ impl Plan {
         if let Some(e) = self.every { put("r", e.write()) }
         if let Some((at, who)) = self.done { put("x", format!("{at},{who}")) }
         if self.by != 0 { put("g", self.by.to_string()) }
+        let since: Vec<String> = self.people().filter_map(|p| Some(format!("{p},{}", self.got(p)?))).collect();
+        if !since.is_empty() { put("h", since.join(",")) }
         out
     }
 
     /// Reads what it knows and leaves out the rest.
     pub fn read(s: &str) -> Plan {
         let mut p = Plan::NONE;
+        let mut since = "";
         for (k, v) in s.split(' ').filter_map(|x| x.split_once('=')) {
             match k {
                 // From 1970 to the year 9999, so that nothing below can go too far.
@@ -270,8 +290,13 @@ impl Plan {
                 "r" => p.every = Every::read(v),
                 "x" => p.done = v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))),
                 "g" => p.by = v.parse().unwrap_or(0),
+                "h" => since = v,
                 _ => {}
             }
+        }
+        let all: Vec<i64> = since.split(',').map(|x| x.parse().unwrap_or(0)).collect();
+        for x in all.chunks_exact(2) {
+            if let Some(i) = p.who.iter().position(|w| *w == x[0] && x[0] != 0) { p.given[i] = x[1] }
         }
         p
     }
@@ -966,7 +991,7 @@ mod tests {
 
     #[test]
     fn it_is_kept_as_it_was() {
-        let full = Plan { day: Some(20_834), minute: Some(600), who: [12, 15, 0, 0], every: Some(Every::Weeks(2, 18)), done: Some((1_798_000_000, 12)), by: 3 };
+        let full = Plan { day: Some(20_834), minute: Some(600), who: [12, 15, 0, 0], every: Some(Every::Weeks(2, 18)), done: Some((1_798_000_000, 12)), by: 3, given: [0; MOST] };
         assert_eq!(full.write(), " d=20834 t=600 w=12,15 r=w2.18 x=1798000000,12 g=3");
         assert_eq!(Plan::read(&full.write()), full);
         assert_eq!((Plan::NONE.write(), Plan::read("")), (String::new(), Plan::NONE));
@@ -1079,10 +1104,35 @@ mod tests {
     }
 
     #[test]
+    fn it_is_kept_who_got_it_when() {
+        let mut p = Plan::NONE;
+        p.give(7, true);
+        let p = p.signed(&Plan::NONE, 3, 100);
+        assert_eq!((p.by, p.got(7), p.write().as_str()), (3, Some(100), " w=7 g=3 h=7,100"));
+        assert_eq!(Plan::read(&p.write()), p);
+        // Somebody else gets it too, and somebody goes.
+        let mut q = p;
+        q.give(9, true);
+        let q = q.signed(&p, 3, 200);
+        assert_eq!((q.got(7), q.got(9)), (Some(100), Some(200)));
+        let mut r = q;
+        r.give(7, false);
+        let r = r.signed(&q, 3, 300);
+        assert_eq!((r.got(7), r.got(9)), (None, Some(200)));
+        // Only the day changed.
+        assert_eq!(Plan { day: Some(5), ..q }.signed(&q, 4, 400), Plan { day: Some(5), ..q });
+        // For oneself it says nothing, and what an older version wrote has no time.
+        let mut m = Plan::NONE;
+        m.give(3, true);
+        assert_eq!((m.signed(&Plan::NONE, 3, 100).by, m.signed(&Plan::NONE, 3, 100).got(3)), (0, None));
+        assert_eq!((Plan::read(" w=7,9 g=3").got(7), Plan::read(" w=7,9 g=3 h=8,5,x,9,9,60").got(9)), (None, Some(60)));
+    }
+
+    #[test]
     fn days_are_said_as_people_say_them() {
         let d = NOW.day();
         let words = |day: i32, minute: Option<u16>| Plan { day: Some(day), minute, ..Plan::NONE }.day_words(NOW).unwrap();
         assert_eq!([words(d, None), words(d, Some(960)), words(d, Some(480)), words(d + 1, Some(960)), words(d + 5, None), words(d - 1, None), words(d - 3, Some(3))],
-            ["Today", "Today, 16:00", "Late today, 08:00", "Tomorrow, 16:00", "Fri 1 Jan 2027", "Yesterday", "3 days late"]);
+            ["Today", "Today, 16:00", "Late today, 08:00", "Tomorrow, 16:00", "Fri 1 Jan", "Yesterday", "3 days late"]);
     }
 }

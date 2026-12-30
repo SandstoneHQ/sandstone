@@ -163,6 +163,14 @@ pub fn add_here(s: &mut App, tx: &mut Tx) -> bool {
     true
 }
 
+/// A new card from anywhere: a note in the first column of this folder.
+pub fn add_from(s: &mut App, of: Option<u64>, tx: &mut Tx) {
+    let place = of.and_then(|f| s.folder(f)).map_or((s.home(), None), |f| (f.space, Some(f.id)));
+    if !s.may_add(place.0, place.1) { return s.refuse() }
+    let Some(first) = s.columns(of).first().map(|c| c.id.clone()) else { return };
+    s.note_at(place, |h| h.status = Some(first), tx);
+}
+
 // Dragging.
 
 /// The place under the pointer, from the cards on the screen.
@@ -294,9 +302,9 @@ fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> 
         .shadow(1.0, 2.0, Color::BLACK.alpha(near)).hover_border(if t.dark { t.line } else { t.soft.alpha(0.45) })
         .hover_group_pointer().opacity(if held && live { 0.4 } else { 1.0 });
     let e = match c {
-        Card::Note(h) => e.child(text(name.clone()).font(theme::UI_STRONG).color(t.ink).w_full().max_lines(3).pr(if wide { 28.0 } else { 0.0 }))
+        Card::Note(h) => e.children(from_folder(s, t, b, h)).child(text(name.clone()).font(theme::UI_STRONG).color(t.ink).w_full().max_lines(3).pr(if wide { 28.0 } else { 0.0 }))
             .children((!h.preview.is_empty()).then(|| text(h.preview.clone()).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).mt(3.0)))
-            .children(foot(s, t, b, h)),
+            .children(foot(s, t, h)),
         Card::Own(_, p) => {
             let Some(ear) = b.ear else { return e };
             // The way to the next column lies over its corner.
@@ -308,7 +316,7 @@ fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> 
     }
     let e = match c {
         Card::Note(_) => e.role("button").label(name.clone()).focusable(true).focus_ring(2.0, 0.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| s.read_note(n, tx))
+            .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(n, tx))
             .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id: n, at: At::Point([p.x, p.y]) }, tx)),
         Card::Own(_, p) => {
             let e = e.label(name.clone()).focusable(true).focus_ring(2.0, 0.0, t.ink);
@@ -321,20 +329,19 @@ fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> 
     if moves { drag::source(t, e, what, move |_| name.clone()) } else { e }
 }
 
-/// The day, the folder and the people of a note.
-fn foot(s: &App, t: Theme, b: &Lanes, h: &Head) -> Option<El> {
-    let date = h.date.map(|d| text(when::date_words(d, when::today(s.offset))).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate());
+/// The folder of a note, over its name, on a board that has more than one.
+fn from_folder(s: &App, t: Theme, b: &Lanes, h: &Head) -> Option<El> {
+    (h.folder != b.folder || h.folder.is_none()).then(|| row().w_full().gap(6.0).items_center().mb(3.0).child(dot(s.tint(h.folder, t), 7.0))
+        .child(text(s.folder_name(h.folder).to_owned()).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate()))
+}
+
+/// The day and the people of a note.
+fn foot(s: &App, t: Theme, h: &Head) -> Option<El> {
+    let late = crate::details::late(s, h);
+    let date = h.date.map(|d| if late { row().gap(5.0).items_center().min_w(0.0).child(icon(&icons::TIME, 13.0).color(t.red)).child(text(crate::details::late_words(s, d)).font(theme::UI_LABEL).color(t.red).min_w(0.0).truncate()).help(format!("Due date {}", when::date_words(d, when::today(s.offset)))) }
+        else { text(when::date_words(d, when::today(s.offset))).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate().help("Due date") });
     let given = crate::given::on(s, h);
-    let from = (h.folder != b.folder || h.folder.is_none()).then(|| {
-        let name = s.folder_name(h.folder).to_owned();
-        let d = dot(s.tint(h.folder, t), 8.0);
-        // Beside a date and some faces there is no room for its name.
-        if h.date.is_some() && given.len() > 1 {
-            return row().size(16.0, 20.0).center().help(name).child(d);
-        }
-        row().gap(6.0).items_center().min_w(0.0).shrink().child(d).child(text(name).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate())
-    });
     let faces = (!given.is_empty()).then(|| crate::given::faces(s, t, t.lift, &given, 20.0, match (date.is_some(), given.len()) { (true, 3..) => 1, (true, _) => 2, _ => 3 }).help(given.iter().map(|p| s.called(*p)).collect::<Vec<_>>().join(", ")));
-    (date.is_some() || from.is_some() || faces.is_some()).then(|| row().w_full().mt(8.0).h(20.0).gap(10.0).items_center().children(date).children(from)
+    (date.is_some() || faces.is_some()).then(|| row().w_full().mt(8.0).h(20.0).gap(10.0).items_center().children(date)
         .child(el().grow(1.0)).children(faces.map(|f| f.shrink_by(0.0))))
 }

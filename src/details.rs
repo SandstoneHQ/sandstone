@@ -115,6 +115,85 @@ pub fn view(s: &App, t: Theme, h: &Head, about: String) -> El {
         .children(status).children(people).children(date).children(tags).children((h.trashed.is_none() && s.may_edit(h)).then_some(plus))
 }
 
+/// A date on a card is when it has to be done. On any other note it is only when it is.
+pub fn date_name(s: &App, h: &Head) -> &'static str {
+    if s.column(h).is_some() && s.has_app(Id::Kanban) { "Due date" } else { "Date" }
+}
+
+/// The date has passed and the card isn't done.
+pub fn late(s: &App, h: &Head) -> bool {
+    let (now, today) = (s.wall(), when::today(s.offset));
+    s.column(h).is_some_and(|c| c.stage != crate::stage::Stage::Done) && h.date.is_some_and(|d| d.day < today || d.day == today && d.minute.is_some_and(|m| m < now.minute()))
+}
+
+/// "3 days late", as a task says it.
+pub fn late_words(s: &App, d: when::Date) -> String {
+    crate::plan::Plan { day: i32::try_from(d.day).ok(), minute: d.minute, ..crate::plan::Plan::NONE }.day_words(s.wall()).unwrap_or_default()
+}
+
+/// The same over an app: each of them in a line with its name, also those that aren't there yet.
+pub fn rows(s: &App, t: Theme, h: &Head) -> El {
+    let id = h.id;
+    let edits = h.trashed.is_none() && s.may_edit(h);
+    let line = |i: &'static rune::Icon, name: &'static str, value: El| {
+        row().w_full().min_h(34.0).items_start()
+            .child(row().w(132.0).h(34.0).gap(9.0).items_center().child(icon(i, 16.0).color(t.soft)).child(text(name).font(theme::UI).color(t.soft)))
+            .child(row().grow(1.0).min_w(0.0).min_h(34.0).items_center().child(value))
+    };
+    let value = |key: &'static str, label: String, on: bool| {
+        let e = row().key(key).h(30.0).min_w(0.0).shrink().px(8.0).ml(-8.0).gap(7.0).items_center().radius(7.0).label(label);
+        if !edits { return e }
+        let e = if on { e.fill(t.wash).expanded(true) } else { e };
+        e.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").focusable(true).focus_ring(2.0, 0.0, t.ink)
+    };
+    let none = |words: &'static str| text(words).font(theme::UI).color(t.soft).opacity(0.8);
+    let press = |e: El, f: fn(&mut App, u64, &mut Tx)| if edits { e.on_press(move |s: &mut App, tx: &mut Tx| f(s, id, tx)) } else { e };
+    let mut out = Vec::new();
+    let column = s.column(h);
+    if s.has_app(Id::Kanban) && (column.is_some() || edits && kanban::first_column(s, h.folder).is_some()) {
+        let e = value("status", format!("Status, {}", column.as_ref().map_or("none", |c| c.name.as_str())), matches!(s.menu, Some(Menu::Status { .. })));
+        let e = match &column {
+            Some(c) => e.child(ring(c.stage, 15.0, t)).child(text(c.name.clone()).font(theme::UI_ON).color(t.ink).min_w(0.0).truncate()),
+            None => e.child(none("Not on the board")),
+        };
+        out.push(line(&icons::KANBAN, "Status", press(e, |s, id, tx| popup::open(s, Menu::Status { id, at: At::Key("status".into()) }, tx))));
+    }
+    if h.date.is_some() || edits {
+        let name = date_name(s, h);
+        let words = h.date.map(|d| when::date_words(d, when::today(s.offset)));
+        let e = value("date", format!("{name}, {}", words.as_deref().unwrap_or("none")), matches!(&s.menu, Some(Menu::Date { at: At::Key(k), .. }) if k == "date"));
+        let late = late(s, h);
+        let e = match words {
+            Some(w) => e.child(text(w).font(theme::UI_ON).color(if late { t.red } else { t.ink })).children(late.then(|| text("Late").font(theme::UI_SMALL).color(t.red))),
+            None => e.child(none("Add a date")),
+        };
+        out.push(line(&icons::CALENDAR, name, press(e, |s, id, tx| date(s, id, At::Key("date".into()), tx))));
+    }
+    let given = crate::given::on(s, h);
+    if !given.is_empty() || edits && crate::given::may(s, h) {
+        let names = given.iter().map(|p| s.called(*p)).collect::<Vec<_>>().join(", ");
+        let e = value("people", format!("Assigned to {}", if names.is_empty() { "nobody" } else { &names }), matches!(s.menu, Some(Menu::People { .. })));
+        let e = if given.is_empty() { e.child(none("Nobody")) } else { e.child(crate::given::faces(s, t, t.paper, &given, 22.0, 6)).child(text(names).font(theme::UI_ON).color(t.ink).min_w(0.0).truncate()) };
+        out.push(line(&icons::PEOPLE, "Assigned to", press(e, |s, id, tx| popup::open(s, Menu::People { id, at: At::Key("people".into()) }, tx))));
+    }
+    if !h.tags.is_empty() || edits {
+        let tags = h.tags.iter().map(|tag| {
+            let (key, name) = (format!("tag:{tag}"), tag.clone());
+            row().key(key.clone()).h(30.0).px(8.0).items_center().radius(7.0).max_w(240.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(format!("#{tag}")).focusable(true).focus_ring(2.0, 0.0, t.ink)
+                .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Tag { id, tag: name.clone(), at: At::Key(key.clone()) }, tx)).child(tags::hash(t, tag, false))
+        });
+        let on = matches!(&s.menu, Some(Menu::Add { at: At::Key(k), .. }) if k == "add-detail");
+        let add = edits.then(|| {
+            let e = row().key("add-detail").h(30.0).px(8.0).gap(6.0).items_center().radius(7.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label("Add a tag").focusable(true).focus_ring(2.0, 0.0, t.ink)
+                .on_press(move |s: &mut App, tx: &mut Tx| add(s, id, At::Key("add-detail".into()), tx));
+            let e = if on { e.fill(t.wash).expanded(true) } else { e };
+            if h.tags.is_empty() { e.child(none("Add a tag")) } else { e.child(icon(&icons::PLUS, 15.0).color(t.soft)) }
+        });
+        out.push(line(&icons::TAG, "Tags", row().flex_wrap().ml(-8.0).children(tags).children(add)));
+    }
+    col().key("peek-rows").w_full().mt(14.0).mb(18.0).pb(14.0).border_sides([0.0, 0.0, 1.0, 0.0], t.hair).children(out)
+}
+
 // The windows.
 
 fn small(t: Theme, w: f32, label: &str) -> El {

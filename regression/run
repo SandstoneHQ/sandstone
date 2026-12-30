@@ -29,7 +29,7 @@ ROW = re.compile(r"^\| ([A-Z]+-\d+) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|$")
 # What else to play when a file changes. A file that isn't here plays everything.
 GROUPS = {
     "vim motion": "VIM KEY WRITE", "seek": "FIND VIM", "way": "WAY KEY PH PROJ", "find words": "FIND", "tags when": "TAG FIND", "links": "LINK FIND",
-    "pictures": "PIC FILE VIM", "files see read office old rtf xml pages": "FILE PIC BRING", "tables": "TABLE VIM MOVE", "code": "FORMAT WRITE", "carry": "MOVE", "past": "PAST",
+    "peek": "POP WAY", "pictures": "PIC FILE VIM", "files see read office old rtf xml pages": "FILE PIC BRING", "tables": "TABLE VIM MOVE", "code": "FORMAT WRITE", "carry": "MOVE", "past": "PAST",
     "web": "READ", "trash": "TRASH LIB", "spaces shelf sections side": "SPACE FOLD SEC LIB", "quick": "QUICK", "update": "UPD", "edges": "EDGE",
     "themes theme looks": "LOOK DRAW", "shortcuts keys walk": "KEY VIM", "drag tray fingers": "FOLD MOVE LIB PH TASK", "plan planned plans": "TASK KAN AG OUT SY PH REM", "remind reminders later kotlin": "REM TASK", "starter starters": "NEXT", "project projects": "PROJ", "who vcf": "WHO LINK TASK", "bring html md evernote apple zip view export": "BRING OUT HELLO",
     "ics outside ours connect calendars": "CAL SAVE",
@@ -60,13 +60,14 @@ def alive(pid):
 
 def tidy():
     """One folder for everything temporary, gone at the end. /tmp is often memory, so what a killed run left goes too."""
+    # The path of a socket has to stay under 108 letters, and what is in here adds to it.
     top = Path(tempfile.gettempdir())
+    if len(str(top)) > 20: top = Path("/tmp")
     for d in top.glob("sandstone-[0-9]*"):
         pid = d.name.rsplit("-", 1)[1]
         if pid.isdigit() and not alive(int(pid)):
             shutil.rmtree(d, ignore_errors=True)
     mine = top / f"sandstone-{os.getpid()}"
-    # A short name, because the path of a socket has to stay under 108 letters.
     mine.mkdir()
     atexit.register(shutil.rmtree, mine, True)
     os.environ["TMPDIR"] = tempfile.tempdir = str(mine)

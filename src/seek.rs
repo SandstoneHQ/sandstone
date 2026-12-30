@@ -130,8 +130,8 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
     let tool = |key, i, name, back| list::tool(key, i, name, t).w(tw).h(th).preserve_focus_on_press(true)
         .on_press(move |s: &mut App, tx: &mut Tx| step(s, back, tx));
     let edge = if t.phone { 8.0 } else { 16.0 };
-    let w = if t.phone { s.pane.get() - 16.0 } else { W.min(s.pane.get() - 32.0) };
-    Some(menu::float(t).key("seek-bar").absolute(s.pane.get() - w - edge, if t.phone { crate::phone::BAR } else { 56.0 }).w(w).role("search").label("Find in this note")
+    let w = if t.phone { s.paper_w() - 16.0 } else { W.min(s.paper_w() - 32.0) };
+    Some(menu::float(t).key("seek-bar").absolute(s.paper_w() - w - edge, if t.phone { crate::phone::BAR } else { 56.0 }).w(w).role("search").label("Find in this note")
         .child(row().w_full().h(t.tall(32.0)).pl(8.0).gap(if t.phone { 0.0 } else { 4.0 }).items_center()
             .child(icon(&icons::SEARCH, 16.0).color(t.soft)).child(el().w(4.0)).child(field)
             .child(text(said).font(theme::UI_SMALL).color(t.soft).px(6.0))

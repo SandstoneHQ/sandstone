@@ -82,7 +82,7 @@ impl Comment {
 
 /// The note or the canvas that is on the screen, and what this person may do there.
 fn here(s: &App) -> Option<(u64, Level)> {
-    if let Some((id, space)) = s.drawing() {
+    if let Some((id, space)) = s.canvas_here() {
         return Some((id, s.allowed(id, space, None)));
     }
     let h = s.open.as_ref().filter(|h| s.in_notes() && h.trashed.is_none() && !s.aside())?;
@@ -160,7 +160,7 @@ pub(crate) fn again(s: &mut App) {
     let note = s.open.as_ref().map(|h| h.id);
     s.remarks.spots = threads(s, note.unwrap_or(0)).filter(|c| !c.done() && c.thing().is_none()).filter_map(|c| find(s, c).map(|(b, r)| (c.id, b, r))).collect();
     if let Some(mut o) = s.remarks.open.take() {
-        if o.about.note != note.unwrap_or(0) && s.drawing().is_none_or(|c| c.0 != o.about.note) || o.root.is_some_and(|r| s.sync.comments.iter().all(|c| c.id != r)) {
+        if o.about.note != note.unwrap_or(0) && s.canvas_here().is_none_or(|c| c.0 != o.about.note) || o.root.is_some_and(|r| s.sync.comments.iter().all(|c| c.id != r)) {
             return;
         }
         o.spot = find(s, &o.about);
@@ -248,7 +248,7 @@ pub fn start(s: &mut App, tx: &mut Tx) -> bool {
         return true;
     }
     let mut about = Comment { note, ..Comment::default() };
-    if s.drawing().is_some() {
+    if s.canvas_here().is_some() {
         let thing = s.stage().and_then(|x| x.2.chosen_thing());
         let Some((thing, called)) = thing else {
             s.say("Select something on the canvas first", None, tx);

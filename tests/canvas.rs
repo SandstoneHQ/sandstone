@@ -920,6 +920,17 @@ fn a_note_leads_back_to_its_canvas_as_it_was() {
     p.frames(2);
     until(&mut p, "the note is open", |s| s.in_notes() && s.open.as_ref().map(|h| h.id) == Some(note));
     p.frames(3);
+    // Over it first. Escape leads back to what was chosen.
+    assert!(p.rt.state.peek.is_some());
+    p.key(Key::Escape);
+    rest(&mut p);
+    assert_eq!((rect(&p, &key(id)), sel(&p)), (was, vec![id]));
+    p.key(Key::Enter);
+    p.frames(2);
+    until(&mut p, "the note is open again", |s| s.in_notes() && s.open.as_ref().map(|h| h.id) == Some(note));
+    p.frames(3);
+    p.click("peek-whole");
+    p.frames(3);
     let b = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("way-back")).unwrap();
     assert_eq!(b.label.as_deref(), Some("Back to Harbour Tower"));
     p.click("way-back");

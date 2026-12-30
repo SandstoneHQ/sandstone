@@ -98,7 +98,7 @@ fn key(conn: i64) -> String {
 
 /// The note or the canvas that is on the screen.
 fn here(s: &App) -> Option<u64> {
-    if let Some(c) = s.drawing() {
+    if let Some(c) = s.canvas_here() {
         return Some(c.0);
     }
     s.open.as_ref().filter(|_| s.in_notes()).map(|h| h.id)

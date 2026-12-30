@@ -421,7 +421,7 @@ pub fn find(s: &App, of: u64, event: usize, start: i64, day: i64) -> Option<(&On
 pub fn write(s: &mut App, id: u64, t: Time, tx: &mut Tx) {
     let Some(x) = s.apps.outside.all.iter().find(|x| x.kept.id == id) else { return };
     if let Some(h) = s.note_of(x, &t).map(|h| h.id) {
-        return s.read_note(h, tx);
+        return s.look_into(h, tx);
     }
     let Some(e) = x.event(&t) else { return };
     let mut blocks = vec![Data::new(Kind::Title, e.title.clone())];

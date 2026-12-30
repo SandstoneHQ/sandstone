@@ -582,9 +582,10 @@ pub fn rows(s: &App, t: Theme) -> Vec<El> {
 
 fn line_of(t: Theme, a: &About, from: From, wide: f32, end: El, press: impl Fn(&mut App, &mut Tx) + 'static) -> El {
     let about = if a.about.is_empty() { a.name.clone() } else { a.about.clone() };
-    row().w(wide).min_h(76.0).px(14.0).py(13.0).gap(13.0).items_center().radius(12.0).fill(t.lift).border(1.0, t.hair).hover_border(t.line)
-        .child(row().key(format!("plug-card-{}", a.id)).grow(1.0).min_w(0.0).gap(13.0).items_center().role("button").label(format!("About {}", a.name)).cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 4.0, t.ink).radius(8.0)
-            .on_press(move |s: &mut App, tx: &mut Tx| press(s, tx))
+    // All of it is one press, and only what is at its end does something else.
+    row().key(format!("plug-card-{}", a.id)).w(wide).min_h(76.0).px(14.0).py(13.0).gap(13.0).items_center().radius(12.0).fill(t.lift).border(1.0, t.hair).hover_border(t.line)
+        .role("button").label(format!("About {}", a.name)).cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| press(s, tx))
+        .child(row().grow(1.0).min_w(0.0).gap(13.0).items_center()
             .child(tile(a, 40.0))
             .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(a.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate()).child(ui::small(t, about).w_full().max_lines(2)).child(label(t, from, &a.by))))
         .child(el().shrink_by(0.0).child(end))

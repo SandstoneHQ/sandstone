@@ -126,7 +126,7 @@ fn place(s: &App, t: Theme, key: &str, i: &'static Icon, name: &str, count: &str
 fn tag_list(s: &App, t: Theme) -> El {
     let tags = s.side_tags().into_iter().map(|tag| {
         let to = Scope::Tag(tags::fixed(tag));
-        let on = s.scope == to && s.in_notes() && !t.phone;
+        let on = s.scope == to && s.notes_page() && !t.phone;
         el().key(format!("side-tag-{tag}")).h(if t.phone { 40.0 } else { 26.0 }).px(if t.phone { 9.0 } else { 7.0 }).radius(6.0).center().max_w(200.0).role("button").label(format!("#{tag}"))
             .fill(if on { t.chosen } else { Color::TRANSPARENT }).hover_fill(if on { t.chosen } else { t.wash })
             .focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App| s.go(to)).child(tags::hash(t, tag, on))

@@ -285,7 +285,7 @@ impl App {
 
     pub fn go(&mut self, scope: Scope) {
         let project = matches!(scope, Scope::Folder(id) if self.is_project(id) && self.apps.page != crate::apps::Page::Project(id));
-        if project || !self.in_notes() { crate::way::leave(self, true, &mut Tx::default()) }
+        if project || !self.notes_page() { crate::way::leave(self, true, &mut Tx::default()) }
         crate::way::as_one(self, |s| {
             s.step(Stop::List(scope));
             s.look_in(scope);
@@ -298,6 +298,7 @@ impl App {
     /// Shows it in the list, wherever that is.
     pub(crate) fn look_in(&mut self, scope: Scope) {
         self.drawer = false;
+        self.peek = None;
         self.apps.page = Page::Notes;
         if let Scope::Folder(id) = scope
             && let Some(space) = self.folder(id).map(|f| f.space)
@@ -684,6 +685,7 @@ impl App {
 
     /// Closes the note without writing it, because it isn't there any more.
     pub(crate) fn lose_note(&mut self) {
+        self.peek = None;
         self.unsaved = None;
         self.step_off(None);
         self.open = None;

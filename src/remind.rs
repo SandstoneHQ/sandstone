@@ -233,11 +233,16 @@ pub fn back(s: &mut App) {
     }
 }
 
-/// Somebody gave a task a day, so now it is clear what the system's question is about.
-pub fn wanted(s: &mut App) {
-    if s.installed && s.remind.on && !std::mem::replace(&mut s.remind.asked, true) {
+/// Asks the system whether it may show something, once.
+pub fn allow(s: &mut App) {
+    if s.installed && !std::mem::replace(&mut s.remind.asked, true) {
         rune_notify::request_permission(|p| tell(News::Allowed(p)));
     }
+}
+
+/// Somebody gave a task a day, so now it is clear what the system's question is about.
+pub fn wanted(s: &mut App) {
+    if s.remind.on { allow(s) }
 }
 
 fn keep(s: &mut App) {
@@ -405,6 +410,11 @@ fn took(s: &mut App) {
 
 /// Somebody pressed one, or a button on it, at `at`.
 pub fn answer(s: &mut App, id: &str, what: Option<&str>, at: i64, tx: &mut Tx) {
+    if id.starts_with("news.") {
+        tx.focus_window("main");
+        crate::news::answer(s, id, tx);
+        return;
+    }
     let task = task_of(id);
     match (what, task) {
         (Some(DONE), Some((_, block, day))) => {

@@ -192,6 +192,8 @@ pub struct App {
     pub web: Option<Doc>,
     /// How far the page has moved under its bar.
     pub under: Under,
+    /// A note over the page of an app.
+    pub peek: Option<crate::peek::Peek>,
     /// The same in points, to come back to.
     pub page_y: f32,
     /// The list has moved under its heading.
@@ -391,6 +393,7 @@ impl App {
             dropping: None,
             code: RefCell::default(),
             under: Under::default(),
+            peek: None,
             page_y: 0.0,
             list_under: false,
             past: None,
@@ -475,10 +478,17 @@ impl App {
         t.phone = self.phone.get();
         t.lights = self.lights.get() > 0.0;
         t.room = self.room.get();
-        (t.look.size, _) = self.size_here();
+        (t.look.size, _) = if self.peek.is_some() { self.size_of_page() } else { self.size_here() };
         if self.web.is_some() {
             (t.look.size, t.look.wide) = (theme::Size::PAGE, false);
         }
+        t
+    }
+
+    /// The same for a note over the page of an app, which can have another size.
+    pub fn note_theme(&self) -> Theme {
+        let mut t = self.theme();
+        (t.look.size, _) = self.size_here();
         t
     }
 
@@ -523,11 +533,9 @@ impl App {
         let now = when::now();
         let head = Head { id: new_id(), title: String::new(), preview: String::new(), created: now, edited: now, folder: self.new_goes_to(), space: self.new_space(), tags: self.new_has_tags(), ..Head::default() };
         self.doc = Doc::new(blocks);
-        self.mentioned.clear();
-        self.open = Some(head.clone());
         self.step(Stop::Note(head.id));
         let (space, folder) = (head.space, head.folder);
-        self.notes.insert(0, head);
+        self.put_new(head);
         if self.scope == Scope::Trash || matches!(self.scope, Scope::Folder(f) if folder != Some(f)) {
             self.scope = Scope::Inbox;
         }
@@ -535,6 +543,13 @@ impl App {
         self.relist();
         self.closed_note();
         self.changed(tx);
+    }
+
+    /// Its words are on the page already.
+    pub(crate) fn put_new(&mut self, head: Head) {
+        self.mentioned.clear();
+        self.open = Some(head.clone());
+        self.notes.insert(0, head);
     }
 
     /// There is nothing to show yet.
@@ -545,8 +560,9 @@ impl App {
     pub fn new_note(&mut self, tx: &mut Tx) {
         self.welcome = false;
         // From the page of an app there is no list beside it that shows where that was.
-        let app = !self.in_notes();
+        let app = !self.notes_page();
         if app { crate::way::leave(self, false, tx) }
+        self.peek = None;
         self.apps.page = Page::Notes;
         (self.find, self.menu, self.over, self.drawer) = (None, None, None, false);
         self.keep_prefs();
@@ -596,6 +612,7 @@ impl App {
 
     /// Opens a note, wherever one is.
     pub fn open_note(&mut self, id: u64) {
+        self.peek = None;
         self.apps.page = Page::Notes;
         self.step(Stop::Note(id));
         self.show_note(id);
@@ -603,6 +620,7 @@ impl App {
 
     /// The same for one that comes in place of another, which may be behind the page of an app.
     pub(crate) fn show_note(&mut self, id: u64) {
+        self.peek = None;
         if let Some(space) = self.note(id).map(|h| h.space) {
             self.reach(space);
         }
@@ -918,10 +936,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     let sheet = row().key("sheet").grow(1.0).min_w(0.0).h_full().radius(12.0).clip_corners([12.0; 4]).fill(t.paper).border(1.0, t.hair)
         .children(list.then(|| list::view(s, t, !side).opacity(dim)))
-        .child(if s.in_notes() { editor::view(s, t, narrow, dim) } else { apps::view(s, t, s.apps.page, narrow, win) });
+        .child(if s.notes_page() { editor::view(s, t, narrow, dim) } else { apps::view(s, t, s.apps.page, narrow, win) });
+    let peeks = s.peek.is_some();
     let mut root = row().key("root").w_full().h_full().pt(room.top).pr(room.right).pb(room.bottom).pl(room.left).fill(t.bg)
-        .children(side.then(|| side::view(s, t).opacity(dim)))
-        .child(row().grow(1.0).min_w(0.0).h_full().pt(8.0).pr(8.0).pb(8.0).pl(if side { 0.0 } else { 8.0 }).child(sheet));
+        .children(side.then(|| still(side::view(s, t).opacity(dim), peeks)))
+        .child(row().grow(1.0).min_w(0.0).h_full().pt(8.0).pr(8.0).pb(8.0).pl(if side { 0.0 } else { 8.0 }).child(still(sheet, peeks)));
     root = root.on_button(crate::way::mouse);
     if s.letters > 0 {
         root = root.on_pointer_move(|s: &mut App, _| s.letters = 0);
@@ -940,11 +959,17 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             .shadow(0.0, 36.0, Color::BLACK.alpha(0.18)).modal(true, |s: &mut App| s.drawer = false)
             .child(col().h_full().child(side::view(s, t))));
     }
+    root = root.children(crate::peek::view(s, win));
     if let Some(bar) = &s.link {
         root = root.child(editor::link_bar(s, bar, t));
     }
     root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win)).children(popup::view(s, t)).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win)).children(crate::tray::view(s, t, win)).children(drag::view(s, t, win))
         .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win))
+}
+
+/// What is behind a note stays as it is, and nothing in it can be pressed.
+fn still(e: El, on: bool) -> El {
+    if on { e.inert() } else { e }
 }
 
 /// The window's settings, with the state filled in by `init`.

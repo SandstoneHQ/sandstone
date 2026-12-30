@@ -741,6 +741,120 @@ fn x_ticks_the_task_with_the_keyboard() {
     assert!(!done(&p));
 }
 
+#[test]
+fn only_the_box_ticks_a_task_and_its_words_open_it() {
+    let mut p = tasks();
+    let a = block(&p, "Charge the laser");
+    let done = |p: &Page| matches!(p.rt.state.apps.tasks.all.iter().find(|t| t.data.id == a).unwrap().data.kind, Kind::Todo { done: true, .. });
+    p.click(&format!("task{a:x}"));
+    settle(&mut p);
+    settle(&mut p);
+    assert!(!done(&p) && p.rt.state.peek.is_some() && on_screen(&p, "peek-close"), "its note is over the page");
+    assert_eq!(p.rt.state.open.as_ref().map(|h| h.id), Some(109));
+    assert!(p.rt.state.doc.blocks().iter().any(|b| b.id == a));
+    p.click("peek-close");
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_none() && !done(&p) && on_screen(&p, &format!("task{a:x}")));
+    p.click(&format!("tick{a:x}"));
+    assert!(done(&p) && p.rt.state.peek.is_none());
+}
+
+/// A press on the picture, on the name or beside it opens an app, and the three dots at its end only their menu.
+#[test]
+fn all_of_an_apps_box_opens_it() {
+    for (across, down) in [(0.5, 0.3), (0.3, 0.85), (0.12, 0.85), (0.7, 0.95)] {
+        let mut p = open();
+        p.rt.state.apps.page = At::Apps;
+        p.frames(3);
+        let r = rect(&p, "app-tasks");
+        assert!(r[3] > 230.0, "the box is the picture and what is under it: {r:?}");
+        let (x, y) = (r[0] + r[2] * across, r[1] + r[3] * down);
+        p.rt.pointer_move(x, y);
+        p.rt.pointer_down(x, y);
+        p.rt.pointer_up(x, y);
+        p.frames(3);
+        assert!(p.rt.state.apps.page == At::One(Id::Tasks), "at {across} {down}");
+    }
+    let mut p = open();
+    p.rt.state.apps.page = At::Apps;
+    p.frames(3);
+    p.click("about-tasks");
+    p.frames(3);
+    assert!(p.rt.state.apps.page == At::Apps && p.rt.state.menu.is_some());
+}
+
+/// A note made to be filled in has checkboxes without words, which are nothing to do yet.
+#[test]
+fn an_empty_checkbox_is_not_in_tasks() {
+    let mut p = open();
+    let n = id(&p, "Kitchens");
+    p.rt.state.open_note(n);
+    settle(&mut p);
+    let last = p.rt.state.doc.blocks().last().unwrap();
+    let (last, end) = (last.id, last.edit.text.len());
+    p.rt.update(move |s, tx| {
+        s.doc.caret(last, end);
+        tx.focus(sandstone::editor::field_key(last), false);
+    });
+    p.frames(2);
+    p.key(Key::Enter);
+    p.frames(2);
+    // Its last line is a checkbox, so the next one is too.
+    assert!(matches!(p.rt.state.doc.blocks().last().unwrap().kind, Kind::Todo { .. }));
+    let empty = p.rt.state.doc.focus().unwrap();
+    p.rt.update(|s, tx| s.open_app(Id::Tasks, tx));
+    settle(&mut p);
+    assert!(p.rt.state.apps.tasks.all.iter().any(|t| t.data.id == empty), "it is in its note");
+    assert!(!on_screen(&p, &format!("tick{empty:x}")) && on_screen(&p, &format!("tick{:x}", block(&p, "Charge the laser"))));
+}
+
+#[test]
+fn the_calendar_says_when_and_which_month() {
+    let mut p = open();
+    p.click("side-calendar");
+    settle(&mut p);
+    let today = when::today(p.rt.state.offset);
+    let (y, m, _) = when::date(today);
+    let day = when::day(y, m, 10).unwrap();
+    p.rt.update(move |s, tx| s.note_at((None, None), |h| (h.title, h.date) = ("Lunch with the whole team".into(), Some(when::Date { day, minute: Some(750) })), tx));
+    settle(&mut p);
+    p.typed("Lunch with the whole team");
+    p.click("peek-close");
+    settle(&mut p);
+    let n = id(&p, "Lunch with the whole team");
+    let all = p.rt.elements();
+    let e = all.iter().find(|e| e.key.as_deref() == Some(&format!("n{n:x}"))).unwrap();
+    assert!(e.rect[2] < 172.0, "the columns are narrow here: {:?}", e.rect);
+    assert!(e.rect[3] > 38.0, "a long name goes on in the next line: {:?}", e.rect);
+    let time = all.iter().find(|x| x.text.as_deref() == Some("12:30") && x.path.contains(&format!("n{n:x}"))).expect("its time is under its name");
+    assert!(time.rect[1] >= e.rect[1] && time.rect[1] + time.rect[3] <= e.rect[1] + e.rect[3] + 0.5);
+    // The days around the month say which month they are of.
+    let first = when::day(y, m, 1).unwrap();
+    let start = first - when::weekday(first) as i64;
+    let next = if m == 12 { when::day(y + 1, 1, 1) } else { when::day(y, m + 1, 1) }.unwrap();
+    let says = |d: i64| { let (_, m, n) = when::date(d); format!("{n} {}", &when::month_name(m)[..3]) };
+    for d in [start, next].into_iter().filter(|d| *d != first) {
+        if on_screen(&p, &format!("cell{d}")) { assert!(all.iter().any(|x| x.text.as_deref() == Some(says(d).as_str()) && x.path.contains(&format!("cell{d}"))), "{}", says(d)); }
+    }
+}
+
+#[test]
+fn a_card_past_its_due_date_says_so() {
+    let mut p = open();
+    p.click("side-kanban");
+    settle(&mut p);
+    let n = id(&p, "Kitchens");
+    let (today, now) = (when::today(p.rt.state.offset), p.rt.state.column(p.rt.state.note(n).unwrap()).unwrap().stage);
+    assert_ne!(now, sandstone::stage::Stage::Done);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && e.path.contains(&format!("n{n:x}")) && !e.exiting);
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today - 6, minute: None })); });
+    settle(&mut p);
+    assert!(says(&p, "6 days late"));
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today + 6, minute: None })); });
+    settle(&mut p);
+    assert!(says(&p, &when::day_words(today + 6, today)));
+}
+
 fn table() -> Page {
     let mut p = open();
     p.rt.update(|s, _| s.add_app(Id::Table));

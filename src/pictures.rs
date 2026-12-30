@@ -164,12 +164,12 @@ pub fn dropped(s: &mut App, paths: &[PathBuf], tx: &mut Tx) {
 
 /// The width of the words on the page.
 pub fn column(s: &App, t: Theme) -> f32 {
-    (s.pane.get().min(t.page_w()) - 2.0 * t.pad()).max(80.0)
+    (s.paper_w().min(t.page_w()) - 2.0 * t.pad()).max(80.0)
 }
 
 /// The width of the page's column, of a picture on it, and the picture's height.
 fn sizes(s: &App, t: Theme, p: Pic) -> (f32, f32, f32) {
-    let pane = s.pane.get();
+    let pane = s.paper_w();
     let column = column(s, t);
     // A small picture stays small: made larger it only shows its pixels.
     let own = p.w as f32;

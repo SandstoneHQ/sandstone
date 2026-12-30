@@ -203,7 +203,7 @@ impl App {
 
     /// A note is on the screen, or would be if one was open.
     pub fn in_notes(&self) -> bool {
-        self.apps.page == Page::Notes
+        self.notes_page() || self.peek.is_some()
     }
 
     pub fn in_app(&self, id: Id) -> bool {
@@ -212,6 +212,7 @@ impl App {
 
     /// Shows a page instead of the notes.
     pub fn visit(&mut self, to: Page, tx: &mut Tx) {
+        if self.peek.is_some() { crate::peek::close(self, tx) }
         (self.find, self.menu, self.over, self.drawer, self.welcome) = (None, None, None, false, false);
         self.keep_prefs();
         let new = self.apps.page != to;
@@ -255,18 +256,17 @@ impl App {
         crate::project::settle(self);
         self.plugs.changed();
         match self.apps.page {
-            Page::Notes => {
-                crate::who::again(self);
-                // A month in the note has tasks in it.
-                if self.doc.blocks().iter().any(|b| matches!(b.kind, crate::doc::Kind::Inset(x) if x.app == Id::Calendar)) { self.ask_tasks() }
-            }
-            Page::Agents | Page::Plug(_) => {}
             Page::Project(_) | Page::Projects => self.ask_projects(),
             Page::Apps => self.ask_tasks(),
-            Page::One(_) => {}
+            Page::Notes | Page::Agents | Page::Plug(_) | Page::One(_) => {}
+        }
+        if self.in_notes() {
+            crate::who::again(self);
+            // A month in the note has tasks in it.
+            if self.doc.blocks().iter().any(|b| matches!(b.kind, crate::doc::Kind::Inset(x) if x.app == Id::Calendar)) { self.ask_tasks() }
         }
         // In a note that is soon enough together with what a plugin hears.
-        if !self.in_notes() { table::again(self); people::again(self) }
+        if !self.notes_page() { table::again(self); people::again(self) }
     }
 
     /// The same for an app that is only offered.
@@ -357,6 +357,7 @@ impl App {
 
     /// A new note in `place`, open for its title, as `f` leaves it.
     pub fn note_at(&mut self, place: Place, f: impl FnOnce(&mut Head), tx: &mut Tx) {
+        if self.peeks() { return self.new_over(place, f, tx) }
         crate::way::leave(self, false, tx);
         crate::way::as_one(self, |s| s.new_at(place, f, tx));
     }
@@ -456,8 +457,8 @@ fn bar(s: &App, t: Theme, page: Page, narrow: bool) -> El {
     }
     let Page::One(id) = page else {
         let name = match page { Page::Agents => "Agents", Page::Projects => "Projects", Page::Project(_) => "", _ => "Apps" };
-        let tools = if let Page::Project(id) = page { crate::project::tools(s, t, id) } else { None };
-        return bar.children(tools.map(|b| row().grow(1.0).justify_end().child(b))).child(row().px(if name.is_empty() { 0.0 } else { 6.0 }).child(text(name).font(theme::UI_HEAD).color(t.ink)));
+        let tools = match page { Page::Project(id) => crate::project::tools(s, t, id), Page::Projects => Some(crate::project::new_button(s, t)), _ => None };
+        return bar.child(row().px(if name.is_empty() { 0.0 } else { 6.0 }).child(text(name).font(theme::UI_HEAD).color(t.ink))).children(tools.map(|b| row().grow(1.0).justify_end().child(b)));
     };
     let info = id.info();
     let name = if id == Id::Calendar { calendar::name_of(s) } else { info.name.to_owned() };

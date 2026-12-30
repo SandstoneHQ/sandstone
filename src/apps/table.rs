@@ -258,7 +258,7 @@ fn line(s: &App, t: Theme, h: &Head, c: &Wide, on: On) -> El {
     let folder = (c.folder > 0.0).then(|| row().w(c.folder).px(11.0).child(text(s.folder_name(h.folder).to_owned()).font(theme::UI).color(t.soft).min_w(0.0).truncate()));
     let menu = matches!(&s.menu, Some(Menu::Status { id: x, .. } | Menu::Date { id: x, .. }) if *x == id);
     let r = row().w_full().h(t.tall(ROW)).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair).fill(if menu { t.wash } else { Color::TRANSPARENT })
-        .child(row().grow(1.0).min_w(0.0).px(4.0).child(cell(on.key(format_args!("tt{id:x}")), name.clone()).on_press(move |s: &mut App, tx: &mut Tx| s.read_note(id, tx))
+        .child(row().grow(1.0).min_w(0.0).px(4.0).child(cell(on.key(format_args!("tt{id:x}")), name.clone()).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
             .child(text(name).font(theme::UI_ON).color(t.ink).min_w(0.0).truncate())))
         .child(row().w(c.status).px(4.0).child(stat)).child(row().w(c.date).px(4.0).child(date)).children(folder)
         .children((c.edited > 0.0).then(|| row().w(c.edited).px(11.0).child(text(when::short(h.edited, when::now(), s.offset)).font(theme::UI).color(t.soft))));

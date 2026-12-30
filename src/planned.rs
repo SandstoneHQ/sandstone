@@ -47,13 +47,8 @@ impl App {
     }
 
     /// What is given to somebody else says who gave it.
-    fn signed(&self, was: Plan, mut p: Plan) -> Plan {
-        let me = self.me().map_or(0, |m| m.id);
-        if p.who == was.who {
-            return p;
-        }
-        p.by = if p.people().any(|x| x != me) { me } else { 0 };
-        p
+    fn signed(&self, was: Plan, p: Plan) -> Plan {
+        p.signed(&was, self.me().map_or(0, |m| m.id), when::now())
     }
 
     /// Changes the plan of a task, in the note that is open or in another one.
@@ -79,7 +74,7 @@ fn joined(was: Plan, new: Plan) -> Plan {
     }
     p.every = new.every.or(was.every);
     if new.people().next().is_some() {
-        p.who = new.who;
+        (p.who, p.given) = (new.who, new.given);
     }
     p
 }
@@ -142,7 +137,7 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
     let p = joined(s.doc.plan(id).unwrap_or_default(), said.plan);
     let key = |k: &'static str| el().h(20.0).px(6.0).radius(5.0).center().border(1.0, t.line).child(text(k).font(theme::UI_SMALL).color(t.soft));
     let all = p.people().collect::<Vec<_>>();
-    let room = (s.pane.get() - 40.0).max(200.0);
+    let room = (s.paper_w() - 40.0).max(200.0);
     let body = row().key("heard").h(t.tall(38.0)).pl(11.0).pr(9.0).gap(9.0).items_center().hover_fill(t.wash).radius(8.0).role("button").label(format!("Keep it: {}", words(s, &p))).preserve_focus_on_press(true)
         .on_press(|s: &mut App, tx: &mut Tx| if keep(s, tx) { editor::after(s, None, tx) })
         .child(if all.is_empty() { icon(if p.every.is_some() { &icons::RENEW } else { &icons::CALENDAR }, 16.0).color(t.soft) } else { given::faces(s, t, t.lift, &all, 20.0, 3) })

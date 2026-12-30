@@ -143,7 +143,8 @@ fn items(s: &App, f: &Find) -> Vec<Item> {
             out.extend(recent);
         }
         out.push(Item::Head("Commands"));
-        out.extend(["notes_create", "notes_quick", "folders_create", "spaces_create"].into_iter().filter_map(actions::get).map(Item::Do));
+        out.extend(["notes_create", "task_create", "event_create", "card_create", "person_create", "projects_create", "folders_create", "spaces_create", "notes_quick"].into_iter()
+            .filter_map(|id| actions::here(s).find(|a| a.id == id)).map(Item::Do));
         return out;
     }
     if f.edit.text.trim_start().starts_with('#') {

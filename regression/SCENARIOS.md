@@ -192,12 +192,15 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 
 | Code | Scenario | Steps | Expected | Checked by |
 |---|---|---|---|---|
-| PROJ-01 | How it goes | Open a folder that is a project, with dates, tasks for a guest, late ones, a board and files | Beside the list of its notes: how many days to go, what is late, what waits for the guest, what comes next in order, the board, files and people. Nothing is there twice, and what there is none of isn't there | `projects::a_project_says_how_it_goes` |
+| PROJ-01 | The page of a project | Open a folder that is a project, with dates, tasks for a guest, late ones, a board and files | Beside the list of its notes: how many days to go, what is late, what waits for the guest, what comes next in order, the board, files and people. Nothing is there twice, and what there is none of isn't there | `projects::a_project_says_how_it_goes` |
 | PROJ-02 | Done from there | Tick a task on the page, open a note from it, go back, open one from the list, go back by the flag over the list | The task is done in its note, and stays until the page is opened again. There is one way back at a time: over the note when it was opened from the page, and the flag when it was opened from the list | `projects::what_is_done_there_is_done_in_the_notes` `way::a_project_has_one_way_back` |
-| PROJ-03 | One word | Show as a project in the menu of a folder, Careful, again Careful, Stuck, restart, Show as notes only | The page is there at once. The word is kept, and pressing it again takes it away. As notes only the page is gone, and Projects from the sidebar | `projects::one_word_about_it_is_kept` |
+| PROJ-03 | One word | Turn into a project in the menu of a folder, At risk, again At risk, Blocked, restart, Turn back into a folder | The page is there at once. The word is kept, and pressing it again takes it away. As a folder again the page is gone, and Projects stays in the sidebar | `projects::one_word_about_it_is_kept` |
 | PROJ-04 | All of them | Projects in the sidebar, open one, G J, delete that folder while its page is open | The next to end is on top and what is over comes last. The page of a folder that went goes with it | `projects::all_of_them_the_next_to_end_on_top` |
 | PROJ-05 | On a phone | Open the folder, the line over its notes, something that comes next, then back three times | Notes as with any folder, the page, the note, and the same way back | `projects::on_a_phone_it_is_above_the_notes` |
 | PROJ-06 | The next one | Start a new one from a project | It is a project too, without the word about the old one | `projects::the_next_one_is_a_project_too` |
+| PROJ-07 | Working on the page | Press Task, Event and Card on the page of a project and write one of each | All are in the folder of the project and on its page at once, the task also without a day. The page stays | `projects::a_project_is_worked_on_from_its_page` |
+| PROJ-08 | Late cards | Give a card of a project a day that passed, then move it to Done | It is counted and shown as late with the tasks, and not any more once it is done | `projects::a_card_past_its_due_date_is_late_in_its_project` |
+| PROJ-09 | A new project | Open Projects without having one, press New project, name it. Then find New task, New event and New project in the search | The page says what a project is. The new one opens on its page. Each command opens its window | `projects::a_new_project_from_the_page_and_from_the_search` |
 
 ## People
 
@@ -218,6 +221,23 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | WHO-13 | An agent asks about people | people_read with a word, then a folder is Off | It hears names, cards and lines, and nothing from what is off | `agents::people_come_without_the_lines_that_are_off` |
 | WHO-14 | The page follows what happens | With People open, change a name, trash somebody and undo, search, open somebody and come back, trash all of them and undo, go to another workspace | The list is right at once, before the plugin has answered. The words in the search are still there after coming back. With nobody left it says how to begin | `who::the_page_of_everybody_follows_what_happens` |
 | WHO-15 | A thousand people | 50 and 1,000 people in 300, 5,000 and 20,000 notes. Open the page, scroll fast, search letter by letter, change a name | As fast as when it was built in, see docs/measured.md | `apps::a_thousand_people_are_as_fast` |
+
+## A note over an app
+
+| Code | Scenario | Steps | Expected | Checked by |
+|---|---|---|---|---|
+| POP-01 | A card opens over its board | Press a card, then Esc | The note is over the board, as tall as what is in it. After Esc the board is as it was, scrolled as far, with the keyboard on the card | `peek::a_card_opens_over_its_board_and_the_board_stays_as_it_is` |
+| POP-02 | Close it | Press beside it, on it, and Close | Beside it and Close close it. What is under it isn’t pressed. A press on it does nothing | `peek::a_press_beside_it_closes_it_and_one_on_it_does_not` |
+| POP-03 | Write in it | Change the title, add a line, Esc, open it again | The card has the new title and the note the new line | `peek::what_is_written_there_is_in_the_note_and_on_the_card` |
+| POP-04 | From every app | An event in Calendar, a row in Table, an event on a project’s page, a note on a canvas, a note a plugin opens | Each opens over the page it was pressed on | `peek::a_day_a_task_and_a_row_open_the_same_way` `projects::what_is_done_there_is_done_in_the_notes` `canvas::a_note_leads_back_to_its_canvas_as_it_was` `plugins::a_note_that_a_plugin_opened_leads_back_to_it` |
+| POP-05 | Open note | Open a card, Open note, then Back | The whole note opens, and Back leads to the board with the keyboard on the card | `peek::open_note_goes_to_the_whole_note_and_back_leads_to_the_board` `way::a_card_leads_back_to_its_board` |
+| POP-06 | Its menu | More, Esc, More, Move to Trash, Undo | Esc closes only the menu. The Trash closes the note too, and Undo brings it back while the board stays | `peek::the_menu_over_it_closes_first_and_the_trash_closes_both` |
+| POP-07 | A link in it | Follow a link to another note, Back, Alt and Left | The other note comes in the same place. Back leads to the first one, and then to the board | `peek::a_link_in_it_opens_in_the_same_place` |
+| POP-08 | A new card | New in a column, Esc at once. New again, a title, Esc | The empty one is gone. The other one is the last card of that column | `peek::a_new_card_is_written_there_and_an_empty_one_goes_again` |
+| POP-09 | What was open before | Open a note, go to the board, open a card, close it | In the notes the first one is open again | `peek::the_note_that_was_open_is_there_again_in_the_notes` |
+| POP-10 | Status, due date and tags | Change each in the note over the board, with a date in the past | All three are kept. A card’s date is called Due date, and a card that isn’t done is late in red | `peek::its_status_date_and_tags_are_changed_there` |
+| POP-11 | Keys | Letters that do something on the board, and Tab thirty times | Nothing on the board moves, and the keyboard stays in the note | `peek::letters_go_to_the_note_and_not_to_the_board_behind_it` |
+| POP-12 | A small window and a phone | Open a long note in a window of 760 by 480, and on a phone | It fits in the window with room around it. On a phone the note has the whole screen | `peek::a_small_window_holds_all_of_it_and_a_phone_has_a_screen_for_it` |
 
 ## The way back
 
@@ -333,6 +353,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | SPACE-19 | Any picture as an icon | A wide one, a logo with nothing around it, a white one, an SVG, noise | None is cut off, and each can be seen on a light and a dark page. It is small enough to sync | `unit::badge::tests::a_picture_is_whole_and_nothing_shows_through` `unit::badge::tests::the_worst_picture_still_fits` |
 | SPACE-20 | The icon on another device | Change it on one, rename the space on the other, the letter again | Both have the same, and the new name leaves it | `syncing::removing_and_undo_reach_everybody` |
 | SPACE-21 | A folder into a folder of another space | Move a folder, with another one and a note in it, into a folder of another space. Undo | It is in that folder and not beside it, with all that was in it. Undo puts all of it back | `spaces::a_folder_goes_into_one_of_another_space` |
+| SPACE-22 | Somebody’s security code | People of a space, open somebody, Security code, Done | The code has a window of its own, in six groups of four to read out. Done goes back to the people | `spaces::a_security_code_has_a_window_of_its_own` |
 
 ## Emptying the Trash
 
@@ -589,6 +610,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 |---|---|---|---|---|
 | APP-01 | Open an app | Press an app in the sidebar, then Inbox | Its page is beside the sidebar. Inbox shows the notes again, also when that was open before | `apps::the_sidebar_opens_an_app_and_goes_back_to_notes` `apps::going_to_the_folder_that_was_open_leaves_the_app` |
 | APP-02 | Add and remove an app | Apps, Add on Table, Not now, Add again, then Remove in its menu, then Undo | A window says what it may do before it is added. The notes stay. Undo brings it back | `apps::an_app_is_added_and_removed_and_both_can_be_undone` |
+| APP-13 | The box of an app | On the page with all apps press the picture of one, its name, its sign, the empty place beside them, and the three dots | All of the box opens the app. Only the three dots open their menu | `apps::all_of_an_apps_box_opens_it` |
 | APP-03 | Close and open Sandstone | Add and remove apps, choose a folder in one, start again | The same apps, on the same folder | `apps::the_apps_and_their_folders_are_kept` |
 | APP-04 | Keys of apps | G and then K, C, T, P, B | Each opens its page. One that isn't added is offered | `apps::keys_open_apps_and_offer_the_ones_that_are_not_there` |
 | APP-05 | The same key in two places | N in Tasks and in the notes, change keys so that two apps share one | The open app decides. Two actions of one app never share a key | `apps::the_same_key_does_what_the_open_app_says` `apps::two_apps_can_have_the_same_key_and_an_app_and_the_notes_too` |
@@ -613,6 +635,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | KAN-12 | The cards of one person | Give cards to two people, both from two computers at once. Press a face in the bar, and again | The faces are the same for everybody, and both changes stay. Only the cards of that person show, then all of them. Who left the space is off the cards | `people::a_card_is_given_to_people_and_the_board_shows_one_of_them` |
 | KAN-13 | Keep its columns | A folder with one board in it, and all folders with two boards | One board shows with its own columns, and a new card goes there. With more, the usual four, and each board is a press away | `apps::a_board_inside_what_is_shown_keeps_its_columns` |
 | KAN-14 | A large board | 500 cards, alone and beside 10,000 notes. Open it, drag one to another column | It is there at once, moves with the hand, and lies where it was let go | `apps::five_hundred_cards_move_as_fast` |
+| KAN-15 | A card that is late | Give a card a due date six days ago, then one in six days | It says 6 days late in red, then only the day | `apps::a_card_past_its_due_date_says_so` |
 | CAL-01 | Months | Arrows, brackets, Today, T. Look at All notes and come back | The month in the bar is the one on the page, and it is still that one after coming back | `apps::the_calendar_moves_by_months_with_buttons_and_keys` |
 | CAL-02 | Drag to another day | A note with a time | The day changes, the time doesn't, and Undo takes it back | `apps::an_entry_is_dragged_to_another_day_and_keeps_its_hour` |
 | CAL-03 | New event on a day | Press anywhere on a day, or New event, and write "Lunch with Ana at 13:00" | It is on that day at that time, and the calendar stays open. Without a time it is for the whole day | `apps::a_day_starts_a_note_with_that_date` `phone::a_day_of_the_calendar_says_what_is_on_it` |
@@ -633,6 +656,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-18 | A year full of days | 300, 5,000 and 20,000 notes with a day and as many tasks. Open the page, go from month to month, drag a note to another day | It is there at once, moves with the hand, and the note lies where it was let go | `apps::a_year_full_of_days_is_as_fast` |
 | CAL-19 | What was hidden before an update | Hide a folder and Tasks in the Sandstone from before Calendar was made with the kit, update, show the folder, close and open | Both are still hidden after the update, and the folder stays shown | `calendars::what_was_hidden_before_an_update_stays_hidden` |
 | CAL-20 | New event in a folder | Show one folder in the calendar, press New event and write | The event is in that folder | `apps::a_day_in_the_calendar_of_a_folder_puts_it_in_that_folder` |
+| CAL-21 | Hours and long names | Look at a month in a normal window with a long event at 12:30, and at the days before the first and after the last | The name goes on in a second line and the time stands under it. The days of the other months lie on grey and the first of them says which month it is | `apps::the_calendar_says_when_and_which_month` |
 | TASK-01 | Tick a task | In a note that is open and in one that isn't | It is ticked in the note. It stays in the list until the next time | `apps::a_task_is_ticked_in_its_note` `window::a_task_in_the_window` |
 | TASK-02 | Add a task | Write two, then one more with that note open | One note called My tasks has all three | `apps::a_task_without_a_note_goes_to_one_of_its_own` |
 | TASK-03 | Whose tasks | Choose a folder, delete a note | Only from that folder, never from the Trash | `apps::tasks_are_those_of_the_chosen_folder_and_never_from_the_trash` |
@@ -655,6 +679,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TASK-20 | Ticked just now | Tick one, Shift D for what is done, then hide that | The number of open tasks says so at once. It stays until something else is shown, and then it goes | `apps::what_was_just_ticked_goes_when_something_else_is_shown` |
 | TASK-21 | Thousands of tasks | 200, 10,000 in 2,000 notes, 10,000 in as many notes. Open the page, tick one, scroll | It is there at once, ticks at once, and scrolls without a hitch | `apps::thousands_of_tasks_are_as_fast` |
 | TASK-22 | A task written in a folder | Choose a folder in Tasks, write two tasks, then choose All folders and write one | The two are in a note called Tasks in that folder and stay on the page. The page stays at its top when more comes in, and the last one is in My tasks | `apps::a_task_written_in_a_folder_is_in_that_folder` |
+| TASK-23 | Only the box ticks | Press the words of a task in Tasks, close that, press its box | The words open its note over the page and nothing is ticked. The box ticks it | `apps::only_the_box_ticks_a_task_and_its_words_open_it` |
+| TASK-26 | An empty checkbox | A note with a checkbox that has no words, open Tasks | It is in its note and not in Tasks | `apps::an_empty_checkbox_is_not_in_tasks` |
 | ROWS-01 | Sort a table | Each column, twice, then O on a day. Look at All notes and come back. Scroll down, change the date of another note, sort again | Up and down. Notes with nothing in the column are last both ways. It is sorted as it was after coming back. What one looks at stays where it is, and another order begins at its top | `apps::a_table_is_sorted_by_any_column_and_back` |
 | ROWS-02 | Change a note in the table | Status, date, its name | Both are changed, and the name opens the note | `apps::a_table_changes_the_status_and_the_date_of_a_note` |
 | ROWS-03 | An empty folder in the table | New note | It is in that folder | `apps::an_empty_folder_in_the_table_offers_a_note` |
@@ -1124,8 +1150,10 @@ With the real server, as Syncing. A stand-in says who has paid.
 |---|---|---|---|---|
 | NEW-01 | Somebody else writes in a note | Have it closed, on two devices. Let them write, open it on one. Let them write while it is open, and while the window is behind another program | A dot in the list on both devices, and a line beside what is new when it is opened. Then the dot is gone on both. What is written while you look gets no line. What came before you had the notes, and what you wrote yourself, is never new | `news::what_somebody_wrote_is_marked_until_it_is_seen_on_one_device` |
 | NEW-02 | Look at it offline | Open the note without a connection, then connect | The other device hears of it then | `news::seen_without_a_connection_is_told_later` |
-| NEW-03 | The bell | Nothing new. Then a comment and a note for you. Press the bell, press the comment. Later Mark all as seen | The bell has a dot until the list was open on one device. The comment opens its thread. All dots go at once | `news::the_list_of_news` |
+| NEW-03 | The bell | Nothing new. Then a comment and a note for you. Press the bell, press the comment. Later Mark all as read | The bell has a dot until the list was open on one device. The comment opens its thread. All dots go at once | `news::the_list_of_news` |
 | NEW-04 | A task you gave is done | Give somebody a task and leave another for nobody. Let them tick both, press the bell, press the line | The bell only tells of the one you gave, with who did it and in which note. A press goes to it. Who ticked it isn’t told | `news::a_task_that_is_done_is_told_to_who_gave_it` |
+| NEW-05 | The list is easy to read | Open Notifications with new ones, older ones and changed notes | New, Earlier and changed notes each have a heading. Faces, words and times stand under each other, a message is one grey line | `spaces::notifications_stand_under_each_other` |
+| NEW-06 | A task given to you | Be signed in on two computers with Sandstone in the background. Let somebody give you a task, then one more person. Press it in Notifications. Turn the pop-ups off on one computer, let it be taken back and given again | Both computers show a pop-up with the task and its note, once. The one more person is not news for you. The list leads to the task and counts as read on both. Without pop-ups the bell still has it | `news::a_task_given_to_somebody_is_told_to_them`, `unit::plan::tests::it_is_kept_who_got_it_when` |
 
 ## A new device
 

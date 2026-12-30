@@ -57,6 +57,11 @@ impl App {
         std::iter::once(For::Note(h.id)).chain(folders.into_iter().map(For::Folder)).chain([For::Space(self.around(h.space).unwrap_or(0)), For::All]).collect()
     }
 
+    /// The same for the page of an app.
+    pub(crate) fn size_of_page(&self) -> (Size, For) {
+        (self.sizes.0.get(&For::All).map_or(self.prefs.look.size, |n| Size(*n)), For::All)
+    }
+
     /// How large the words of the open note are, and what says so.
     pub fn size_here(&self) -> (Size, For) {
         if !self.sizes.0.is_empty() {

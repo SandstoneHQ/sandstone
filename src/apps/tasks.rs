@@ -74,6 +74,11 @@ pub(crate) fn plan_in(k: Kind) -> Plan {
 }
 
 /// The kinds of the tasks of one note with what is between them, and where each task is in that.
+/// A checkbox that nobody wrote anything beside, such as in a note that is made to be filled in. It is in its note and on no list.
+fn blank(t: &Tick) -> bool {
+    t.data.text.trim().is_empty() && !plan_in(t.data.kind).planned()
+}
+
 pub(crate) fn list(all: &[Tick]) -> (Vec<Kind>, Vec<usize>) {
     let (mut kinds, mut at) = (Vec::with_capacity(all.len()), Vec::with_capacity(all.len()));
     for t in all {
@@ -179,6 +184,7 @@ impl App {
         t.look(now);
         self.saver.known(self.apps.tasks.all.iter().map(|t| t.data.id), self.apps.tasks.all.iter().map(|t| t.note));
         crate::remind::look(self);
+        crate::news::tell(self);
         true
     }
 }
@@ -293,7 +299,7 @@ pub fn on_day(s: &App, id: u64, day: i64, again: bool, now: Now) -> Option<Dated
 
 /// Opens the note of a task, with the caret in it.
 pub fn go(s: &mut App, note: u64, block: u64, tx: &mut Tx) {
-    s.read_note(note, tx);
+    s.look_into(note, tx);
     s.remind.then = Some((note, block));
 }
 
@@ -327,7 +333,7 @@ pub(crate) fn told(s: &App, has: impl Fn(u64) -> bool, all: bool, words: bool, h
     let is_done = |i: usize| real.get(i).copied().unwrap_or(k.seen[i].done);
     k.all.iter().zip(&k.seen).enumerate().filter_map(|(i, (t, x))| {
         if last.0 != t.note { last = (t.note, has(t.note)) }
-        if !last.1 { return None }
+        if !last.1 || blank(t) { return None }
         let (held, done) = (here && k.held.contains_key(&t.data.id), is_done(i));
         // The parts of something open are shown with it, ticked or not.
         if done && !all && !held && x.root.is_none_or(|r| r == i || is_done(r)) { return None }
@@ -406,18 +412,44 @@ pub(crate) fn understood(s: &App, words: &str) -> Option<plan::Said> {
 
 /// The note that gets a task that isn't in one, if it is there.
 pub(crate) fn mine(s: &App) -> Option<&Head> {
-    let ((home, folder), name) = place(s);
+    mine_in(s, shown_folder(s))
+}
+
+fn mine_in(s: &App, of: Option<u64>) -> Option<&Head> {
+    let ((home, folder), name) = place_in(s, of);
     s.notes.iter().filter(|h| h.space == home && h.trashed.is_none() && h.card.is_none() && title(h) == name && (folder.is_none() || h.folder == folder)).min_by_key(|h| h.created)
 }
 
 /// Where a new task goes, and the name of the note there: into the folder that Tasks shows, or it would not be on the page it was written on.
 pub(crate) fn place(s: &App) -> (super::Place, &'static str) {
-    let of = (s.apps.page == super::Page::One(super::Id::Tasks)).then(|| s.page_folder()).flatten().and_then(|f| s.folder(f));
-    of.map_or(((s.home(), None), MINE), |f| ((f.space, Some(f.id)), THERE))
+    place_in(s, shown_folder(s))
+}
+
+/// The one folder that Tasks shows, when it is open.
+fn shown_folder(s: &App) -> Option<u64> {
+    (s.apps.page == super::Page::One(super::Id::Tasks)).then(|| s.page_folder()).flatten()
+}
+
+fn place_in(s: &App, of: Option<u64>) -> (super::Place, &'static str) {
+    of.and_then(|f| s.folder(f)).map_or(((s.home(), None), MINE), |f| ((f.space, Some(f.id)), THERE))
 }
 
 /// Adds a task that isn't in a note.
 pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
+    let of = shown_folder(s);
+    add_in(s, words, of, tx);
+}
+
+/// The same from anywhere, into this folder, and it says where that is.
+pub fn add_from(s: &mut App, words: &str, of: Option<u64>, tx: &mut Tx) {
+    let ((space, folder), name) = place_in(s, of);
+    if !mine_in(s, of).map_or_else(|| s.may_add(space, folder), |h| s.may_edit(h)) { return s.refuse() }
+    add_in(s, words, of, tx);
+    s.ask_tasks();
+    s.say(folder.map_or_else(|| format!("Added to the note {name}"), |f| format!("Added to {}", s.folder_name(Some(f)))), None, tx);
+}
+
+fn add_in(s: &mut App, words: &str, of: Option<u64>, tx: &mut Tx) {
     let mut words = words.trim().to_owned();
     if words.is_empty() {
         return;
@@ -426,14 +458,13 @@ pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
     if let Some(said) = understood(s, &words) {
         words.truncate(said.at);
         plan = said.plan;
-        let me = s.ticker().me;
-        if plan.people().any(|p| p != me) { plan.by = me }
+        plan = plan.signed(&Plan::NONE, s.ticker().me, when::now());
         if plan.day.is_some() { crate::remind::wanted(s) }
     }
     let data = Data::new(Kind::Todo { level: 0, done: false, plan }, words.clone());
     // One note has them all, in each space. It is found by its name, so it can be moved to any folder.
-    let ((space, folder), name) = place(s);
-    if let Some(note) = mine(s).map(|h| h.id) {
+    let ((space, folder), name) = place_in(s, of);
+    if let Some(note) = mine_in(s, of).map(|h| h.id) {
         if s.open.as_ref().is_some_and(|h| h.id == note) {
             let last = s.doc.len() - 1;
             s.doc.insert_after(last, data, tx.clock());
@@ -463,7 +494,7 @@ pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
 
 /// The one that has the keyboard, or the first.
 fn here(s: &App, tx: &Tx) -> Option<u64> {
-    let at = tx.focused_path().and_then(|p| p.split('/').find_map(|p| u64::from_str_radix(p.strip_prefix("tick")?, 16).ok()));
+    let at = tx.focused_path().and_then(|p| p.split('/').rev().find_map(|p| u64::from_str_radix(p.strip_prefix("tick").or_else(|| p.strip_prefix("task"))?, 16).ok()));
     at.or_else(|| plug::first_task(s))
 }
 
@@ -504,7 +535,7 @@ fn from(s: &App, t: Theme, key: String, id: u64, small: bool, live: bool) -> El 
         .child(text(words.clone()).font(if small { theme::UI_SMALL } else { theme::UI_STRONG }).color(if small { t.soft } else { t.ink }).min_w(0.0).shrink().truncate());
     if !live { return b }
     b.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(words).focusable(true).focus_ring(2.0, 0.0, t.ink)
-        .on_press(move |s: &mut App, tx: &mut Tx| s.read_note(id, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
 }
 
 /// The name of a note with its folder, for over its tasks.
@@ -537,12 +568,19 @@ pub(crate) fn one(s: &App, t: Theme, i: usize, level: u8, named: bool, live: boo
     };
     let end = end.or_else(|| (live && s.note(note).is_some_and(|h| s.may_edit(h))).then(|| planned::start(t, note, id, t.phone)));
     let place = named.then(|| from(s, t, format!("of{id:x}"), note, true, live).max_w(200.0));
+    // Only the box ticks. As large as the finger or the pointer needs, around a small box.
+    let b = if live {
+        let reach = if t.phone { 14.0 } else { 6.0 };
+        el().size(17.0, 17.0).child(b).child(el().key(format!("tick{id:x}")).absolute(-reach, -reach).size(17.0 + 2.0 * reach, 17.0 + 2.0 * reach).radius(8.0).hover_fill(t.ink.alpha(0.05))
+            .cursor(rune::Cursor::Pointer).role("checkbox").label(k.data.text.clone()).checked(on).focusable(true).focus_ring(2.0, -2.0, t.ink).preserve_focus_on_press(true)
+            .on_press(move |s: &mut App, tx: &mut Tx| tick(s, id, tx)))
+    } else { b };
     let words = text(k.data.text.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap();
-    let r = row().key(format!("tick{id:x}")).grow(1.0).min_w(0.0).min_h(t.tall(ROW)).py(if t.phone { 11.0 } else { 8.0 }).gap(11.0).items_start()
+    let r = row().key(format!("task{id:x}")).grow(1.0).min_w(0.0).min_h(t.tall(ROW)).py(if t.phone { 11.0 } else { 8.0 }).gap(11.0).items_start()
         .child(el().pt(3.0).child(b)).child(words.grow(1.0));
     let r = if live {
-        r.radius(4.0).cursor(rune::Cursor::Pointer).role("checkbox").label(k.data.text.clone()).checked(on).focusable(true).focus_ring(2.0, -1.0, t.ink).preserve_focus_on_press(true)
-            .on_press(move |s: &mut App, tx: &mut Tx| tick(s, id, tx))
+        r.radius(4.0).cursor(rune::Cursor::Pointer).hover_fill(t.wash).role("button").label(format!("Open {}", k.data.text)).focusable(true).focus_ring(2.0, -1.0, t.ink)
+            .on_press(move |s: &mut App, tx: &mut Tx| go(s, note, id, tx))
     } else { r };
     let r = if live && s.note(note).is_some_and(|h| s.may_edit(h)) {
         let words = k.data.text.clone();
@@ -575,7 +613,7 @@ pub(crate) struct Open {
 /// Those of some notes. The parts of one with a day go by that, unless they are for somebody.
 pub(crate) fn open_in(s: &App, has: impl Fn(u64) -> bool) -> Vec<Open> {
     let (k, now) = (&s.apps.tasks, s.wall());
-    k.all.iter().zip(&k.seen).enumerate().filter(|(i, (t, x))| has(t.note) && (!x.done || k.held.contains_key(&t.data.id))
+    k.all.iter().zip(&k.seen).enumerate().filter(|(i, (t, x))| has(t.note) && !blank(t) && (!x.done || k.held.contains_key(&t.data.id))
         && (x.root.is_none_or(|r| r == *i) || plan_in(k.kind(*i)).people().next().is_some())).map(|(i, (_, x))| {
         let p = plan_in(k.kind(i));
         Open { at: i, day: p.due(now.day()), minute: p.minute, who: x.who, late: matches!(p.stands(now), Stands::Late(_)), done: x.done, repeats: p.every.is_some() }
@@ -592,9 +630,9 @@ pub(crate) fn words(s: &App, i: usize) -> String {
 }
 
 /// The first of them, for a picture of the page.
-pub fn some(s: &App, t: Theme, n: usize) -> El {
+pub fn some(s: &App, t: Theme, n: usize, w: f32) -> Option<El> {
     let has: HashSet<u64> = s.notes_in(None).map(|h| h.id).collect();
     let mut all = open_in(s, |n| has.contains(&n));
     all.sort_by_key(|x| (x.day.unwrap_or(i32::MAX), x.minute.unwrap_or(1440), x.at));
-    col().w(560.0).children(all.iter().take(n).map(|x| one(s, t, x.at, 0, true, false)))
+    (!all.is_empty()).then(|| col().w(w).children(all.iter().take(n).map(|x| one(s, t, x.at, 0, true, false))))
 }

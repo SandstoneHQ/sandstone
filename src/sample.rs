@@ -311,7 +311,7 @@ fn is_alone() -> bool {
 
 /// A task in a picture of the app without a server is for nobody, and nobody else ticked it.
 fn own(p: Plan) -> Plan {
-    if is_alone() { Plan { who: Plan::NONE.who, by: 0, done: p.done.map(|d| (d.0, 0)), ..p } } else { p }
+    if is_alone() { Plan { who: Plan::NONE.who, given: Plan::NONE.given, by: 0, done: p.done.map(|d| (d.0, 0)), ..p } } else { p }
 }
 
 pub fn leave_all(s: &mut App) {
@@ -1201,6 +1201,8 @@ pub const SCENES: &[Scene] = &[
     ("light-private-share", |s| { light(s); let (_, x) = hidden(s); let n = s.notes.iter().find(|h| h.space == Some(x)).unwrap().id; share(s, What::Note(n), "") }),
     ("light-reader-share", |s| { light(s); let (id, _) = as_member(s, Level::Read); let n = s.notes.iter().find(|h| h.space == Some(id)).unwrap().id; share(s, What::Note(n), "") }),
     ("light-space-letters", |s| { light(s); lettered(s) }),
+    ("light-safe-code", |s| { light(s); lettered(s); s.over = Some(Over::Safe(Box::new(crate::safe::Safe { step: crate::safe::Step::Code { public: some_key(6), of: Some(("Vesna".into(), 1)) }, ..Default::default() }))) }),
+    ("dark-safe-code", |s| { dark(s); lettered(s); s.over = Some(Over::Safe(Box::new(crate::safe::Safe { step: crate::safe::Step::Code { public: some_key(6), of: None }, ..Default::default() }))) }),
     ("dark-space-letters", |s| { dark(s); lettered(s) }),
     ("dark-space-people", |s| { dark(s); let id = together(s); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.open = Some(3) } }),
     ("light-agents", |s| { light(s); agents(s, Tab2::Who) }),
@@ -1243,6 +1245,12 @@ pub const SCENES: &[Scene] = &[
     ("light-folder-views", |s| { light(s); s.go(Scope::Folder(2)) }),
     ("light-folder-calendar", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()) }),
     ("light-kanban-about", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.menu = Some(Menu::About { app: Id::Kanban, at: At::Key("app-more".into()) }) }),
+    ("light-peek-board", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.look_into(1, &mut Tx::default()) }),
+    ("dark-peek-board", |s| { dark(s); together(s); page(s, Page::One(Id::Kanban)); s.look_into(1, &mut Tx::default()) }),
+    ("light-peek-calendar", |s| { light(s); page(s, Page::One(Id::Calendar)); s.look_into(104, &mut Tx::default()) }),
+    ("dark-peek-calendar", |s| { dark(s); page(s, Page::One(Id::Calendar)); s.look_into(3, &mut Tx::default()) }),
+    ("light-peek-tasks", |s| { light(s); together(s); page(s, Page::One(Id::Tasks)); s.look_into(2, &mut Tx::default()) }),
+    ("light-peek-more", |s| { light(s); page(s, Page::One(Id::Table)); s.look_into(1, &mut Tx::default()); s.menu = Some(Menu::More { at: At::Key("more".into()) }) }),
     ("light-kanban-all", |s| { light(s); page(s, Page::One(Id::Kanban)) }),
     ("light-kanban-drop", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.apps.drop = Some(Drop::Lane(2, Some(104))) }),
     ("light-kanban-column", |s| {

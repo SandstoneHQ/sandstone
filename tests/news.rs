@@ -168,7 +168,7 @@ fn the_list_of_news() {
     assert!(!news::unread(a.app()));
     b.p.click("news");
     b.p.wait(0.3);
-    assert!(b.says("assigned you") && b.says("Is it two?") && b.says("Changed since your last visit"));
+    assert!(b.says("assigned you") && b.says("Is it two?") && b.says("Notes that changed since your last visit"));
     until(&mut [&mut b, &mut c], "read on both", |d| d.iter().all(|d| !news::unread(d.app())));
     // To the thread it is about.
     let at = if b.p.rt.elements().iter().any(|e| e.key.as_deref() == Some("news0") && e.label.as_deref().is_some_and(|l| l.contains("gave"))) { "news1" } else { "news0" };
@@ -222,8 +222,62 @@ fn a_task_that_is_done_is_told_to_who_gave_it() {
     a.p.click("news");
     a.p.wait(0.3);
     let row = a.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
-    assert_eq!(row, "New. bo did one");
+    assert_eq!(row, "New. bo completed one");
     assert!(a.says("In Ours") && !news::unread(a.app()));
     a.p.click("news0");
     until(&mut [&mut a], "at the task", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(d[0].app().doc.blocks()[1].id));
+}
+
+#[test]
+fn a_task_given_to_somebody_is_told_to_them() {
+    use sandstone::doc::Data;
+    let Some(s) = Server::start("news-task") else { return };
+    let (mut a, mut b, mut c) = three(&s);
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.remind.trying = true }
+    let (ours, bo) = (named(&a, "Ours"), b.app().me().unwrap().id);
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.rt.state.open_note(ours);
+    until(&mut [&mut a], "it is open", |d| d[0].app().doc.len() == 4 && d[0].app().open.as_ref().unwrap().id == ours);
+    a.p.rt.update(move |s, tx| {
+        let id = s.doc.blocks()[1].id;
+        s.doc.set_kinds(&[(id, Data::new(Kind::Todo { level: 0, done: false, plan: sandstone::plan::Plan::NONE }, "").kind)], tx.clock());
+        s.changed(tx);
+        s.save_now();
+    });
+    let has = |d: &Device| d.app().apps.tasks.all.iter().any(|t| t.note == ours);
+    until(&mut [&mut a, &mut b, &mut c], "all have the task", |d| d.iter().all(|d| has(d)));
+    let block = a.app().apps.tasks.all.iter().find(|t| t.note == ours).unwrap().data.id;
+    // Nobody looks at Sandstone on Bo's two computers.
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(bo, true); }));
+    until(&mut [&mut a, &mut b, &mut c], "Bo hears of it on both", |d| d[1..].iter().all(|d| !d.app().news.said.is_empty()));
+    assert_eq!(b.app().news.said, [("ana assigned you a task".to_owned(), "one\nIn Ours".to_owned())]);
+    assert_eq!([&a, &b, &c].map(|d| (news::unread(d.app()), d.app().news.said.len())), [(false, 0), (true, 1), (true, 1)]);
+    // One more person gets it, which isn't new for Bo.
+    let at = |d: &Device, who: i64| match d.app().apps.tasks.all.iter().find(|t| t.data.id == block).unwrap().data.kind { Kind::Todo { plan, .. } => plan, _ => panic!("a task") }.got(who);
+    let first = at(&b, bo).expect("the time is kept");
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(999, true); }));
+    until(&mut [&mut a, &mut b, &mut c], "somebody else has it too", |d| d.iter().all(|d| at(d, 999).is_some_and(|x| x > first)));
+    assert_eq!((at(&b, bo), b.app().news.said.len()), (Some(first), 1));
+    // In the list, which counts for both computers, and from there to the task.
+    b.p.click("news");
+    b.p.wait(0.3);
+    let row = b.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
+    assert_eq!(row, "New. ana assigned you the task one");
+    b.p.click("news0");
+    until(&mut [&mut b, &mut c], "at the task", |d| !news::unread(d[1].app()) && d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
+    // Pop-ups are turned off on one of them, where the bell still has it.
+    c.p.click("news");
+    c.p.wait(0.3);
+    c.p.click("news-system");
+    c.p.key(Key::Escape);
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(bo, false); }));
+    until(&mut [&mut a, &mut b, &mut c], "it is taken back", |d| d.iter().all(|d| at(d, bo).is_none()));
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(bo, true); }));
+    until(&mut [&mut a, &mut b, &mut c], "given again", |d| d[1].app().news.said.len() == 2 && news::unread(d[2].app()));
+    assert_eq!(c.app().news.said.len(), 1);
+    // A pop-up leads to the task as well.
+    c.p.rt.update(move |s, tx| { news::answer(s, &format!("news.task.{ours:x}.{block:x}"), tx); });
+    until(&mut [&mut c], "at the task too", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
 }

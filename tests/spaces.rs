@@ -483,3 +483,44 @@ fn importing_is_in_the_menu_at_the_top() {
     p.frames(2);
     assert!(p.rt.state.menu.is_none() && matches!(p.rt.state.over, Some(sandstone::over::Over::Bring(_))));
 }
+
+fn scene(name: &str) -> Page {
+    let mut p = Page::new(sample::app());
+    let f = sample::SCENES.iter().find(|x| x.0 == name).unwrap().1;
+    p.rt.update(move |s, _| f(s));
+    p.frames(5);
+    p
+}
+
+#[test]
+fn a_security_code_has_a_window_of_its_own() {
+    let mut p = scene("light-space-letters");
+    let there = |p: &Page, key: &str| p.rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting);
+    assert!(!there(&p, "safe-letters"), "it isn't between the names");
+    p.click("person-code");
+    p.frames(5);
+    let code = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("safe-letters")).and_then(|e| e.label).unwrap();
+    // Each four stand on their own, in the order of the code.
+    let parts: Vec<String> = code.split('-').map(str::to_owned).collect();
+    assert!(parts.len() == 6 && parts.iter().all(|x| x.len() == 4), "{code}");
+    for x in &parts { assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some(x.as_str())), "{x}") }
+    p.click("safe-done");
+    p.frames(5);
+    assert!(there(&p, "person-code") || p.rt.elements().iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("person"))), "back at the people");
+}
+
+#[test]
+fn notifications_stand_under_each_other() {
+    let mut p = scene("light-news");
+    p.wait(0.5);
+    let all = p.rt.elements();
+    let rows: Vec<_> = all.iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("news") && k[4..].parse::<usize>().is_ok() || k.starts_with("changed"))).collect();
+    assert!(rows.len() >= 6);
+    for w in rows.windows(2) { assert!(w[1].rect[1] >= w[0].rect[1] + w[0].rect[3] - 0.5 && w[0].rect[0] == w[1].rect[0], "one under the other") }
+    // The times end at the same place.
+    let time = |r: &[f32; 4]| all.iter().filter(|e| e.text.is_some() && e.rect[1] >= r[1] && e.rect[1] + e.rect[3] <= r[1] + r[3] + 0.5 && e.rect[0] > r[0] + r[2] * 0.7 && e.rect[0] + e.rect[2] <= r[0] + r[2] && e.path.contains("news-all")).map(|e| e.rect[0] + e.rect[2]).fold(0.0, f32::max);
+    let ends: Vec<f32> = rows.iter().map(|r| time(&r.rect)).collect();
+    assert!(ends.iter().all(|x| (x - ends[0]).abs() < 1.5), "{ends:?}");
+    let says = |w: &str| all.iter().any(|e| e.text.as_deref() == Some(w));
+    assert!(says("New") && says("Earlier") && says("Notifications"));
+}

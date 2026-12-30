@@ -39,7 +39,7 @@ impl Health {
     }
 
     pub fn name(self) -> &'static str {
-        match self { Health::Unsaid => "", Health::Fine => "Fine", Health::Careful => "Careful", Health::Stuck => "Stuck" }
+        match self { Health::Unsaid => "", Health::Fine => "On track", Health::Careful => "At risk", Health::Stuck => "Blocked" }
     }
 
     fn color(self, t: Theme) -> Color {
@@ -79,10 +79,12 @@ pub struct Facts {
     pub open: usize,
     /// How many are late, with those that wait for somebody.
     pub late_all: usize,
-    pub late: Vec<usize>,
+    pub late: Vec<Thing>,
     /// What is for a guest, or for whoever looks when they are one.
     pub waits: Vec<(i64, Vec<usize>)>,
     pub next: Vec<(i32, Thing)>,
+    /// Tasks that nobody gave a day.
+    pub free: Vec<usize>,
 }
 
 impl App {
@@ -150,10 +152,12 @@ pub fn facts(s: &App, folder: u64) -> Facts {
     let heads: HashMap<u64, &Head> = s.notes_in(Some(folder)).map(|h| (h.id, h)).collect();
     let guests: HashSet<i64> = s.folder(folder).into_iter().flat_map(|f| s.guests_of(folder, f.space, Some(folder))).map(|g| g.0.id).collect();
     let dates: Vec<(i32, u16, u64)> = heads.values().filter_map(|h| h.date.map(|d| (i32::try_from(d.day).unwrap_or(0), d.minute.unwrap_or(0), h.id))).collect();
-    let mut next: Vec<(i32, u16, Thing)> = dates.iter().filter(|d| d.0 >= today).map(|d| (d.0, d.1, Thing::Note(d.2))).collect();
+    let done = |id: &u64| heads.get(id).and_then(|h| s.column(h)).is_some_and(|c| c.stage == crate::stage::Stage::Done);
+    let mut late: Vec<(i32, Thing)> = heads.values().filter(|h| crate::details::late(s, h)).filter_map(|h| Some((i32::try_from(h.date?.day).ok()?, Thing::Note(h.id)))).collect();
+    out.late_all = late.len();
+    let mut next: Vec<(i32, u16, Thing)> = dates.iter().filter(|d| d.0 >= today && !done(&d.2) && !late.iter().any(|l| l.1 == Thing::Note(d.2))).map(|d| (d.0, d.1, Thing::Note(d.2))).collect();
     let mut last = None;
     let mut waits: HashMap<i64, Vec<(i32, usize)>> = HashMap::new();
-    let mut late = Vec::new();
     for x in tasks::open_in(s, |n| heads.contains_key(&n)) {
         out.open += usize::from(!x.done);
         out.late_all += usize::from(x.late && !x.done);
@@ -162,15 +166,18 @@ pub fn facts(s: &App, folder: u64) -> Facts {
         if let Some(who) = x.who.iter().find(|p| guests.contains(p)) {
             waits.entry(*who).or_default().push((day, x.at));
         } else if x.late {
-            late.push((day, x.at));
+            late.push((day, Thing::Task(x.at)));
         } else if let Some(d) = x.day {
             next.push((d, x.minute.unwrap_or(1440), Thing::Task(x.at)));
+        } else {
+            out.free.push(x.at);
         }
     }
     next.sort_by_key(|x| (x.0, x.1, match x.2 { Thing::Note(id) => (0, id), Thing::Task(i) => (1, i as u64) }));
     out.next = next.into_iter().map(|x| (x.0, x.2)).collect();
     let sorted = |mut v: Vec<(i32, usize)>| { v.sort_unstable(); v.into_iter().map(|x| x.1).collect::<Vec<_>>() };
-    out.late = sorted(late);
+    late.sort_by_key(|x| (x.0, match x.1 { Thing::Note(id) => (0, id), Thing::Task(i) => (1, i as u64) }));
+    out.late = late.into_iter().map(|x| x.1).collect();
     out.waits = waits.into_iter().map(|(who, v)| (who, sorted(v))).collect();
     out.waits.sort_by_cached_key(|(who, _)| (!s.is_me(*who), s.called(*who).to_lowercase(), *who));
     // What is in the calendar says more about when it ends than a task does.
@@ -213,12 +220,23 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     let now = f.project.unwrap_or(Health::Unsaid);
     let health = row().pt(8.0).gap(6.0).items_center().flex_wrap().children(HEALTH.into_iter().filter(|h| may || *h == now).map(|h| chip(t, id, h, h == now, may)));
     head = head.children((may || now != Health::Unsaid).then_some(health));
+    if s.may_add(f.space, Some(id)) {
+        head = head.child(row().w_full().pt(12.0).gap(8.0).flex_wrap()
+            .children(s.has_app(Id::Tasks).then(|| ui::outline_with(t, "project-task", &icons::PLUS, "Task").label("New task").on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::Task(Some(id)), At::Key("project-task".into()), tx))))
+            .children(s.has_app(Id::Calendar).then(|| ui::outline_with(t, "project-event", &icons::PLUS, "Event").label("New event").on_press(move |s: &mut App, tx: &mut Tx| apps::calendar::ask(s, Some(id), At::Key("project-event".into()), tx))))
+            .children(s.has_app(Id::Kanban).then(|| ui::outline_with(t, "project-card", &icons::PLUS, "Card").label("New card").on_press(move |s: &mut App, tx: &mut Tx| apps::lanes::add_from(s, Some(id), tx))))
+            // A phone has a button for that at the bottom.
+            .children((!t.phone).then(|| ui::outline_with(t, "project-note", &icons::PLUS, "Note").label("New note").on_press(move |s: &mut App, tx: &mut Tx| if let Some(at) = s.folder(id).map(|f| (f.space, Some(id))) { s.note_at(at, |_| (), tx) }))));
+    }
     let mut page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head);
     let part = |name: String, red: bool| el().w_full().pt(26.0).pb(4.0).child(text(name.clone()).font(theme::UI_PART).color(if red { t.red } else { t.ink }).role("heading"));
     let more = |n: usize, key: &'static str| (n > MOST).then(|| ui::plain(t, key, &format!("{} more", n - MOST)).ml(-12.0)
         .on_press(move |s: &mut App, tx: &mut Tx| if s.has_app(Id::Tasks) { apps::show_in(s, Id::Tasks, id, tx) } else { s.open_app(Id::Tasks, tx) }));
     if !x.late.is_empty() {
-        page = page.child(part("Late".into(), true)).children(x.late.iter().take(MOST).map(|i| tasks::line(s, t, *i))).children(more(x.late.len(), "more-late"));
+        page = page.child(part("Late".into(), true)).children(x.late.iter().take(MOST).map(|n| match n {
+            Thing::Task(i) => tasks::line(s, t, *i),
+            Thing::Note(id) => event(s, t, *id, None),
+        })).children(more(x.late.len(), "more-late"));
     }
     for (who, all) in &x.waits {
         let name = if s.is_me(*who) { "For you".into() } else { format!("Waiting for {}", s.called(*who)) };
@@ -227,8 +245,11 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     if !x.next.is_empty() {
         page = page.child(part("Next".into(), false)).children(x.next.iter().take(MOST).map(|(d, n)| match n {
             Thing::Task(i) => tasks::line(s, t, *i),
-            Thing::Note(id) => event(s, t, *id, *d),
+            Thing::Note(id) => event(s, t, *id, Some(*d)),
         })).children(more(x.next.len(), "more-next"));
+    }
+    if !x.free.is_empty() {
+        page = page.child(part(if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() { "Tasks" } else { "Without a day" }.into(), false)).children(x.free.iter().take(MOST).map(|i| tasks::line(s, t, *i))).children(more(x.free.len(), "more-free"));
     }
     let columns = board(s, t, id);
     let some = columns.is_some();
@@ -247,8 +268,8 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
             page = page.child(text(format!("{} {} this page too.", both(&names), if names.len() == 1 { "sees" } else { "see" })).font(theme::UI_SMALL).color(t.soft).w_full().wrap().pt(8.0));
         }
     }
-    if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && !some && files.is_empty() && s.apps.tasks.read {
-        page = page.child(text("Add a date to a note or a task, and it shows up here.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(22.0));
+    if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && x.free.is_empty() && !some && files.is_empty() && s.apps.tasks.read {
+        page = page.child(text("Nothing here yet. Add a task, an event or a card, and it shows up on this page.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(22.0));
     }
     apps::scroll(row().w_full().justify_center().child(page))
 }
@@ -261,16 +282,20 @@ fn chip(t: Theme, id: u64, h: Health, on: bool, may: bool) -> El {
         .on_press(move |s: &mut App| s.change_folder(id, |f| f.project = Some(if f.project == Some(h) { Health::Unsaid } else { h })))
 }
 
-/// A note with a date, as wide as a task.
-fn event(s: &App, t: Theme, id: u64, day: i32) -> El {
+/// A note with a date, as wide as a task. Without a day it is a card that is late.
+fn event(s: &App, t: Theme, id: u64, day: Option<i32>) -> El {
     let Some(h) = s.note(id) else { return el() };
     let name = title(h).to_owned();
     let at = h.date.and_then(|d| d.minute).map(|m| format!(", {}", when::clock(m))).unwrap_or_default();
+    let card = s.column(h).is_some() && s.has_app(Id::Kanban);
+    let when = match (day, h.date) { (Some(d), _) => format!("{}{at}", words(d, s)), (None, Some(d)) => crate::details::late_words(s, d), _ => String::new() };
+    let given = crate::given::on(s, h);
     let r = row().key(format!("event{id:x}")).w_full().min_h(t.tall(38.0)).gap(11.0).items_center().radius(4.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer)
-        .role("button").label(name.clone()).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.read_note(id, tx))
-        .child(el().size(17.0, 17.0).center().child(icon(&icons::CALENDAR, 16.0).color(t.soft)))
+        .role("button").label(name.clone()).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
+        .child(el().size(17.0, 17.0).center().child(icon(if card { &icons::KANBAN } else { &icons::CALENDAR }, 16.0).color(t.soft)))
         .child(text(name).font(theme::UI_LINE).color(t.ink).grow(1.0).min_w(0.0).truncate())
-        .child(text(format!("{}{at}", words(day, s))).font(theme::UI_SMALL).color(t.soft).pr(6.0));
+        .children((!given.is_empty()).then(|| crate::given::faces(s, t, t.paper, &given, 20.0, 3).shrink_by(0.0)))
+        .child(text(when).font(theme::UI_SMALL).color(if day.is_none() { t.red } else { t.soft }).pr(6.0));
     col().w_full().child(r).child(ui::hair(t))
 }
 
@@ -322,7 +347,7 @@ pub fn strip(s: &App, t: Theme) -> Option<El> {
     let f = s.folder(id).filter(|f| t.phone && f.project.is_some())?;
     let x = facts(s, id);
     let h = f.project.unwrap_or(Health::Unsaid);
-    let said = x.end.map_or("How it goes".to_owned(), |d| left(d, s.wall().day()));
+    let said = x.end.map_or("Project page".to_owned(), |d| left(d, s.wall().day()));
     Some(el().w_full().px(20.0).pb(8.0).child(row().key("project-open").w_full().h(48.0).px(14.0).gap(9.0).items_center().radius(12.0).fill(t.wash).press_fill(t.chosen)
         .role("button").label(format!("About {}", f.name)).focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.visit(Page::Project(id), tx))
         .children((h != Health::Unsaid).then(|| dot(h.color(t), 9.0)))
@@ -335,13 +360,23 @@ pub fn strip(s: &App, t: Theme) -> Option<El> {
 pub fn back(s: &App, t: Theme) -> Option<El> {
     let Scope::Folder(id) = s.scope else { return None };
     // Over the note there is one already when it was opened from there.
-    (!t.phone && s.is_project(id) && !crate::way::leads_to_project(s, id)).then(|| list::lit(list::tool("project-page", &icons::FLAG, "How it goes", t), s.apps.page == Page::Project(id), t).mr(-6.0)
+    (!t.phone && s.is_project(id) && !crate::way::leads_to_project(s, id)).then(|| list::lit(list::tool("project-page", &icons::FLAG, "Project page", t), s.apps.page == Page::Project(id), t).mr(-6.0)
         .on_press(move |s: &mut App| show(s, id)))
 }
 
-/// In the sidebar, once there is one.
+/// The project whose page is on the screen.
+pub fn on(s: &App) -> Option<u64> {
+    if let Page::Project(id) = s.apps.page { Some(id) } else { None }
+}
+
+/// The button over all of them.
+pub fn new_button(s: &App, t: Theme) -> El {
+    let space = s.home();
+    ui::outline(t, "new-project", "New project").h(t.tap(30.0)).on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::NewProject(space), At::Key("new-project".into()), tx))
+}
+
+/// In the sidebar.
 pub fn side(s: &App, t: Theme) -> Option<El> {
-    s.projects().next()?;
     let on = s.apps.page == Page::Projects && !t.phone;
     let r = crate::side::frame(t, "side-projects".into()).role("button").label("Projects").focusable(true).focus_ring(2.0, -2.0, t.ink)
         .on_press(|s: &mut App, tx: &mut Tx| s.visit(Page::Projects, tx))
@@ -378,14 +413,14 @@ pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
             .on_press(move |s: &mut App, tx: &mut Tx| if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), tx) } else { s.go(Scope::Folder(id)) });
         col().w_full().child(if t.phone { r.press_fill(t.wash) } else { r.hover_fill(t.wash) }).child(ui::hair(t))
     }).collect::<Vec<_>>();
-    let none = all.is_empty().then(|| text("No projects in this space. Any folder can be one: open its menu and choose Show as a project.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(20.0));
+    let none = all.is_empty().then(|| text("A project is a folder with a page of its own. The page shows what is late, what comes next, the tasks, files and people.\n\nPress New project to start one. To turn a folder you have into a project, open its menu and choose Turn into a project.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(20.0));
     apps::scroll(row().w_full().justify_center().child(col().w(w).pt(if t.phone { 0.0 } else { 14.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).children(rows).children(none)))
 }
 
 /// For the menu of a folder.
 pub fn folder_row(s: &App, t: Theme, id: u64) -> El {
     let on = s.is_project(id);
-    popup::act("m-project", &icons::FLAG, if on { "Show as notes only" } else { "Show as a project" }, t, move |s, _| {
+    popup::act("m-project", &icons::FLAG, if on { "Turn back into a folder" } else { "Turn into a project" }, t, move |s, _| {
         s.change_folder(id, |f| f.project = (!on).then_some(Health::Unsaid));
         if on { s.look_again() } else { s.go(Scope::Folder(id)) }
     })

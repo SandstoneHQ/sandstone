@@ -285,7 +285,7 @@ impl Asks {
                 if self.needs(&Want::People { change: false }, "").is_err() { self.reads()? }
                 let (n, id) = (hex(&note()).ok_or("There is no such note.")?, self.id.clone());
                 self.app(move |s, who, tx| match s.note(n).filter(|h| s.note_level(who, h) >= Level::Read || h.card.is_some() && s.plug_people(&id, h.space) >= Level::Read) {
-                    Some(_) => { s.read_note(n, tx); Ok(Value::Null) }
+                    Some(_) => { s.look_into(n, tx); Ok(Value::Null) }
                     None => Err("There is no such note.".to_owned()),
                 })?
             }

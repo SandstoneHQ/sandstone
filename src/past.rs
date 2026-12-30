@@ -28,6 +28,7 @@ pub struct Past {
 
 /// The clock in the bar.
 pub fn open(s: &mut App, tx: &mut Tx) {
+    crate::peek::whole(s, tx);
     if s.past.is_some() {
         return close(s, tx);
     }
@@ -190,7 +191,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let n = p.times.len();
     let label = p.times.get(p.at).map_or_else(|| "Now".to_owned(), |x| said(*x, when::now(), s.offset));
     let part = p.at as f32 / n as f32;
-    let pane = s.pane.get();
+    let pane = s.paper_w();
     let w = W.min(pane - 24.0);
     // What is beside the line: Done, the date, Restore and the gaps.
     let line = w - 16.0 - 62.0 - 118.0 - 82.0 - 36.0;
