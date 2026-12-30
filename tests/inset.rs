@@ -267,9 +267,12 @@ fn a_dated_note_moves_to_another_day_inside_the_note() {
 fn a_day_makes_a_note_in_the_folder_of_the_month() {
     let (mut p, b) = with(Id::Calendar, HOUSES);
     let today = when::today(p.rt.state.offset);
+    let here = p.rt.state.chosen();
     p.click(&format!("{b:x}-day{today}"));
+    p.typed("Paint the shed\n");
     p.frames(3);
-    let h = p.rt.state.note(p.rt.state.chosen().unwrap()).unwrap();
+    assert_eq!(p.rt.state.chosen(), here, "the note with the month stays open");
+    let h = p.rt.state.notes.iter().find(|h| h.title == "Paint the shed").expect("it is made");
     assert_eq!((h.folder, h.date.map(|d| d.day)), (Some(HOUSES), Some(today)));
 }
 

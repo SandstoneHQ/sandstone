@@ -212,7 +212,7 @@ pub fn view(s: &App, w: &Win, t: Theme, win: (f32, f32)) -> El {
         row().w_full().mt(18.0).px(14.0).py(12.0).gap(11.0).items_start().radius(10.0).border(1.0, t.yellow).role("note")
             .child(icon(&icons::NOTICE, 18.0).color(t.yellow).mt(1.0))
             .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text("We haven\u{2019}t looked at this one").font(theme::UI_ON).color(t.ink))
-                .child(text("Only add it if you made it, or trust whoever gave it to you. It runs in a sealed box and can only do what you turn on here.").font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
+                .child(text("Only add it if you made it, or trust whoever gave it to you. It can only do what you turn on here.").font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
     });
     let checked = (w.from == From::Checked).then(|| ui::small(t, "Somebody else made this, not us. We looked at it and found nothing bad in it, which is no guarantee.").w_full().wrap().pt(14.0));
     // One list of places, under the first that needs it.

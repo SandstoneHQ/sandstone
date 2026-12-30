@@ -232,8 +232,8 @@ pub fn bell(s: &App, t: Theme) -> Option<El> {
         return None;
     }
     let (on, new) = (matches!(s.menu, Some(Menu::News { .. })), unread(s));
-    let b = lit(tool("news", &icons::BELL, "News", t), on, t).on_press(open);
-    Some(if new { b.label("News, something is new").child(el().absolute(if t.phone { 23.0 } else { 18.0 }, if t.phone { 10.0 } else { 4.0 }).size(9.0, 9.0).radius(4.5).fill(t.accent).border(1.5, if t.phone { t.paper } else { t.bg })) } else { b })
+    let b = lit(tool("news", &icons::BELL, "Notifications", t), on, t).on_press(open);
+    Some(if new { b.label("Notifications, something is new").child(el().absolute(if t.phone { 23.0 } else { 18.0 }, if t.phone { 10.0 } else { 4.0 }).size(9.0, 9.0).radius(4.5).fill(t.accent).border(1.5, if t.phone { t.paper } else { t.bg })) } else { b })
 }
 
 /// The dot of the bell, on the button that brings the sidebar back.
@@ -299,8 +299,8 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
             });
         }
         let (what, words, root) = match o.what {
-            What::Said { root, words, answer } => (if answer { "answered in" } else { "on" }, Some(words), Some(root)),
-            What::Given | What::Done { .. } => ("gave you", None, None),
+            What::Said { root, words, answer } => (if answer { "replied in" } else { "commented on" }, Some(words), Some(root)),
+            What::Given | What::Done { .. } => ("assigned you", None, None),
         };
         let top = vec![(s.called(o.by), true), (what.to_owned(), false), (o.name, true)];
         line(format!("news{i}"), o.by, top, o.at, o.at > was, words).on_press(move |s: &mut App, tx: &mut Tx| go(s, o.item, root, tx))
@@ -320,12 +320,12 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
             .child(text("Nothing new").font(theme::UI_STRONG).color(t.ink))
             .child(text("Comments, shared notes and tasks that are done").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
     });
-    menu::sheet(t).w(380.0).role("dialog").label("News")
+    menu::sheet(t).w(380.0).role("dialog").label("Notifications")
         .children(empty)
         .child(col().key("news-all").w_full().max_h(460.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full()
             .children(news)
             .children((some && !none).then(|| menu::line(t)))
-            .children(some.then(|| head("Changed since you looked")))
+            .children(some.then(|| head("Changed since your last visit")))
             .children(changed)
             .children((more > 0).then(|| row().w_full().h(30.0).px(9.0).items_center().child(text(format!("and {more} more, with a dot in the list")).font(theme::UI_SMALL).color(t.soft))))))
         .children(some.then(|| menu::line(t)))

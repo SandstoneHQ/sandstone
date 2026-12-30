@@ -205,7 +205,7 @@ fn added(s: &mut App, email: &str, tx: &mut Tx) {
     if let Some(a) = at(s) { *a = Account::at(Step::Home, "") }
     if let Some(m) = &mut s.sync.me && !m.emails.iter().any(|e| e == email) { m.emails.push(email.to_owned()) }
     look(s);
-    s.say(format!("{email} is yours here too"), None, tx);
+    s.say(format!("{email} is added to your account"), None, tx);
 }
 
 fn drop_email(s: &mut App, email: String) {
@@ -355,7 +355,7 @@ fn leave_other(s: &mut App, id: i64) {
     ask(s, "DELETE", format!("/devices/{id}"), None, move |s, _, tx| {
         let name = s.sync.devices.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default();
         s.sync.devices.retain(|d| d.id != id);
-        s.say(format!("{name} is signed out. It gets nothing new, and keeps the notes that were on it"), None, tx);
+        s.say(format!("{name} is signed out. Notes already on it stay there, but no new ones arrive"), None, tx);
     });
 }
 
@@ -398,16 +398,16 @@ pub fn state(s: &App) -> State {
             else { say(Some(&icons::CHECK), "Saved", "Your notes are safe here, and you can use every app for free.", false) };
     }
     if s.sync.held.dark {
-        return say(Some(&icons::KEY), "Locked", "Your notes are encrypted, and this device can\u{2019}t open them yet. What you write here is safe, and syncs once the device is let in.", false);
+        return say(Some(&icons::KEY), "Locked", "Your notes are encrypted, and this device can\u{2019}t open them yet. What you write here is safe, and syncs once you approve this device.", false);
     }
     match s.sync.now {
         Now::Offline | Now::Connecting if s.sync.away => say(Some(&icons::NET), "Offline", "Keep writing. Everything is on this device and will sync when you are back.", false),
-        Now::Catching if s.notes.len() < 5 => say(Some(&icons::RENEW), "Getting your notes", "They come in one after another. You can read and write meanwhile.", false),
-        Now::Catching | Now::Connecting | Now::Offline => say(Some(&icons::RENEW), "Syncing", "Hearing what changed on your other devices.", false),
+        Now::Catching if s.notes.len() < 5 => say(Some(&icons::RENEW), "Getting your notes", "They show up here as they download. You can keep writing.", false),
+        Now::Catching | Now::Connecting | Now::Offline => say(Some(&icons::RENEW), "Syncing", "Checking your other devices for changes.", false),
         Now::Here if s.sync.late && s.sync.left == 0 => say(Some(&icons::RENEW), "Syncing", if s.sync.files == 1 { "Sending a picture or file. It is safe on this device." } else { "Sending pictures and files. They are safe on this device." }, false),
         Now::Here if s.sync.late => say(Some(&icons::RENEW), "Syncing", "Sending what you wrote.", false),
         Now::Here if !me.plus => say(Some(&icons::CHECK), "Synced", "What you share is in sync. Your own notes are only on this device.", false),
-        Now::Here => say(Some(&icons::CHECK), "Synced", "Every note is on this device, with a copy in sync.", false),
+        Now::Here => say(Some(&icons::CHECK), "Synced", "Every note is on this device and synced.", false),
     }
 }
 
@@ -507,7 +507,7 @@ fn kept(s: &App, t: Theme) -> El {
         })
     };
     if s.sync.trouble == Some(Trouble::Old) {
-        return body.child(ui::primary(t, "m-update", "Look for the new version").w_full().on_press(|s: &mut App, tx: &mut Tx| {
+        return body.child(ui::primary(t, "m-update", "Check for updates").w_full().on_press(|s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
             crate::update::look(s, tx);
         }));
@@ -612,13 +612,13 @@ pub fn view(s: &App, a: &Account, t: Theme, win: (f32, f32)) -> El {
     let quiet = |key: &'static str, name: &'static str| ui::plain(t, key, name).mt(8.0).w_full();
     let home = |key: &'static str| quiet(key, "Back").on_press(|s: &mut App, _: &mut Tx| if let Some(a) = at(s) { *a = Account::at(Step::Home, "") });
     let (wide, name, body) = match a.step {
-        Step::Email if a.more => (WIDE, "Add an email", step(s, a, t, "Add an email", "We send a code to it. Then its invitations come here too, and nobody sees your other addresses.".into(), "you@company.com", "Continue", Some(home("account-back")))),
+        Step::Email if a.more => (WIDE, "Add an email", step(s, a, t, "Add an email", "We send a code to it. After that you also get the invitations sent to it. Nobody sees your other addresses.".into(), "you@company.com", "Continue", Some(home("account-back")))),
         Step::Email => {
             let here = s.notes.iter().filter(|h| h.trashed.is_none()).count();
             let words = match here {
                 0 => "We send a code to your address. There is no password. New here? This makes your account.".to_owned(),
-                1 => "We send a code to your address. There is no password. The note on this device comes with you.".into(),
-                n => format!("We send a code to your address. There is no password. The {} notes on this device come with you.", crate::side::thousands(n)),
+                1 => "We send a code to your address. There is no password. The note on this device is added to your account.".into(),
+                n => format!("We send a code to your address. There is no password. The {} notes on this device are added to your account.", crate::side::thousands(n)),
             };
             (WIDE, "Sign in", step(s, a, t, "Sign in to Sandstone", words, "you@example.com", "Continue", None))
         }
@@ -629,7 +629,7 @@ pub fn view(s: &App, a: &Account, t: Theme, win: (f32, f32)) -> El {
                 tx.focus_when_shown("account-field", false);
             });
             let words = format!("We sent six digits to {}.\nThey work for 15 minutes.", a.email);
-            (WIDE, "Type the code", step(s, a, t, "Look in your email", words, "Six digits", if a.more { "Add" } else { "Sign in" }, Some(col().w_full().child(again).child(other))))
+            (WIDE, "Type the code", step(s, a, t, "Check your email", words, "Six digits", if a.more { "Add" } else { "Sign in" }, Some(col().w_full().child(again).child(other))))
         }
         Step::Name => (WIDE, "Your name", step(s, a, t, "What is your name?", "Others see it when you share something with them, and beside your comments.".into(), "Name", "Save", None)),
         Step::Delete => {

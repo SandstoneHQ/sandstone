@@ -273,7 +273,7 @@ fn a_guest_with_two_computers() {
     until(&mut [&mut a, &mut m, &mut x], "the second one has it", |d| has(d[2], "For you"));
     writes(&mut x, "For you", " okapi");
     until(&mut [&mut a, &mut m, &mut x], "and can write in it", |d| d.iter().all(|d| d.all().concat().contains("okapi")));
-    assert!(!has(&x, "Diary") && !has(&x, "Private") && !x.says("Keep your recovery key"));
+    assert!(!has(&x, "Diary") && !has(&x, "Private") && !x.says("Save your recovery key"));
     assert_eq!(theirs(&s, "mallory@example.com"), "0");
 }
 

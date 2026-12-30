@@ -248,7 +248,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
         }
     }
     if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && !some && files.is_empty() && s.apps.tasks.read {
-        page = page.child(text("Give a note a date, or a task a day, and it shows up here.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(22.0));
+        page = page.child(text("Add a date to a note or a task, and it shows up here.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(22.0));
     }
     apps::scroll(row().w_full().justify_center().child(page))
 }

@@ -188,7 +188,7 @@ fn place(s: &App, t: Theme, a: &Agent, space: spaces::Id, folder: Option<u64>, w
             let w2 = who.clone();
             let tint = s.folder(f).and_then(|f| f.color.as_deref()).and_then(hex).unwrap_or(t.soft);
             let path = s.path(f).iter().map(|f| s.folder_name(Some(*f)).to_owned()).collect::<Vec<_>>().join(" / ");
-            let b = tool_x(format!("same-{}-{f:x}", a.id), "Same as the rest", t).on_press(move |s: &mut App, tx: &mut Tx| same(s, &w2, space, f, tx));
+            let b = tool_x(format!("same-{}-{f:x}", a.id), "Same as the space", t).on_press(move |s: &mut App, tx: &mut Tx| same(s, &w2, space, f, tx));
             (el().w(20.0).center().child(icon(s.folder_icon(f), 16.0).color(tint)), path, b)
         }
     };
@@ -236,7 +236,7 @@ pub fn choose(s: &mut App, who: &str, at: Spot, l: Level, tx: &mut Tx) {
 fn same(s: &mut App, who: &str, space: spaces::Id, f: u64, tx: &mut Tx) {
     let was = s.set_level(who, Spot::Folder(f), None);
     let Some(l) = s.agents.get(who).map(|a| s.chosen_level(a, space, Some(f))) else { return };
-    let words = format!("{} is on \u{201c}{}\u{201d} again, like the rest", s.folder_name(Some(f)), l.name());
+    let words = format!("{} is on \u{201c}{}\u{201d} again, the same as its space", s.folder_name(Some(f)), l.name());
     s.say(words, Some(Undo::Level { who: who.into(), at: Spot::Folder(f), was }), tx);
 }
 

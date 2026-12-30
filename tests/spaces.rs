@@ -249,7 +249,7 @@ fn searching_starts_in_the_space() {
     let (near, others) = (f.total, f.others);
     assert!(near > 0 && others > 0, "{near} {others}");
     assert!(f.hits.iter().all(|h| p.rt.state.note(h.id).unwrap().space == Some(id)));
-    // "Look in all spaces" is the last but one.
+    // "Search all spaces" is the last but one.
     p.key(Key::Up).key(Key::Up).key(Key::Enter);
     settled(&mut p);
     let f = p.rt.state.find.as_ref().expect("it stays open");

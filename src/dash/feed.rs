@@ -587,11 +587,11 @@ fn heard(s: &mut App, n: News, tx: &mut Tx) {
 pub fn words(e: &Stop, host: &str) -> String {
     match e {
         Stop::Wrong(w) => w.clone(),
-        Stop::Key { had: false } => format!("{host} wants a key."),
-        Stop::Key { had: true } => format!("{host} doesn\u{2019}t take the key that is on this device."),
+        Stop::Key { had: false } => format!("{host} needs a key."),
+        Stop::Key { had: true } => format!("{host} doesn\u{2019}t accept the key on this device."),
         Stop::SignIn => format!("Sign in to {host} to see this."),
         Stop::Changes(t) => format!("\u{201c}{t}\u{201d} may change something at {host}. Only allow it if you know that it doesn\u{2019}t, or that it should."),
-        Stop::Busy(_) => format!("{host} is busy. Sandstone asks again soon."),
+        Stop::Busy(_) => format!("{host} is busy. Sandstone tries again soon."),
     }
 }
 

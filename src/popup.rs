@@ -91,7 +91,7 @@ pub enum Menu {
 }
 
 /// What gets a name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Naming {
     /// A new folder: in another one, or in a space, under a section or not.
     New { parent: Option<u64>, space: spaces::Id, section: Option<u64> },
@@ -104,6 +104,8 @@ pub enum Naming {
     Space(u64),
     /// A calendar from elsewhere.
     Outside(u64),
+    /// Something on a day of the calendar.
+    Event { day: i64, whose: apps::calendar::Whose },
 }
 
 pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
@@ -302,7 +304,7 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
     let m = list(t, title(h)).children(open).children(several);
     if h.trashed.is_some() {
         return m.children(s.may_edit(h).then(|| act("m-back", &icons::BACK, "Put back", t, move |s, tx| s.put_back(id, tx)))).children(copy)
-            .children(s.may_take(h).then(|| line(t))).children(s.may_take(h).then(|| act("m-forget", &icons::TRASH, "Delete for good", t, move |s, tx| s.delete_for_good(Some(id), tx))));
+            .children(s.may_take(h).then(|| line(t))).children(s.may_take(h).then(|| act("m-forget", &icons::TRASH, "Delete forever", t, move |s, tx| s.delete_for_good(Some(id), tx))));
     }
     if !s.may_edit(h) {
         return m.children(seek).children(web).children(copy);
@@ -406,6 +408,7 @@ fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
         Naming::NewSpace => ("New space", "Space name", "Make"),
         Naming::Space(_) => ("Rename space", "Space name", "Rename"),
         Naming::Outside(_) => ("Rename calendar", "Calendar name", "Rename"),
+        Naming::Event { .. } => ("New event", "Lunch with Ana at 13:00", "Add"),
     };
     let field = input(edit, "folder-name", hint, t)
         .on_edit_opt(|s: &mut App| match &mut s.menu { Some(Menu::Name { edit, .. }) => Some(edit), _ => None })
@@ -428,13 +431,19 @@ fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
     };
     let instead = if let Naming::New { parent: None, space, section: None } = what { Some(space) } else { None }.map(|space| col().w_full().pt(6.0)
         .child(other("section-instead", &icons::SECTION, "New section instead", "A title with folders under it", Naming::NewSection(space)))
-        .children(space.filter(|_| s.me().is_some() && s.owns(space)).map(|x| other("private-instead", &icons::FOLDER_LOCK, "New private folder instead", "Only who you let in sees it", Naming::NewPrivate(x)))));
+        .children(space.filter(|_| s.me().is_some() && s.owns(space)).map(|x| other("private-instead", &icons::FOLDER_LOCK, "New private folder instead", "Only people you add can see it", Naming::NewPrivate(x)))));
     let about = match what {
         Naming::NewSpace => Some("Its own folders, tags and Inbox. Nothing personal shows in it."),
-        Naming::NewPrivate(_) => Some("Nobody else sees that it\u{2019}s there until you let them in."),
+        Naming::NewPrivate(_) => Some("Only people you add can see it."),
+        Naming::Event { .. } => Some("Without a time it is for the whole day."),
         _ => None,
-    }.map(|w| text(w).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0));
-    sheet(t).w(308.0).px(14.0).py(14.0).role("dialog").label(label)
+    }.map(|w| text(w.to_owned()).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0));
+    // The day says which one was pressed.
+    let head = if let Naming::Event { day, .. } = what { Some(row().w_full().pb(12.0).px(2.0).gap(8.0).items_center()
+        .child(text("New event").font(theme::UI_STRONG).color(t.ink)).child(el().grow(1.0))
+        .child(text(crate::when::day_words(day, crate::when::today(s.offset))).font(theme::UI).color(t.soft))) } else { None };
+    sheet(t).w(if head.is_some() { 340.0 } else { 308.0 }).px(14.0).py(14.0).role("dialog").label(label)
+        .children(head)
         .child(row().w_full().gap(8.0).items_center()
             .child(row().grow(1.0).min_w(0.0).h(t.tall(38.0)).px(12.0).items_center().radius(8.0).border(1.0, t.line).child(field))
             .child(el().key("make").h(t.tall(38.0)).px(if t.phone { 16.0 } else { 12.0 }).radius(8.0).center().fill(t.ink).hover_fill(t.ink.alpha(0.85))
@@ -472,6 +481,7 @@ fn named(s: &mut App, tx: &mut Tx) {
             tx.scroll_into_view(sections::key(id));
         },
         Naming::Outside(id) => apps::calendar::outside::change(s, id, |c| c.name = name),
+        Naming::Event { day, whose } => apps::calendar::add(s, &name, day, whose, tx),
         Naming::NewSpace => {
             let id = s.add_space(&name);
             s.enter(Within::Only(Some(id)));

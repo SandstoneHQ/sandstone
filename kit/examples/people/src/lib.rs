@@ -26,7 +26,7 @@ impl Plugin for People {
         let new = |words: &str| button(words).strong().label("New person").key("new-person").on("add");
         let bring = button("From a contacts file").key("bring-people").on("bring");
         if self.nobody {
-            let says = "Clients, florists, the plumber. Type @ and a name in any note, and their page collects every place they come up.";
+            let says = "Clients, florists, the plumber. Type @ and a name in any note, and their page lists every note that mentions them.";
             let empty = column([
                 text("Nobody here yet").size(17.0).weight(700).align("center").heading(),
                 text(says).size(15.0).color("soft").wrap().align("center"),

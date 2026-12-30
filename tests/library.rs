@@ -25,6 +25,7 @@ fn listed(p: &Page) -> Vec<String> {
     let s = &p.rt.state;
     s.rows.iter().map(|r| match r {
         Row::Head(h) => format!("[{h}]"),
+        Row::Folder(f, n) => format!("{{{} {n}}}", s.folder_name(Some(*f))),
         Row::Note(i) => s.notes[*i].title.clone(),
     }).collect()
 }
@@ -43,7 +44,7 @@ fn folders_show_what_is_in_them_and_below() {
     assert_eq!(listed(&p), ["[Pinned]", "Design brief", "[Today]", "Weekly review", "[Yesterday]", "Talk at the school",
         "[This week]", "Stockholm, three days", "[This month]", "Coffee machine settings", "[Earlier]", "Library books"]);
     p.click("folder1");
-    assert_eq!(listed(&p), ["[Pinned]", "Design brief", "[Today]", "Weekly review"]);
+    assert_eq!(listed(&p), ["{Harbour Tower 2}", "Design brief", "Weekly review"], "what is in a folder inside it stands under its name");
     assert!(!on_screen(&p, "folder5"));
     p.click("fold4");
     assert!(on_screen(&p, "folder5") && p.rt.state.scope == Scope::Folder(1), "the arrow only opens it");

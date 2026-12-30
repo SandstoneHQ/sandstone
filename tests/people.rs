@@ -76,7 +76,7 @@ fn signing_in_by_typing_and_paying() {
     assert!(a.says("Saved on this device"));
     a.p.click("m-account");
     assert_eq!(step(&a), Some(Step::Email));
-    assert!(a.says("The note on this device comes with you"));
+    assert!(a.says("The note on this device is added to your account"));
     a.p.wait(0.1);
     a.p.typed("ana.k@example\n");
     assert_eq!(wrong(&a).as_deref(), Some("Type your whole email address"));
@@ -154,7 +154,7 @@ fn devices_and_signing_out() {
     assert!(b.says("This device was signed out") && b.app().notes.len() == 1);
     until(&mut [&mut a], "it is out of the list", |d| other(d[0]).is_none());
     a.p.wait(0.1);
-    assert!(a.says("is signed out. It gets nothing new, and keeps the notes that were on it"));
+    assert!(a.says("is signed out. Notes already on it stay there, but no new ones arrive"));
     // A name can be changed, and then this one goes too.
     a.p.click("account-name");
     a.p.wait(0.1);
@@ -162,7 +162,7 @@ fn devices_and_signing_out() {
     until(&mut [&mut a], "it is changed", |d| d[0].app().me().is_some_and(|m| m.name == "Ana") && step(d[0]) == Some(Step::Home));
     // Nobody has kept the recovery key, so it is shown first.
     a.p.click("account-out");
-    until(&mut [&mut a], "it shows the key", |d| d[0].says("I have kept it, sign out"));
+    until(&mut [&mut a], "it shows the key", |d| d[0].says("I saved it, sign out"));
     a.p.click("safe-without");
     assert!(a.app().over.is_none() && a.app().me().is_none());
     assert!(a.says("Signed out. Your notes are still on this device") && a.app().notes.len() == 1);

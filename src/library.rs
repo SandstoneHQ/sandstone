@@ -2,7 +2,7 @@
 //!
 //! Nothing here asks "are you sure". Whatever takes something away says so and offers to undo it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rune::Tx;
 
@@ -32,6 +32,8 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     Head(&'static str),
+    /// A folder in the one that is open, and how many notes are in it. They come after it.
+    Folder(u64, usize),
     Note(usize),
 }
 
@@ -64,7 +66,7 @@ pub enum Undo {
     Comment(crate::sync::book::Comment),
     /// Folders that went, those that were in them and moved up, the notes as they were, what was shown and what was open.
     Folder { gone: Vec<Folder>, folders: Vec<Folder>, notes: Vec<Head>, scope: Scope, open: Option<u64> },
-    /// Notes that are about to be deleted for good, and the one to open again.
+    /// Notes that are about to be deleted forever, and the one to open again.
     Going(Option<u64>),
     /// Folders as they were before one moved.
     Folders(Vec<Folder>),
@@ -198,6 +200,19 @@ impl App {
         }
     }
 
+    /// The folders inside `id`, each before what is in it.
+    fn below(&self, id: u64) -> Vec<u64> {
+        let mut kids: HashMap<u64, Vec<u64>> = HashMap::new();
+        for f in &self.folders { if let Some(p) = f.parent { kids.entry(p).or_default().push(f.id) } }
+        let mut out = Vec::new();
+        let mut next: Vec<u64> = kids.remove(&id).unwrap_or_default().into_iter().rev().collect();
+        while let Some(f) = next.pop() {
+            out.push(f);
+            next.extend(kids.remove(&f).unwrap_or_default().into_iter().rev());
+        }
+        out
+    }
+
     pub fn scope_name(&self) -> &str {
         match self.scope {
             Scope::Inbox => "Inbox",
@@ -231,6 +246,11 @@ impl App {
         if trash {
             here.sort_by_key(|&i| std::cmp::Reverse(self.notes[i].trashed));
         }
+        // What is in the folder itself comes first, and then each folder in it with its own, in the order they have in the sidebar.
+        let mut below: HashMap<u64, Vec<usize>> = HashMap::new();
+        if let Scope::Folder(open) = self.scope {
+            here.retain(|&i| match self.notes[i].folder { Some(f) if f != open => { below.entry(f).or_default().push(i); false } _ => true });
+        }
         self.listed = here.len();
         self.rows.clear();
         let now = when::now();
@@ -248,6 +268,14 @@ impl App {
                 last = group;
             }
             self.rows.push(Row::Note(i));
+        }
+        if let Scope::Folder(open) = self.scope && !below.is_empty() {
+            for f in self.below(open) {
+                let Some(mut all) = below.remove(&f) else { continue };
+                all.sort_by_key(|&i| !self.notes[i].pinned);
+                self.rows.push(Row::Folder(f, all.len()));
+                self.rows.extend(all.into_iter().map(Row::Note));
+            }
         }
         self.rows_version += 1;
         self.look_again();
@@ -565,7 +593,7 @@ impl App {
         let was = self.place(id, |h| (h.status, h.place) = (status, place.unwrap_or(h.place)));
         let words = match self.note(id).and_then(|h| self.column(h)) {
             Some(c) => format!("Moved to {}", c.name),
-            None => "Taken off the board".into(),
+            None => "Removed from the board".into(),
         };
         self.say(words, was.map(|w| Undo::notes(vec![w])), tx);
     }
@@ -604,7 +632,7 @@ impl App {
         let open = self.chosen() == Some(id);
         let notes: Vec<u64> = self.rows.iter().filter_map(|r| match r {
             Row::Note(i) => Some(self.notes[*i].id),
-            Row::Head(_) => None,
+            Row::Head(_) | Row::Folder(..) => None,
         }).collect();
         let at = notes.iter().position(|n| *n == id);
         let next = at.and_then(|i| notes.get(i + 1).or_else(|| i.checked_sub(1).and_then(|b| notes.get(b)))).copied();
@@ -772,7 +800,7 @@ impl App {
         let ids: Vec<u64> = if whole { self.outermost(ids) } else { ids.iter().copied().filter(|id| self.folder(*id).is_some()).collect() };
         // Without its folder, what is in a private one would lie around where somebody could take it for what everybody sees.
         if !whole && ids.iter().any(|id| self.folder(*id).is_some_and(|f| self.is_private_folder(f))) {
-            return self.say("Open a private folder to everybody before you take it apart", None, tx);
+            return self.say("This folder is private. Open it to everybody first, then remove it", None, tx);
         }
         let going: HashSet<u64> = if whole { ids.iter().flat_map(|id| self.inside(*id)).collect() } else { ids.iter().copied().collect() };
         let gone: Vec<Folder> = self.folders.iter().filter(|f| going.contains(&f.id)).cloned().collect();
@@ -811,7 +839,7 @@ impl App {
         let n = notes.iter().filter(|h| h.trashed.is_none()).count();
         let what = if let [one] = ids[..] { gone.iter().find(|f| f.id == one).map(|f| f.name.clone()).unwrap_or_default() } else { format!("{} folders", ids.len()) };
         let to: HashSet<Option<u64>> = notes.iter().map(|h| h.folder.and_then(|f| up[&f])).collect();
-        let to = if to.len() == 1 { format!("to {}", self.folder_name(to.into_iter().next().flatten())) } else { "to the folders around them".into() };
+        let to = if to.len() == 1 { format!("to {}", self.folder_name(to.into_iter().next().flatten())) } else { "one level up".into() };
         let words = match (n, whole) {
             (0, true) => format!("{what} deleted"),
             (0, false) => format!("{what} removed"),

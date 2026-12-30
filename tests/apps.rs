@@ -7,7 +7,7 @@ use sandstone::apps::{Id, Page as At, kanban};
 use sandstone::doc::Kind;
 use sandstone::library::Scope;
 use sandstone::sample;
-use sandstone::when;
+use sandstone::when::{self, Date};
 
 fn open() -> Page {
     let mut p = Page::new(sample::work());
@@ -511,10 +511,69 @@ fn a_day_starts_a_note_with_that_date() {
     let mut p = calendar();
     let day = when::today(p.rt.state.offset);
     p.click(&format!("day{day}"));
-    p.typed("Boiler");
+    p.typed("Boiler\n");
     p.frames(3);
     let h = p.rt.state.note(id(&p, "Boiler")).unwrap();
-    assert!(h.date.unwrap().day == day && h.folder.is_none() && p.rt.state.in_notes());
+    assert!(h.date.unwrap() == Date { day, minute: None } && h.folder.is_none() && !p.rt.state.in_notes(), "the calendar stays");
+    // Beside the number too, and with an hour.
+    let r = rect(&p, &format!("cell{}", day - 1));
+    let (x, y) = (r[0] + r[2] - 8.0, r[1] + r[3] - 8.0);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(3);
+    p.typed("Lunch with Ana at 13:00\n");
+    p.frames(3);
+    let lunch = id(&p, "Lunch with Ana");
+    assert_eq!(p.rt.state.note(lunch).unwrap().date.unwrap(), Date { day: day - 1, minute: Some(780) });
+    p.wait(0.5);
+    settle(&mut p);
+    assert!(on_screen(&p, &format!("n{lunch:x}")), "it is there at once");
+    // The button over the page, for who doesn't know that a day can be pressed.
+    p.click("new-event");
+    p.typed("Bank\n");
+    p.frames(3);
+    assert_eq!(p.rt.state.note(id(&p, "Bank")).unwrap().date.unwrap().day, day);
+    p.click("new-event");
+    p.key(Key::Escape);
+    assert!(p.rt.state.menu.is_none());
+}
+
+#[test]
+fn a_day_in_the_calendar_of_a_folder_puts_it_in_that_folder() {
+    let mut p = calendar();
+    p.rt.update(|s, _| s.show_folder(Id::Calendar, Some(3)));
+    settle(&mut p);
+    p.click("new-event");
+    p.typed("Paint the shed\n");
+    settle(&mut p);
+    let h = p.rt.state.note(id(&p, "Paint the shed")).unwrap();
+    assert_eq!(h.folder, Some(3));
+}
+
+#[test]
+fn a_task_written_in_a_folder_is_in_that_folder() {
+    let mut p = tasks();
+    p.click("app-folder");
+    p.click("wh3");
+    p.frames(3);
+    p.click(&tk("field:new"));
+    p.typed("Oil the hinges\nBuy screws\n");
+    settle(&mut p);
+    for words in ["Oil the hinges", "Buy screws"] { assert!(on_screen(&p, &format!("tick{:x}", block(&p, words))), "{words} is on the page it was written on"); }
+    let note = p.rt.state.apps.tasks.all.iter().find(|t| t.data.text == "Oil the hinges").unwrap().note;
+    let h = p.rt.state.note(note).unwrap();
+    assert_eq!((h.title.as_str(), h.folder), ("Tasks", Some(3)));
+    assert_eq!(p.rt.state.notes.iter().filter(|h| h.title == "Tasks").count(), 1);
+    // Without a folder they go where they always went.
+    p.click("app-folder");
+    let top = p.rt.find(&tk("field:new"));
+    p.click("wh-all");
+    p.wait(0.5);
+    assert_eq!(p.rt.find(&tk("field:new")), top, "the page stays at its top when more comes in above what was there");
+    p.click(&tk("field:new"));
+    p.typed("Call Ana\n");
+    settle(&mut p);
+    assert_eq!(p.rt.state.note(id(&p, "My tasks")).unwrap().folder, None);
 }
 
 #[test]

@@ -369,7 +369,7 @@ pub fn collected(s: &App, t: Theme) -> Option<El> {
             let first = last.replace(h.id) != Some(h.id);
             line(s, t, h, n, first)
         }).collect::<Vec<_>>();
-        out = out.child(part("Where they come up")).child(col().w_full().children(rows));
+        out = out.child(part("Notes that mention them")).child(col().w_full().children(rows));
     }
     Some(out)
 }
@@ -399,15 +399,15 @@ pub(crate) fn face(h: &Head, size: f32) -> El {
 pub fn rows(s: &App, t: Theme, h: &Head, at: &At) -> Vec<El> {
     let (id, at) = (h.id, at.clone());
     if h.card.is_none() {
-        return vec![act("m-person", &icons::USER, "Make it a person", t, move |s, tx| turn(s, id, true, tx))];
+        return vec![act("m-person", &icons::USER, "Turn into a person", t, move |s, tx| turn(s, id, true, tx))];
     }
     let edit_at = at.clone();
     let mut out = vec![
         act("m-card", &icons::USER, "Phone, email and what they do", t, move |s, tx| edit(s, id, edit_at.clone(), tx)),
-        act("m-no-person", &icons::NOTES, "Make it only a note", t, move |s, tx| turn(s, id, false, tx)),
+        act("m-no-person", &icons::NOTES, "Turn into a plain note", t, move |s, tx| turn(s, id, false, tx)),
     ];
     if s.may_edit(h) {
-        out.push(act("m-forget-them", &icons::X, "Forget them everywhere", t, move |s, tx| ask_forget(s, id, at.clone(), tx)));
+        out.push(act("m-forget-them", &icons::X, "Delete them everywhere", t, move |s, tx| ask_forget(s, id, at.clone(), tx)));
     }
     out
 }
@@ -424,7 +424,7 @@ pub struct Going {
 pub(crate) fn ask_forget(s: &mut App, id: u64, at: At, tx: &mut Tx) {
     s.save_now();
     let hand = s.saver.hand();
-    let Ok(ids) = hand.with(move |s| s.mentions(id)) else { return s.say("Where they come up could not be read", None, tx) };
+    let Ok(ids) = hand.with(move |s| s.mentions(id)) else { return s.say("The notes that mention them could not be read", None, tx) };
     let mut g = Going::default();
     for n in ids {
         let Some(h) = s.note(n) else { continue };
@@ -481,9 +481,9 @@ pub fn forget_menu(s: &App, t: Theme, id: u64, g: &Going) -> Option<El> {
     let name = title(s.note(id)?).to_owned();
     let n = g.rows.len();
     let first = match n {
-        0 => "Their page is deleted for good. No other note links to them.".to_owned(),
-        1 => "Their page is deleted for good, and the one note that links to them says \u{201c}somebody\u{201d} instead.".to_owned(),
-        n => format!("Their page is deleted for good, and the {n} notes that link to them say \u{201c}somebody\u{201d} instead."),
+        0 => "Their page is deleted forever. No other note links to them.".to_owned(),
+        1 => "Their page is deleted forever, and the one note that links to them says \u{201c}somebody\u{201d} instead.".to_owned(),
+        n => format!("Their page is deleted forever, and the {n} notes that link to them say \u{201c}somebody\u{201d} instead."),
     };
     let rest = if n > 0 { "This can\u{2019}t be undone. A name that was only typed stays, and older versions of those notes still have it." } else { "This can\u{2019}t be undone. A name that was only typed stays." };
     let locked = (g.locked > 0).then(|| format!("{} can\u{2019}t be changed by you and will still name them.", if g.locked == 1 { "One more note".to_owned() } else { format!("{} more notes", g.locked) }));
@@ -594,7 +594,7 @@ pub fn contacts(s: &App, w: &Contacts, t: Theme, win: (f32, f32)) -> El {
         });
     let go = ui::primary(t, "take-contacts", &match n { 0 => "Add".to_owned(), 1 => "Add 1 person".to_owned(), n => format!("Add {n} people") }).h(t.tall(36.0));
     let page = col().w_full().h_full().px(if t.phone { 20.0 } else { 26.0 }).pt(24.0).pb(20.0).gap(8.0)
-        .child(text("Who should come along?").font(theme::UI_PAGE).color(t.ink).w_full().pr(40.0).wrap())
+        .child(text("Who do you want to add?").font(theme::UI_PAGE).color(t.ink).w_full().pr(40.0).wrap())
         .child(text("Only those you tick are added. The rest of the file isn\u{2019}t kept.").font(theme::UI).color(t.soft).w_full().wrap())
         .child(el().w_full().pt(8.0).child(ui::boxed(t, Some(&icons::SEARCH), w.find.focused, field)))
         .child(if len == 0 { col().w_full().grow(1.0).pt(20.0).child(ui::small(t, "Nobody like that")) } else { ui::scroll("contacts-scroll", list) })

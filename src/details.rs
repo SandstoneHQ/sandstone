@@ -145,12 +145,12 @@ pub fn add_menu(s: &App, t: Theme, id: u64, at: &At, edit: &rune::TextEdit) -> E
     }).collect();
     // How a note gets on a board without being there first.
     let start = kanban::first_column(s, s.note(id).and_then(|h| h.folder)).filter(|_| s.has_app(Id::Kanban) && s.note(id).is_some_and(|h| h.status.is_none()));
-    let board = start.map(|c| ui::outline_with(t, "add-status", &icons::KANBAN, "Put on the board").w_full().h(t.tall(34.0)).on_press(move |s: &mut App, tx: &mut Tx| {
+    let board = start.map(|c| ui::outline_with(t, "add-status", &icons::KANBAN, "Add to the board").w_full().h(t.tall(34.0)).on_press(move |s: &mut App, tx: &mut Tx| {
         popup::close(s, tx);
         s.set_status(id, Some(c.id.clone()), tx);
     }));
     let here = at.clone();
-    let people = s.note(id).is_some_and(|h| crate::given::may(s, h)).then(|| ui::outline_with(t, "add-people", &icons::PEOPLE, "Give it to somebody").w_full().h(t.tall(34.0))
+    let people = s.note(id).is_some_and(|h| crate::given::may(s, h)).then(|| ui::outline_with(t, "add-people", &icons::PEOPLE, "Assign it to somebody").w_full().h(t.tall(34.0))
         .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::People { id, at: here.clone() }, tx)));
     let at = at.clone();
     let have = s.note(id).and_then(|h| h.date);
@@ -277,5 +277,5 @@ pub fn status_menu(s: &App, t: Theme, id: u64) -> El {
     });
     list(t, "Status").children(rows)
         .children(now.is_some().then(|| line(t)))
-        .children(now.is_some().then(|| act("st-none", &icons::X, "Take off the board", t, move |s, tx| s.set_status(id, None, tx))))
+        .children(now.is_some().then(|| act("st-none", &icons::X, "Remove from the board", t, move |s, tx| s.set_status(id, None, tx))))
 }

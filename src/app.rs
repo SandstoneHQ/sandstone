@@ -162,7 +162,7 @@ pub struct App {
     pub drop_space: Option<crate::spaces::Id>,
     /// The day a task would go to, or none.
     pub drop_day: Option<Option<i32>>,
-    /// Notes deleted for good, on the disk until `going_at`.
+    /// Notes deleted forever, on the disk until `going_at`.
     pub going: Vec<Head>,
     pub going_at: f64,
     /// Where a dragged folder would go between the others.

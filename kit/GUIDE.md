@@ -253,7 +253,7 @@ room there is. A phone has about 350, so put things under each other below 600.
 | `dot(r)`, `line(points)`, `shape(points)`, `ring(from, to, r, thick)` | For a layer. A ring goes from 0 to 1 and begins at the top |
 | `menu("key", "Name", […])` | A name that opens a menu. In it `tool("icon", "Words").on("…")`, `rule()` between them and `text("…")` over a group. `.picked(true)` ticks one |
 | `cover(note)` | The first picture of a note it may read, with a `.height(n)` |
-| `card(note)`, `person(id)` | A note as Kanban shows it, and the face of somebody |
+| `card(note)`, `person(id)` | A note as Board shows it, and the face of somebody |
 | `board([…])`, `lane("id", "Name", […])` | Columns with cards that people drag. See below |
 | `notes_in(folder)`, `notes(ids)` | Notes as rows that people sort by a column. See below |
 | `people_in(folder)`, `people(ids)` | People with how to reach them. See below |
@@ -303,7 +303,7 @@ What is in a lane is a card. `card(note)` is one of a note, with all that Sandst
 and isn't a lane is in a line above it. A board that is all of your page gets all of the room, and `bar([…]).align("end")` puts
 something at the end of the bar.
 
-With `"notes"` in `wants` the boards of the person are yours too, those that Kanban shows:
+With `"notes"` in `wants` the boards of the person are yours too, those that Board shows:
 
     let b = app.board(app.folder())?;                          // lanes with cards, people, may_change
     app.put_card(&b.folder, note, lane, before)?;              // what came with Event::Drop
@@ -311,7 +311,7 @@ With `"notes"` in `wants` the boards of the person are yours too, those that Kan
     app.set_columns(&b.folder, &columns)?;                     // after a press. One without an id is new
 
 `person(id)` is the face of somebody in `b.people`, and `{}` in its `.tip` and `.label` is what they are called. Your plugin isn't told.
-`kit/examples/kanban` is the Kanban of Sandstone itself, made this way in a little more than a hundred lines.
+`kit/examples/kanban` is the Board app of Sandstone itself, made this way in a little more than a hundred lines.
 
 In a menu a button and Return in a field close it, and `app.open_menu("key")` opens one after a press, also one that you only draw then.
 

@@ -18,15 +18,17 @@ use super::tasks::{self, Dated};
 use super::{Drop, Id, On, Place, dot, own_key};
 use crate::app::App;
 use crate::drag::{self, What};
+use crate::doc::{Changes, Data, Kind};
 use crate::library::{Undo, title};
 use crate::list::{lit, tool};
 use crate::pieces::draw::{self, Ears};
 use crate::pieces::{Is, Mark, Piece, Tint};
+use crate::plan;
 use crate::plug;
 use crate::plug::view::Ear;
 use crate::menu::{line, sheet};
 use crate::popup::{self, At, Menu};
-use crate::store::Head;
+use crate::store::{Head, Save};
 use crate::sync::book::Own;
 use crate::theme::{self, Theme};
 use crate::when::{self, Date};
@@ -515,12 +517,13 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     let words = when::day_words(d, today);
     let number = text(n.to_string()).font(if d == today { theme::UI_LABEL } else { theme::UI_SMALL })
         .color(if d == today { t.on_accent } else if out { t.soft } else { t.ink }).opacity(if out && d != today { 0.75 } else { 1.0 });
+    let cell = on.key(format_args!("cell{d}"));
     let mut b = el().min_w(24.0).h(24.0).px(5.0).radius(12.0).center().child(number);
     b = if d == today { b.fill(t.accent) } else { b.hover_fill(t.chosen) };
     if live {
-        b = b.key(on.key(format_args!("day{d}"))).role("button").label(format!("New note on {words}")).help(format!("New note on {words}"))
+        b = b.key(on.key(format_args!("day{d}"))).role("button").label(format!("New event on {words}")).help(format!("New event on {words}"))
             .focusable(true).focus_ring(2.0, 0.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, sheet.whose, tx));
+            .on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, sheet.whose, At::Key(cell.clone()), tx));
     }
     let more = (some.len() > shown).then(|| {
         let key = on.key(format_args!("more{d}"));
@@ -536,6 +539,12 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     let mut c = col().key(on.key(format_args!("cell{d}"))).w(w).min_w(w).grow(if i == 6 { 1.0 } else { 0.0 }).h(h).px(5.0).pt(5.0).fill(fill)
         .border_sides([0.0, if i == 6 { 0.0 } else { 1.0 }, if last { 0.0 } else { 1.0 }, 0.0], t.hair)
         .child(row().key("number").child(b)).children(some[..shown].iter().map(|n| match n { Item::Note(h) => entry(s, t, h, w, out, on), Item::Task(x, h) => task(s, t, *x, h, w, out, on), Item::Event(..) | Item::Own(..) => event(s, t, *n, d, w, out, on) })).children(more);
+    if live {
+        // Also beside the number: the whole day is there to be pressed.
+        let at = on.key(format_args!("cell{d}"));
+        c = c.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, sheet.whose, At::Key(at.clone()), tx));
+        if !to { c = c.hover_fill(t.ink.alpha(0.035)) }
+    }
     if to {
         c = c.child(el().key("drop").absolute(0.0, 0.0).w(w - 1.0).h(h - 1.0).border(2.0, t.ink));
     }
@@ -685,7 +694,8 @@ pub fn day_menu(s: &App, t: Theme, day: i64, whose: Whose) -> Option<El> {
     };
     let words = when::day_words(day, when::today(s.offset));
     // In a window a press on the day itself does this.
-    let new = t.phone.then(|| popup::act("day-new", &icons::PLUS, "New note", t, move |s, tx| new_on(s, day, whose, tx)));
+    let from = match &s.menu { Some(Menu::Day { at, .. }) => at.clone(), _ => At::Key(format!("day{day}")) };
+    let new = t.phone.then(|| popup::act("day-new", &icons::PLUS, "New event", t, move |s, tx| new_on(s, day, whose, from.clone(), tx)));
     Some(popup::list(t, &words).w(280.0).child(ui::label(t, words.clone()).px(9.0).py(6.0)).child(line(t))
         .child(col().key("day-list").w_full().max_h(t.most(320.0)).scroll(rune::ScrollSpec { stick_bottom: false })
             .child(col().w_full().children(all.get(&day).into_iter().flatten().map(|x| {
@@ -707,21 +717,45 @@ pub fn day_menu(s: &App, t: Theme, day: i64, whose: Whose) -> Option<El> {
         .children(new))
 }
 
-/// A new note with this date, in the folder of the month if it has one. A plugin that listens for it does something else.
-fn new_on(s: &mut App, day: i64, whose: Whose, tx: &mut Tx) {
+/// Asks what is on this day. A plugin that listens for it does something else.
+fn new_on(s: &mut App, day: i64, whose: Whose, at: At, tx: &mut Tx) {
+    if let Whose::Plug(n, place) = whose {
+        let Some(p) = s.plugs.by(n) else { return };
+        let Some(m) = p.month(place) else { return };
+        if !m.press.is_empty() {
+            let (ear, what) = (Ear::new(p.about.id.clone(), place, false), format!("{} {}", m.press, plug::date(day)));
+            return ear.pressed(s, &what, tx);
+        }
+    }
+    popup::name(s, popup::Naming::Event { day, whose }, at, tx);
+}
+
+/// Puts what was typed on its day, in the folder of the month if it has one: "Lunch with Ana at 13:00".
+pub fn add(s: &mut App, words: &str, day: i64, whose: Whose, tx: &mut Tx) {
     let of = match whose {
         Whose::Folder(f) => f,
-        Whose::Plug(n, at) => {
-            let Some(p) = s.plugs.by(n) else { return };
-            let Some(m) = p.month(at) else { return };
-            if !m.press.is_empty() {
-                let (ear, what) = (Ear::new(p.about.id.clone(), at, false), format!("{} {}", m.press, plug::date(day)));
-                return ear.pressed(s, &what, tx);
-            }
-            if let Is::Month { folder, .. } = m.is { folder } else { None }
-        }
+        Whose::Plug(n, at) => s.plugs.by(n).and_then(|p| p.month(at)).and_then(|m| if let Is::Month { folder, .. } = m.is { folder } else { None }),
     };
-    let of = of.and_then(|f| s.folder(f)).map(|f| (f.space, Some(f.id)));
-    let at = of.unwrap_or((s.home(), None));
-    s.note_at(at, |h| h.date = Some(Date { day, minute: None }), tx);
+    let (space, folder) = of.and_then(|f| s.folder(f)).map_or((s.home(), None), |f| (f.space, Some(f.id)));
+    if !s.may_add(space, folder) { return s.refuse() }
+    // Said without a day, an hour is on the day that was pressed.
+    let said = plan::read(words, plan::Now { at: day * 86_400 - s.offset, offset: s.offset }, &[]).filter(|x| x.plan.every.is_none() && !words[..x.at].trim().is_empty());
+    let (name, date) = said.map_or((words, Date { day, minute: None }), |x| (words[..x.at].trim(), Date { day: x.plan.day.map_or(day, i64::from), minute: x.plan.minute }));
+    let now = when::now();
+    let head = Head { id: crate::doc::new_id(), title: name.into(), created: now, edited: now, space, folder, date: Some(date), ..Head::default() };
+    s.notes.insert(0, head.clone());
+    s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, name), 0.0), (Data::new(Kind::Text, ""), 1.0)], removed: Vec::new() } });
+    s.saver.index();
+    s.relist();
+    if date.day != day { s.say(format!("Added to {}", when::day_words(date.day, when::today(s.offset))), None, tx) }
+}
+
+/// The button over the page, for who doesn't know that a day can be pressed.
+pub fn button(s: &App, t: Theme, n: u64) -> Option<El> {
+    if t.phone { return None }
+    let whose = Whose::Plug(n, None);
+    let today = when::today(s.offset);
+    let ((y, m, _), (ty, tm, _)) = (when::date(shown(s)?), when::date(today));
+    let day = if (y, m) == (ty, tm) { today } else { when::day(y, m, 1)? };
+    Some(ui::outline(t, "new-event", "New event").mr(6.0).on_press(move |s: &mut App, tx: &mut Tx| new_on(s, day, whose, At::Key("new-event".into()), tx)))
 }

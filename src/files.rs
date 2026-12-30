@@ -277,7 +277,7 @@ fn hand(s: &mut App, a: Att, name: String, f: impl FnOnce(&[u8]) -> std::io::Res
     std::thread::spawn(move || {
         let said = match fetch(usize::MAX) {
             Ok(bytes) => f(&bytes).unwrap_or_else(|e| Done::Said(format!("\u{201c}{name}\u{201d} could not be saved: {e}"))),
-            Err(e) if e.0 == crate::store::MISSING => Done::Said(format!("\u{201c}{name}\u{201d} is not on this device{}", if a.stays() { STAYS } else if coming { " yet. It is on its way" } else { "" })),
+            Err(e) if e.0 == crate::store::MISSING => Done::Said(format!("\u{201c}{name}\u{201d} is not on this device{}", if a.stays() { STAYS } else if coming { " yet. It is downloading" } else { "" })),
             Err(_) => Done::Said(format!("\u{201c}{name}\u{201d} could not be read")),
         };
         let _ = tell.send(said);

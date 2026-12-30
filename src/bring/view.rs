@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 
 use rune::{El, FileDialogOptions, Tx, col, el, icon, row, text};
 
-use super::{Source, Step, again, start};
+use super::{Source, Step, again, start, vaults};
 use crate::app::App;
 use crate::apps::Id;
 use crate::apps::canvas::Canvas;
@@ -56,6 +56,8 @@ pub enum Bring {
     From,
     /// Where the file is made in the other app.
     How(Source),
+    /// Which of the vaults that Obsidian knows.
+    Vaults(Vec<vaults::Vault>),
     /// How many came, what came with them, and what didn't.
     Left { came: usize, also: Vec<String>, left: Vec<String> },
 }
@@ -72,7 +74,7 @@ fn sources() -> Vec<(Source, &'static str)> {
     let mut all = vec![
         (Source::Evernote, "The .enex files it exports"),
         (Source::Notion, "The .zip it exports, as Markdown and CSV"),
-        (Source::Obsidian, if mac { "The folder of your vault" } else { "The folder of your vault, or any folder with Markdown" }),
+        (Source::Obsidian, if mac { "Your vault" } else { "Your vault, or any folder with Markdown" }),
         (Source::Markdown, if mac { "A folder with notes, or a few files" } else { "A few files, or a .zip of them" }),
     ];
     if mac || std::env::var_os("SANDSTONE_APPLE_NOTES").is_some() {
@@ -102,7 +104,13 @@ fn steps(source: Source) -> Option<(&'static [&'static str], &'static str)> {
 /// Says first how the file is made, where that isn't plain.
 fn pick(s: &mut App, source: Source, tx: &mut Tx) {
     if steps(source).is_none() {
-        return choose(s, source, tx);
+        let all = if source == Source::Obsidian { s.agents.home.as_deref().map(vaults::known).unwrap_or_default() } else { Vec::new() };
+        if all.is_empty() { return choose(s, source, tx) }
+        if let Some(Over::Bring(w)) = &mut s.over {
+            **w = Bring::Vaults(all);
+            tx.focus_when_shown("vault-0", tx.by_keys());
+        }
+        return;
     }
     if let Some(Over::Bring(w)) = &mut s.over {
         **w = Bring::How(source);
@@ -328,6 +336,7 @@ pub fn view(s: &App, w: &Bring, t: Theme, win: (f32, f32)) -> El {
     match w {
         Bring::From => from(t, win),
         Bring::How(source) => how(*source, t, win),
+        Bring::Vaults(all) => which(all, t, win),
         Bring::Left { came, also, left } => told(*came, also, left, t, win),
     }
 }
@@ -339,20 +348,37 @@ fn body(title: String, under: String, t: Theme) -> El {
         .child(el().h(16.0))
 }
 
+/// One thing to choose from, with what it is under its name.
+fn choice(key: String, source: Source, name: &str, about: &str, t: Theme) -> El {
+    row().key(key).w_full().min_h(58.0).px(14.0).py(9.0).gap(14.0).items_center().radius(10.0).border(1.0, t.line).hover_fill(t.wash).press_fill(t.chosen)
+        .role("button").label(format!("{name}. {about}")).focusable(true).focus_ring(2.0, 1.0, t.ink)
+        .child(icon(source.logo(), 34.0))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(name.to_owned()).font(theme::UI_ON).color(t.ink).w_full().truncate()).child(ui::small(t, about.to_owned()).w_full().wrap()))
+        .child(icon(&icons::CHEV, 16.0).color(t.soft))
+}
+
 fn from(t: Theme, win: (f32, f32)) -> El {
-    let all = sources();
-    let rows = all.into_iter().enumerate().map(|(i, (source, about))| {
-        row().key(format!("bring-{i}")).w_full().min_h(58.0).px(14.0).py(9.0).gap(14.0).items_center().radius(10.0).border(1.0, t.line).hover_fill(t.wash).press_fill(t.chosen)
-            .role("button").label(format!("{}. {about}", source.name())).focusable(true).focus_ring(2.0, 1.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| pick(s, source, tx))
-            .child(icon(source.logo(), 34.0))
-            .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(source.name()).font(theme::UI_ON).color(t.ink)).child(ui::small(t, about).w_full().wrap()))
-            .child(icon(&icons::CHEV, 16.0).color(t.soft))
+    let rows = sources().into_iter().enumerate().map(|(i, (source, about))| {
+        choice(format!("bring-{i}"), source, source.name(), about, t).on_press(move |s: &mut App, tx: &mut Tx| pick(s, source, tx))
     }).collect::<Vec<_>>();
-    let w = body("Import notes".into(), "Folders, tags, pictures and dates come along. Nothing changes in the other app.".into(), t)
+    let w = body("Import notes".into(), "Your folders, tags, pictures and dates are imported too. Nothing changes in the other app.".into(), t)
         .child(col().w_full().gap(8.0).children(rows))
         .child(row().w_full().pt(18.0).justify_end().child(ui::plain(t, "bring-not", "Not now").on_press(over::close)));
     ui::window_around(t, win, 480.0, "Import notes", w)
+}
+
+/// The vaults by name, and the way to one that isn't among them.
+fn which(all: &[vaults::Vault], t: Theme, win: (f32, f32)) -> El {
+    let rows = all.iter().enumerate().map(|(i, v)| {
+        let path = v.path.clone();
+        choice(format!("vault-{i}"), Source::Obsidian, &v.name, &v.place, t).on_press(move |s: &mut App, tx: &mut Tx| begin(s, Source::Obsidian, vec![path.clone()], tx))
+    }).collect::<Vec<_>>();
+    let w = body("Which vault?".into(), "It is only read. Nothing changes in Obsidian.".into(), t)
+        .child(col().key("vaults").w_full().max_h((win.1 - 320.0).max(140.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().gap(8.0).children(rows)))
+        .child(row().w_full().pt(18.0).gap(8.0).justify_end()
+            .child(ui::plain(t, "bring-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, tx)))
+            .child(ui::outline(t, "bring-choose", "Choose another folder").on_press(|s: &mut App, tx: &mut Tx| choose(s, Source::Obsidian, tx))));
+    ui::window_around(t, win, 480.0, "Which vault?", w)
 }
 
 fn how(source: Source, t: Theme, win: (f32, f32)) -> El {
@@ -376,7 +402,7 @@ fn how(source: Source, t: Theme, win: (f32, f32)) -> El {
 /// How far it is, from 0 to 1, and in words.
 fn far(b: &Bringing) -> (f32, String) {
     if b.total == 0 {
-        return (0.0, if b.looked == 0 { "Looking at what is there".into() } else { format!("Looking at {} files", thousands(b.looked)) });
+        return (0.0, if b.looked == 0 { "Reading the files".into() } else { format!("Reading {} files", thousands(b.looked)) });
     }
     let done = b.heads.len().min(b.total);
     (done as f32 / b.total as f32, format!("{} of {}", thousands(done), many(b.total)))
@@ -416,7 +442,7 @@ fn working(b: &Bringing, t: Theme, win: (f32, f32)) -> El {
     let (_, says) = far(b);
     let held = if b.files == 0 { String::new() } else if b.files == 1 { "1 picture or file".into() } else { format!("{} pictures and files", thousands(b.files)) };
     let wide = 428.0f32.min(win.0 - 76.0);
-    let w = body(whence(b), "You can close this and go on writing. The sidebar shows how far it is.".into(), t)
+    let w = body(whence(b), "You can close this and keep writing. The sidebar shows the progress.".into(), t)
         .child(line(b, t, wide, 8.0).key("bar"))
         .child(row().w_full().mt(10.0).gap(8.0).child(ui::small(t, says).grow(1.0).min_w(0.0).wrap()).children((!t.phone).then(|| ui::small(t, held.clone()))).child(text(percent(b)).font(theme::UI_SMALL).color(t.ink)))
         .children((t.phone && !held.is_empty()).then(|| ui::small(t, held).pt(2.0)))
@@ -433,7 +459,7 @@ fn told(came: usize, also: &[String], left: &[String], t: Theme, win: (f32, f32)
     let both = came > 0 && !left.is_empty();
     let mut w = body(title, String::new(), t)
         .children((!also.is_empty()).then(|| col().w_full().gap(10.0).children(with)))
-        .children(both.then(|| text("This did not come along").font(theme::UI_ON).color(t.ink).mt(if also.is_empty() { 0.0 } else { 18.0 }).mb(10.0)));
+        .children(both.then(|| text("These could not be imported").font(theme::UI_ON).color(t.ink).mt(if also.is_empty() { 0.0 } else { 18.0 }).mb(10.0)));
     if !left.is_empty() { w = w.child(col().key("left").w_full().max_h(300.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().gap(10.0).children(lines))) }
     w = w.child(row().w_full().pt(20.0).gap(8.0).justify_end()
         .children((came == 0).then(|| ui::plain(t, "bring-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, tx))))
@@ -448,15 +474,15 @@ pub fn welcome(s: &App, t: Theme, win: (f32, f32)) -> El {
     let dark = s.sync.held.dark;
     let (title, words) = match s.me() {
         _ if dark => ("Your notes are locked", "They are encrypted, and this device can\u{2019}t open them yet. Let it in from another device, or with your recovery key."),
-        _ if s.arriving() => ("Your notes are on their way", "They come in one after another. You can write meanwhile."),
-        Some(_) if syncs && s.sync.away => ("You are offline", "Your notes come as soon as you are back. You can write meanwhile."),
-        Some(_) if syncs => ("You are signed in", "What you write here is on your other devices too."),
+        _ if s.arriving() => ("Getting your notes", "They show up here as they download. You can keep writing."),
+        Some(_) if syncs && s.sync.away => ("You are offline", "Your notes download when you are online again. You can keep writing."),
+        Some(_) if syncs => ("You are signed in", "What you write here syncs to your other devices."),
         Some(_) => ("You are signed in", "Your notes are saved on this device. With Plus they are on your other devices too."),
         None if !s.can_sync() => ("Welcome to Sandstone", "Your notes are saved on this device. There is no account, and every app is free."),
         None => ("Welcome to Sandstone", "Your notes are saved on this device. You can add an account later if you want them on another computer too."),
     };
     let buttons = row().gap(10.0)
-        .children(dark.then(|| big(ui::primary(t, "first-let-in", "Let it in")).on_press(|s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Door, tx))))
+        .children(dark.then(|| big(ui::primary(t, "first-let-in", "Approve")).on_press(|s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Door, tx))))
         .child(big(if dark { ui::outline(t, "first-new", "New note") } else { ui::primary(t, "first-new", "New note") }).on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx)))
         .children((!dark).then(|| big(ui::outline(t, "first-bring", "Import notes")).on_press(open)));
     let wide = 440.0f32.min(win.0 - 48.0);

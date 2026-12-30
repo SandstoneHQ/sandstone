@@ -178,7 +178,7 @@ fn nothing_is_seen_until_somebody_chooses() {
     let mut p = Page::new(sample::work());
     let e = no(&mut p, "folders_list", json!({}));
     assert!(e.contains("may not see anything"), "{e}");
-    assert!(toast(&p).starts_with("Claude is here"), "{}", toast(&p));
+    assert!(toast(&p).starts_with("Claude is connected"), "{}", toast(&p));
     p.click("undo");
     assert!(on_screen(&p, "card-claude"), "the message opens the page where it is chosen");
     p.click("lv-claude-me-read");
@@ -502,7 +502,7 @@ fn no_card_is_lost_with_its_column() {
 fn actions_go_with_their_app() {
     let mut p = with(Level::Change);
     p.rt.update(|s, tx| s.drop_app(Id::Kanban, tx));
-    assert!(no(&mut p, "kanban_read", json!({"folder": "Harbour Tower"})).contains("Kanban isn't added"));
+    assert!(no(&mut p, "kanban_read", json!({"folder": "Harbour Tower"})).contains("Board isn't added"));
 }
 
 #[test]

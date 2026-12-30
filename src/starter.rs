@@ -213,14 +213,14 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
     let name = ui::input(&w.name, "start-name", &again(s, &old), t).on_edit_opt(|s: &mut App| typed(s).map(|w| &mut w.name)).on_submit(start);
     let mut page = col().w_full().px(26.0).pt(26.0).pb(22.0).gap(8.0)
         .child(text(format!("New from {old}")).font(theme::UI_PAGE).color(t.ink).w_full().pr(34.0).wrap().max_lines(3))
-        .child(text("With everything unticked and in the first column. People, sharing and comments stay with the old one.").font(theme::UI).color(t.soft).w_full().wrap())
-        .child(label("Its name").pt(10.0)).child(ui::boxed(t, None, w.name.focused, name));
+        .child(text("Makes a copy with every box unticked and every card in the first column. People, sharing and comments are not copied.").font(theme::UI).color(t.soft).w_full().wrap())
+        .child(label("Name").pt(10.0)).child(ui::boxed(t, None, w.name.focused, name));
     if let Some((last, what)) = &w.last {
         let field = ui::input(&w.day, "start-day", "14 Nov, in 3 months", t).on_edit_opt(|s: &mut App| typed(s).map(|w| &mut w.day)).on_submit(start);
         let was = when::day_words(i64::from(*last), i64::from(today));
         let said = match to {
             Err(()) => "Try 14 Nov, 14.11.2026 or in 3 months".to_owned(),
-            Ok(None) => format!("The last day of {old} was {was}, {what}. Without one, nothing in the new one has a day."),
+            Ok(None) => format!("The last day of {old} was {was}, {what}. Without a last day, the copy has no dates."),
             Ok(Some(to)) => {
                 let all: Vec<i32> = w.parts.iter().zip(&on).filter(|x| *x.1).filter_map(|p| p.0.note.as_ref()).flat_map(|(h, b)| days(h, b)).map(|d| d.0).collect();
                 let by = to - last;
@@ -228,12 +228,12 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
                 let first = map.values().min().map(|d| when::day_words(i64::from(*d), i64::from(today)));
                 let late = map.iter().filter(|(a, b)| **a + by != **b).count();
                 let end = format!("{}. ", when::day_words(i64::from(to), i64::from(today)));
-                let begins = first.map(|f| format!("The first thing is on {f}. ")).unwrap_or_default();
-                let less = if late > 0 { "There is less time than before, so what comes first is closer together." } else { "" };
+                let begins = first.map(|f| format!("The first date is {f}. ")).unwrap_or_default();
+                let less = if late > 0 { "There is less time than before, so the first dates are closer together." } else { "" };
                 format!("{end}{begins}{less}").trim_end().to_owned()
             }
         };
-        page = page.child(label("Its last day").pt(8.0)).child(ui::boxed(t, Some(&icons::CALENDAR), w.day.focused, field))
+        page = page.child(label("Last day").pt(8.0)).child(ui::boxed(t, Some(&icons::CALENDAR), w.day.focused, field))
             .child(text(said).font(theme::UI_SMALL).color(if to.is_err() { t.red } else { t.soft }).w_full().wrap().role("status"));
     }
     let n = w.parts.iter().zip(&on).filter(|x| *x.1 && x.0.note.is_some()).count();
@@ -248,7 +248,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
                 .child(b).child(icon(if p.note.is_some() { &icons::NOTES } else { &icons::FOLDER }, 15.0).color(t.soft))
                 .child(text(p.name.clone()).font(theme::UI).color(if on { t.ink } else { t.soft }).min_w(0.0).truncate())
         }).collect::<Vec<_>>();
-        page = page.child(label("What comes along").pt(8.0))
+        page = page.child(label("What to copy").pt(8.0))
             .child(col().key("start-parts").w_full().max_h(if t.phone { 100_000.0 } else { 236.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).ml(-8.0).children(lines));
     }
     let ready = to.is_ok();

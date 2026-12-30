@@ -47,7 +47,7 @@ static ITEMS: [Item; 17] = [
     Item("File", &["attachment", "pdf", "document", "sound", "video"], &icons::FILE, Puts::File),
     Item("Table", &["grid", "rows", "columns"], &icons::TABLE, Puts::Block(Kind::Cell(Cell { cols: 2, col: 0, head: true, side: false }))),
     Item("Line", &["divider", "rule", "hr"], &icons::HR, Puts::Block(Kind::Rule)),
-    Item("Kanban", &["board", "cards", "status"], &logos::KANBAN, Puts::Inset(Id::Kanban)),
+    Item("Board", &["kanban", "cards", "status"], &logos::KANBAN, Puts::Inset(Id::Kanban)),
     Item("Calendar", &["month", "dates"], &logos::CALENDAR, Puts::Inset(Id::Calendar)),
     Item("Canvas", &["drawing", "diagram", "sketch", "whiteboard"], &logos::CANVAS, Puts::Inset(Id::Canvas)),
     Item("Dashboard", &["chart", "graph", "numbers", "api", "mcp", "statistics", "data"], &icons::CHART, Puts::Dash),

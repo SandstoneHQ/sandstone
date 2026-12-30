@@ -201,7 +201,7 @@ impl Ears for Ear {
         let (tick, name) = (tasks::tall(t), tasks::head_h(t));
         // Long ones are drawn as far as they show.
         col().key(Ears::key(self, &p.key)).w_full().growth(rune::GrowthSpec { spring: rune::Spring::NONE, ..rune::GrowthSpec::default() })
-            .virtual_rows(rows.all.len(), tick, move |_: &App, i| match a.all.get(i) {
+            .scroll_anchor_off_top().virtual_rows(rows.all.len(), tick, move |_: &App, i| match a.all.get(i) {
                 Some(Row::Task { id, .. }) => format!("tk{id:x}").into(),
                 Some(Row::Name(id, _)) => format!("n{id:x}").into(),
                 Some(Row::Own(n)) => { let k = &a.own[*n].key; if k.is_empty() { format!("{place}:row{i}").into() } else { format!("{place}:{k}").into() } }
@@ -634,7 +634,7 @@ pub fn shelf(s: &App, t: Theme, w: f32) -> El {
         s.say("Copied. Paste it to your AI and say what you want", None, tx);
     });
     col().w_full()
-        .child(title("Plugins")).child(ui::small(t, "Small programs that add something new. Each runs in a sealed box and can only do what you allow.").w_full().wrap().pb(12.0))
+        .child(title("Plugins")).child(ui::small(t, "Small programs that add something new. Each can only do what you allow.").w_full().wrap().pb(12.0))
         .child(row().w_full().flex_wrap().gap(18.0).children(all))
         .child(col().w_full().mt(18.0).px(18.0).py(16.0).gap(12.0).radius(12.0).fill(t.wash)
             .child(col().w_full().gap(3.0).child(text("Make your own").font(theme::UI_PART_SMALL).color(t.ink))

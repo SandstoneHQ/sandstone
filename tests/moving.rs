@@ -70,6 +70,8 @@ fn on_disk(p: &Page, db: &Path) -> (usize, usize) {
 }
 
 fn begin(p: &mut Page, row: usize, from: &[&Path]) {
+    // Whoever runs this may have vaults of their own.
+    p.rt.state.agents.home = None;
     if p.rt.find("first-bring").is_some() {
         p.click("first-bring");
     } else {
@@ -915,7 +917,7 @@ fn boards_months_and_drawings_go_out_as_words() {
     assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
     let to = export(&mut p, &at.0);
     let words = fs::read_to_string(to.join("Plan.md")).unwrap();
-    assert!(words.contains("**Kanban, Canal Houses**\n\n- To measure\n    - [Measure no. 14]("), "{words}");
+    assert!(words.contains("**Board, Canal Houses**\n\n- To measure\n    - [Measure no. 14]("), "{words}");
     assert!(words.contains("**Calendar, Harbour Tower**\n\n- "), "{words}");
     assert!(words.contains("**Canvas, How bookings work**\n\n```canvas\n"), "{words}");
     assert!(words.contains("API -> PostgreSQL: saves"), "{words}");
@@ -942,7 +944,7 @@ fn canvases_go_out_and_come_back_the_same() {
     let to = export(&mut p, &at.0);
     let mut p = empty();
     bring(&mut p, MARKDOWN, &[&to]);
-    assert!(!left(&p).iter().any(|l| l == "This did not come along"), "{:?}", left(&p));
+    assert!(!left(&p).iter().any(|l| l == "These could not be imported"), "{:?}", left(&p));
     for (n, was) in names.iter().zip(&was) {
         let now = things(&p, n);
         assert_eq!(now.len(), was.len(), "{n}");
@@ -993,4 +995,42 @@ fn canvases_of_a_vault_come_too() {
     p.click("undo");
     p.frames(3);
     assert!(p.rt.state.apps.canvas.all.is_empty() && p.rt.state.notes.is_empty());
+}
+
+/// Obsidian's own list of vaults is read, and the one that is open is the first.
+#[test]
+fn a_vault_is_chosen_by_its_name() {
+    let at = Place::new("vaults");
+    at.put("Documents/Studio/.obsidian/app.json", "{}");
+    at.put("Documents/Studio/Lift.md", "Two quotes.");
+    at.put("Notes/Diary/Monday.md", "Rain.");
+    let list = if cfg!(target_os = "macos") { "Library/Application Support/obsidian/obsidian.json" } else if cfg!(windows) { "AppData/Roaming/obsidian/obsidian.json" } else { ".config/obsidian/obsidian.json" };
+    let home = at.0.clone();
+    let path = |p: &str| home.join(p).display().to_string().replace('\\', "/");
+    let words = format!(r#"{{"vaults":{{"a":{{"path":"{}","ts":30}},"b":{{"path":"{}","ts":10,"open":true}},"c":{{"path":"{}","ts":50}}}},"frame":"hidden"}}"#, path("Notes/Diary"), path("Documents/Studio"), path("Gone"));
+    at.put(list, &words);
+    let mut p = Page::new(App::new(Box::new(Sqlite::in_memory().unwrap()) as Box<dyn Store>));
+    p.rt.state.agents.home = Some(home.clone());
+    p.frames(3);
+    p.click("first-bring");
+    p.frames(4);
+    p.click(&format!("bring-{OBSIDIAN}"));
+    p.frames(4);
+    let says: Vec<String> = p.rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let at_of = |w: &str| says.iter().position(|x| x == w);
+    assert!(at_of("Studio").unwrap() < at_of("Diary").unwrap() && at_of("Gone").is_none(), "{says:?}");
+    p.click("vault-0");
+    finish(&mut p);
+    assert!(p.rt.state.notes.iter().any(|h| h.title == "Lift") && !p.rt.state.notes.iter().any(|h| h.title == "Monday"));
+    assert_eq!(std::fs::read_to_string(home.join(list)).unwrap(), words, "the list is only read");
+    // One that isn't in the list is chosen as before.
+    p.click("bring-fine");
+    ask(&mut p, "Import notes");
+    p.frames(4);
+    p.click(&format!("bring-{OBSIDIAN}"));
+    p.frames(4);
+    p.click("bring-choose");
+    p.rt.resolve_file_dialog(Some(home.join("Notes/Diary"))).unwrap();
+    finish(&mut p);
+    assert!(p.rt.state.notes.iter().any(|h| h.title == "Monday"));
 }

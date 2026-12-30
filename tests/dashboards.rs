@@ -156,7 +156,7 @@ fn the_menu_makes_one_and_it_is_kept() {
     p.frames(3);
     assert!(says(&p, "New dashboard") && says(&p, "Cold email"), "{:?}", words(&p));
     p.click("dash-start-email");
-    assert!(says(&p, "These numbers are made up") && says(&p, "412"), "{:?}", words(&p));
+    assert!(says(&p, "These are example numbers") && says(&p, "412"), "{:?}", words(&p));
     p.click("dash-done");
     assert!(p.rt.state.over.is_none());
     let b = p.rt.state.doc.blocks();
@@ -253,7 +253,7 @@ fn cold_emails_come_from_smartlead() {
     let count = |p: &Page, k: &str| p.rt.elements().iter().filter(|e| e.role == "button" && e.key.as_deref().is_some_and(|x| x.starts_with(k))).count();
     assert!(count(&p, "dash-allow") == 1 && says(&p, "/api/v1/analytics/campaign/overall-stats?") && says(&p, "/api/v1/analytics/overall-stats-v2?"), "{:?}", words(&p));
     press(&mut p, "dash-allow");
-    until(&mut p, "it wants a key", |p| s.asked().len() == 4 && says(p, "wants a key") && count(p, "dash-key") == 1);
+    until(&mut p, "it wants a key", |p| s.asked().len() == 4 && says(p, "needs a key") && count(p, "dash-key") == 1);
     press(&mut p, "dash-key");
     p.typed("lead-key-1").key(Key::Enter);
     until(&mut p, "all are there", |p| says(p, "137") && says(p, "4,000") && says(p, "Founders"));
@@ -271,14 +271,14 @@ fn a_key_is_asked_for_and_is_never_in_the_note() {
     let s = Service::start(|a, _| if a.head("authorization") == "Bearer right-key-123" { (200, String::new(), r#"{"n":77}"#.into()) } else { (401, String::new(), "{}".into()) });
     let (mut p, id) = with(&format!("dashboard \"K\" {{ from x {{ get {} }}; number \"N\" {{ show n }} }}", s.at("a")));
     press(&mut p, "dash-allow");
-    until(&mut p, "it wants a key", |p| says(p, "wants a key"));
+    until(&mut p, "it wants a key", |p| says(p, "needs a key"));
     press(&mut p, "dash-key");
     assert!(says(&p, &format!("Key for {}", s.host())), "{:?}", words(&p));
     // Empty, and not a key.
     p.click("dash-key-save");
     assert!(says(&p, "Paste the key first"));
     p.typed("Bearer wrong-key").key(Key::Enter);
-    until(&mut p, "the wrong one is refused", |p| says(p, "take the key"));
+    until(&mut p, "the wrong one is refused", |p| says(p, "accept the key"));
     assert!(s.asked().last().unwrap().head("authorization") == "Bearer wrong-key", "the word in front isn't doubled");
     press(&mut p, "dash-key");
     p.typed("right-key-123").key(Key::Enter);
@@ -293,7 +293,7 @@ fn a_key_is_asked_for_and_is_never_in_the_note() {
     p.key(Key::Escape);
     feed::renew(&mut p.rt.state, id);
         p.rt.invalidate();
-    until(&mut p, "it wants one again", |p| says(p, "wants a key"));
+    until(&mut p, "it wants one again", |p| says(p, "needs a key"));
     assert!(says(&p, "77"), "the last numbers stay");
 }
 
@@ -395,7 +395,7 @@ fn what_goes_wrong_is_said_and_the_last_numbers_stay() {
     let (mut p, id) = with(&format!("dashboard \"W\" {{ from x {{ get {} }}; number \"N\" {{ show n }} }}", s.at("a")));
     press(&mut p, "dash-allow");
     until(&mut p, "it came", |p| says(p, "77"));
-    for (code, body, want) in [(500, "", "is busy"), (429, "", "is busy"), (202, "", "is busy"), (404, "", "nothing at that address"), (403, "", "wants a key"), (400, r#"{"error":{"message":"days is too large"}}"#, "days is too large"), (200, "<html>", "")] {
+    for (code, body, want) in [(500, "", "is busy"), (429, "", "is busy"), (202, "", "is busy"), (404, "", "nothing at that address"), (403, "", "needs a key"), (400, r#"{"error":{"message":"days is too large"}}"#, "days is too large"), (200, "<html>", "")] {
         *turn.lock().unwrap() = (code, body.into());
         let n = s.asked().len();
         feed::renew(&mut p.rt.state, id);
@@ -982,7 +982,7 @@ fn a_key_goes_to_the_phone_with_a_code() {
     assert!(b.app().dash.hand.wait.is_some());
     a.p.ctrl('a');
     a.p.typed(&sandstone::dash::hand::shown(&code).to_lowercase()).key(Key::Enter);
-    server::until(&mut [&mut a, &mut b], "it is there", |d| d[1].says("Key kept on this device") && d[0].says("has it now"));
+    server::until(&mut [&mut a, &mut b], "it is there", |d| d[1].says("Key kept on this device") && d[0].says("has the key now"));
     assert!(a.app().over.is_none() && b.app().over.is_none() && b.app().dash.hand.wait.is_none());
     // The server passed it on, and neither saw nor kept it.
     assert!(!server.log().contains("right-key") && !server.log().contains(&code));

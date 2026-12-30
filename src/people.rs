@@ -32,10 +32,10 @@ impl App {
         match (self.me(), self.sync.now, picture) {
             (None, _, true) => "This picture is not on this device",
             (None, _, false) => "This file is not on this device",
-            (_, crate::sync::line::Now::Offline, true) => "This picture comes when you are online",
-            (_, crate::sync::line::Now::Offline, false) => "This file comes when you are online",
-            (_, _, true) => "This picture is on its way",
-            (_, _, false) => "This file is on its way",
+            (_, crate::sync::line::Now::Offline, true) => "This picture downloads when you are online",
+            (_, crate::sync::line::Now::Offline, false) => "This file downloads when you are online",
+            (_, _, true) => "This picture is downloading",
+            (_, _, false) => "This file is downloading",
         }
     }
 

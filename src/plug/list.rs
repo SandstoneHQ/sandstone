@@ -140,10 +140,10 @@ fn ask(s: &App, f: impl FnOnce(bool) -> News + Send + 'static) {
 }
 
 fn get(url: String, near: bool, most: u64) -> Result<Vec<u8>, String> {
-    let bad = |e: Stop| match e { Stop::Wrong(w) => w, _ => "It can\u{2019}t be reached just now.".into() };
+    let bad = |e: Stop| match e { Stop::Wrong(w) => w, _ => "It can\u{2019}t be reached. Try again later.".into() };
     let mut r = web::send(&Call { url, ..Call::default() }, near, 5).map_err(bad)?;
-    if !r.status().is_success() { return Err(if r.status().as_u16() == 404 { "404".into() } else { "It can\u{2019}t be reached just now.".into() }) }
-    r.body_mut().with_config().limit(most).read_to_vec().map_err(|_| "It didn\u{2019}t come through whole.".into())
+    if !r.status().is_success() { return Err(if r.status().as_u16() == 404 { "404".into() } else { "It can\u{2019}t be reached. Try again later.".into() }) }
+    r.body_mut().with_config().limit(most).read_to_vec().map_err(|_| "The download was incomplete. Try again.".into())
 }
 
 pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) {
@@ -166,7 +166,7 @@ pub fn came(s: &mut App, l: Result<List, String>, tx: &mut Tx) {
         Ok(l) => l,
         // Before there is a first list, there is nothing to say about it.
         Err(e) if e == "404" && s.plugs.list.list.seq == 0 => return s.plugs.list.trouble = None,
-        Err(e) => return s.plugs.list.trouble = Some(if e == "404" { "It can\u{2019}t be reached just now.".into() } else { e }),
+        Err(e) => return s.plugs.list.trouble = Some(if e == "404" { "It can\u{2019}t be reached. Try again later.".into() } else { e }),
     };
     s.plugs.list.trouble = None;
     s.saver.write(Write::Setting("plugins-list", format!("{}\n{}", s.plugs.list.looked, list.text)));

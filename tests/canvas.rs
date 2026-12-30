@@ -894,7 +894,7 @@ fn search_offers_canvases_of_other_spaces() {
     looked_for(&mut p, "extract duct");
     assert!(canvases_found(&p).is_empty());
     assert_eq!(p.rt.state.find.as_ref().unwrap().drawn_others, 1);
-    let at = p.rt.elements().iter().find(|e| e.label.as_deref() == Some("Look in all spaces")).and_then(|e| e.key.clone()).expect("a way to look further");
+    let at = p.rt.elements().iter().find(|e| e.label.as_deref() == Some("Search all spaces")).and_then(|e| e.key.clone()).expect("a way to look further");
     p.click(&at);
     assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
     p.frames(3);

@@ -433,7 +433,7 @@ fn line(s: &App, t: Theme, f: &Find, item: &Item, terms: &[String]) -> El {
             Within::Only(None) => &icons::USER,
             Within::Only(_) => &icons::PEOPLE,
         }, &switch_to(s, *w), String::new()),
-        Item::Wide(n, c) => one(&icons::LAYERS, "Look in all spaces", match (*n, *c) {
+        Item::Wide(n, c) => one(&icons::LAYERS, "Search all spaces", match (*n, *c) {
             (n, 0) => many(n, "more note", "more notes"),
             (0, c) => many(c, "more canvas", "more canvases"),
             (n, c) => format!("{} more", thousands(n + c)),

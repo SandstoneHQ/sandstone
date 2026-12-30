@@ -149,7 +149,7 @@ pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear, kid: impl Fn(&Pie
     let (a, b) = (ear.id.clone(), ear.id.clone());
     let at = |s: &App, id: &str, i: usize| s.plugs.get(id).and_then(|p| p.met.get(&None)).and_then(|r| r.rows.get(i).copied());
     out.child(col().key("everybody").w_full().growth(rune::GrowthSpec { spring: rune::Spring::NONE, ..rune::GrowthSpec::default() })
-        .virtual_rows(r.rows.len(), h, move |s: &App, i| at(s, &a, i).map(|id| format!("who{id:x}")).unwrap_or_default().into(), move |s: &App, i| at(s, &b, i).and_then(|n| one(s, n)).unwrap_or_else(el))
+        .scroll_anchor_off_top().virtual_rows(r.rows.len(), h, move |s: &App, i| at(s, &a, i).map(|id| format!("who{id:x}")).unwrap_or_default().into(), move |s: &App, i| at(s, &b, i).and_then(|n| one(s, n)).unwrap_or_else(el))
         .virtual_rows_version(r.version))
 }
 

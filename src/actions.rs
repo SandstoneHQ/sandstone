@@ -153,7 +153,7 @@ pub static ALL: &[Action] = &[
         let (at, space) = (At::Key(button(s).into()), s.home());
         yes(popup::name(s, Naming::NewSection(space), at, tx))
     }),
-    new(Kanban, "kanban_read", "Open Kanban", "g k", "", Some(&icons::KANBAN), |s, tx| yes(s.open_app(Id::Kanban, tx))),
+    new(Kanban, "kanban_read", "Open Board", "g k", "", Some(&icons::KANBAN), |s, tx| yes(s.open_app(Id::Kanban, tx))),
     new(Kanban, "kanban_add", "New card", "n", "", None, lanes::add_here),
     new(Kanban, "kanban_move", "Move card to the next column", "shift+l", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::shift(s, id, 1, tx))),
     new(Kanban, "kanban_back", "Move card to the column before", "shift+h", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::shift(s, id, -1, tx))),

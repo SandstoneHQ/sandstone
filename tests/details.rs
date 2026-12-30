@@ -208,7 +208,7 @@ fn a_status_moves_and_comes_off_the_board() {
     assert_eq!(p.rt.state.note(2).unwrap().status.as_deref(), Some("doing"));
     p.click("status");
     p.click("st-none");
-    assert_eq!((p.rt.state.note(2).unwrap().status.as_deref(), toast(&p)), (None, "Taken off the board"));
+    assert_eq!((p.rt.state.note(2).unwrap().status.as_deref(), toast(&p)), (None, "Removed from the board"));
 }
 
 #[test]
@@ -279,7 +279,7 @@ fn pictures_without_a_server_show_nobody_else() {
             for _ in 0..30 { rt.invalidate(); rt.frame(0.05); std::thread::sleep(std::time::Duration::from_millis(2)); }
             for e in rt.elements() {
                 let said = [e.text.as_deref(), e.label.as_deref()];
-                assert!(!said.into_iter().flatten().any(|w| ["Share", "Synced", "News", "Vesna", "Pavle,", "Luka", "Noor", "Somebody who left"].iter().any(|x| w.starts_with(x))), "{name} {:?} {:?}", e.key, said);
+                assert!(!said.into_iter().flatten().any(|w| ["Share", "Synced", "Notifications", "Vesna", "Pavle,", "Luka", "Noor", "Somebody who left"].iter().any(|x| w.starts_with(x))), "{name} {:?} {:?}", e.key, said);
             }
         }
     }

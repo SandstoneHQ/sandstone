@@ -173,7 +173,7 @@ fn copies(api: &crate::sync::http::Api, hand: &crate::store::Hand, note: u64, fi
     for f in files {
         let k = hand.with(move |x| x.sync().map_or(Ok(None), |(db, _)| crate::sync::keys::file_key(db, f as i64))).map_err(wrong)?;
         // It isn't on the server yet, so the page has to wait for it.
-        let Some(k) = k else { return Err(Fail { code: 503, words: "The pictures in this note are still on their way. Try again in a moment".into() }) };
+        let Some(k) = k else { return Err(Fail { code: 503, words: "The pictures in this note are still syncing. Try again in a moment".into() }) };
         let n = k.of("a copy that everybody may read");
         let copy = u64::from_be_bytes(n.bytes()[..8].try_into().unwrap_or_default()) >> 1 | 1;
         let bytes = hand.file(f).map_err(wrong)?;

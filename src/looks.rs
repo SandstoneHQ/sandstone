@@ -223,7 +223,7 @@ fn swatch(p: &Palette, small: bool) -> El {
     let side = col().w(166.0).h_full().px(10.0).py(14.0)
         .child(place(&icons::NOTES, "Notes", true)).child(place(&icons::FOLDER, "Harbour Tower", false)).child(place(&icons::FOLDER, "Travel", false))
         .child(ui::label(t, "Apps").px(9.0).pt(12.0).pb(4.0))
-        .child(app(&logos::KANBAN, "Kanban")).child(app(&logos::CALENDAR, "Calendar")).child(app(&logos::TASKS, "Tasks"));
+        .child(app(&logos::KANBAN, "Board")).child(app(&logos::CALENDAR, "Calendar")).child(app(&logos::TASKS, "Tasks"));
     let line = "Planning will only accept it if the bronze screen stays.";
     let at = line.find("bronze screen").expect("the words to mark");
     let tick = |done: bool, s: &'static str| {
@@ -259,7 +259,7 @@ fn swatch(p: &Palette, small: bool) -> El {
 }
 
 fn follow(s: &App, t: Theme) -> El {
-    ui::switch(t, "follow", if t.phone { "Light or dark as the phone is" } else { "Follow this computer" }, s.prefs.mode == Mode::Auto, |s, _| {
+    ui::switch(t, "follow", if t.phone { "Same as the phone" } else { "Follow this computer" }, s.prefs.mode == Mode::Auto, |s, _| {
         s.set_prefs(|p, system| p.mode = match (p.mode, system) {
             (Mode::Auto, true) => Mode::Dark,
             (Mode::Auto, false) => Mode::Light,

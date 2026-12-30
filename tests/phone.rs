@@ -373,8 +373,11 @@ fn a_day_of_the_calendar_says_what_is_on_it() {
     assert!(p.rt.state.menu.is_some());
     assert_eq!(p.rt.state.notes.len(), n, "a press on a day makes nothing");
     tap(&mut p, "day-new");
+    p.typed("Dentist at 9:30\n");
+    p.wait(0.3);
     assert_eq!(p.rt.state.notes.len(), n + 1);
-    assert_eq!(p.rt.state.open.as_ref().and_then(|h| h.date).map(|d| d.day), Some(day));
+    let h = p.rt.state.notes.iter().find(|h| h.title.starts_with("Dentist")).unwrap_or_else(|| panic!("{:?}", p.rt.state.notes[0]));
+    assert_eq!(h.date.map(|d| (d.day, d.minute)), Some((day, Some(570))));
 }
 
 #[test]

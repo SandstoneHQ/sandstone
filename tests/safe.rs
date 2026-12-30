@@ -74,7 +74,7 @@ fn a_new_device_is_let_in_by_another_one() {
     until(&mut [&mut a, &mut b], "both show letters", |d| there(d[0], "safe-card") && there(d[1], "safe-letters"));
     assert_eq!(shown(&a, "card-letters"), letters(&b));
     assert_eq!(shown(&b, "safe-letters"), letters(&b));
-    assert!(b.says("Let this device in") && titles(&b).is_empty() && !a.app().me().unwrap().doors.is_empty());
+    assert!(b.says("Approve this device") && titles(&b).is_empty() && !a.app().me().unwrap().doors.is_empty());
     // What is written there meanwhile waits.
     b.p.rt.update(|s, tx| { sandstone::over::close(s, tx); s.new_note(tx) });
     b.p.wait(0.2);
@@ -83,7 +83,7 @@ fn a_new_device_is_let_in_by_another_one() {
     until(&mut [&mut a, &mut b], "the sidebar has the way back", |d| there(d[1], "safe-open"));
     b.p.click("safe-open");
     click(&mut [&mut a, &mut b], 0, "card-yes");
-    until(&mut [&mut a, &mut b], "it asks whether they were the same", |d| d[1].says("Are the letters the same?"));
+    until(&mut [&mut a, &mut b], "it asks whether they were the same", |d| d[1].says("Are the codes the same?"));
     assert!(titles(&a).len() == 2 && titles(&b).len() == 1, "nothing goes anywhere before that");
     click(&mut [&mut a, &mut b], 1, "safe-same");
     same(&mut [&mut a, &mut b]);
@@ -98,7 +98,7 @@ fn a_device_that_isnt_theirs_is_sent_away() {
     let mut b = next(&s, "ana@example.com");
     click(&mut [&mut a, &mut b], 0, "card-no");
     until(&mut [&mut a, &mut b], "it is signed out", |d| d[1].app().me().is_none() && d[0].app().me().unwrap().doors.is_empty());
-    assert!(titles(&b).is_empty() && a.says("It is signed out and has opened nothing") && !there(&a, "safe-card"));
+    assert!(titles(&b).is_empty() && a.says("That device is signed out and saw nothing") && !there(&a, "safe-card"));
 }
 
 /// Our server gives a new device a key that it made itself, and opens the door with it. The letters are others then, and nothing goes
@@ -120,14 +120,14 @@ fn a_server_that_lies_shows_other_letters() {
     s.sql(&format!("UPDATE doors SET box = '\\x{}'", hex(&sealed)));
     // Anything that makes the server say once more what it knows.
     b.ask("PATCH", "/me", Some(&json!({ "name": "Ana B" }))).unwrap();
-    until(&mut [&mut b], "it asks about the letters", |d| d[0].says("Are the letters the same?"));
+    until(&mut [&mut b], "it asks about the letters", |d| d[0].says("Are the codes the same?"));
     b.p.wait(1.0);
     assert!(b.app().sync.held.dark && s.sql("SELECT count(*) FROM items WHERE kind = 'note' AND data NOT LIKE '%~%'") == "0");
     let before = letters(&b);
     let sent = s.sql("SELECT count(*) FROM items");
     click(&mut [&mut b], 0, "safe-not");
     until(&mut [&mut b], "it asks with other letters", |d| d[0].app().sync.held.letters.as_ref().is_some_and(|l| *l != before));
-    assert!(b.app().sync.held.dark && s.sql("SELECT count(*) FROM items") == sent && b.says("Nothing was opened"));
+    assert!(b.app().sync.held.dark && s.sql("SELECT count(*) FROM items") == sent && b.says("This device was not approved"));
 }
 
 #[test]
@@ -136,7 +136,7 @@ fn the_recovery_key_opens_everything() {
     let mut a = ana(&s, &["Before the fire"]);
     let key = paper(&mut a);
     a.step();
-    assert!(a.says("Keep your recovery key"));
+    assert!(a.says("Save your recovery key"));
     a.p.click("safe-open");
     until(&mut [&mut a], "it is sure that it opens", |d| shown(d[0], "safe-paper") == key);
     a.p.click("safe-copy");
@@ -158,12 +158,12 @@ fn the_recovery_key_opens_everything() {
     click(&mut [&mut b], 0, "safe-type");
     b.p.wait(0.3);
     b.p.typed(&format!("{}\n", &key[..34]));
-    assert!(b.says("4 letters are missing"), "{:?}", key);
+    assert!(b.says("4 characters are missing"), "{:?}", key);
     // As somebody types who reads it from paper.
     b.p.ctrl('a');
     b.p.typed(&format!("{}\n", key.to_lowercase().replace('-', " ").replace('0', "o")));
     until(&mut [&mut b], "it is in", |d| d[0].done() && titles(d[0]) == ["Before the fire"]);
-    assert!(b.app().over.is_none() && b.says("This device is in"));
+    assert!(b.app().over.is_none() && b.says("This device is approved"));
     // A new one ends the one before.
     b.p.rt.update(sandstone::account::open);
     click(&mut [&mut b], 0, "safe-new");
@@ -259,7 +259,7 @@ fn starting_again_with_nothing_left() {
     c.p.typed("ana@example.com\n");
     until(&mut [&mut b, &mut c], "there is a new recovery key, and the notes here go", |d| there(d[1], "safe-paper") && d[1].app().sync.held.paper.is_some() && !d[1].app().sync.held.dark && d[1].app().sync.now == Now::Here);
     click(&mut [&mut b, &mut c], 1, "safe-kept");
-    until(&mut [&mut b, &mut c], "Bo is asked about her", |d| there(d[0], "safe-card") && d[0].says("into Studio?"));
+    until(&mut [&mut b, &mut c], "Bo is asked about her", |d| there(d[0], "safe-card") && d[0].says("for Studio?"));
     assert!(titles(&c) == ["On the new laptop"], "{:?}", titles(&c));
     c.p.rt.update(sandstone::account::open);
     until(&mut [&mut b, &mut c], "she sees the same letters", |d| d[1].says(&shown(d[0], "card-letters")));
@@ -343,7 +343,7 @@ fn the_last_device_signs_out_and_never_had_the_recovery_key() {
     assert!(b.app().sync.held.paper.is_none());
     b.p.rt.update(sandstone::account::open);
     click(&mut [&mut b], 0, "account-out");
-    until(&mut [&mut b], "it shows a new one before that", |d| there(d[0], "safe-paper") && d[0].app().sync.held.paper.is_some() && d[0].says("I have kept it, sign out"));
+    until(&mut [&mut b], "it shows a new one before that", |d| there(d[0], "safe-paper") && d[0].app().sync.held.paper.is_some() && d[0].says("I saved it, sign out"));
     let new = paper(&mut b);
     assert!(new != first && b.app().me().is_some());
     click(&mut [&mut b], 0, "safe-kept");

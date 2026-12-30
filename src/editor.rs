@@ -412,8 +412,11 @@ fn field(s: &App, t: Theme, i: usize, b: &Block) -> El {
             true
         })
         .on_submit(move |s: &mut App, tx| enter(s, tx))
+        // When the button is let go where it went down, so that words of a link can still be selected.
+        // A link to a note was already followed when it was pressed.
+        .on_link(|s: &mut App, to, tx| if crate::links::note(to).is_none() && tx.open_url(to).is_err() { s.say("That link could not be opened", None, tx) })
         .on_hover_offset(move |s: &mut App, at, tx| {
-            let over = at.and_then(|at| s.doc.link_at(id, at)).is_some_and(|url| s.web.is_some() || links::note(&url).is_some()).then_some(id);
+            let over = at.and_then(|at| s.doc.link_at(id, at)).is_some().then_some(id);
             // Leaving one block is told after entering the next.
             if s.on_link == over || (over.is_none() && s.on_link != Some(id)) { tx.live_only() } else { s.on_link = over }
         });

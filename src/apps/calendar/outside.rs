@@ -168,7 +168,7 @@ fn decode(s: &str) -> Option<String> {
 
 /// Asks for a calendar. None when it is the same as the one with `tag`.
 fn fetch(url: &str, tag: &str) -> Result<Option<(Arc<Calendar>, Fresh)>, String> {
-    const AWAY: &str = "That place can\u{2019}t be reached. Are you online?";
+    const AWAY: &str = "That calendar can\u{2019}t be reached. Are you online?";
     let agent = ureq::Agent::config_builder().http_status_as_error(false).https_only(!url.starts_with("http://")).max_redirects(5)
         .timeout_connect(Some(Duration::from_secs(15))).timeout_recv_response(Some(Duration::from_secs(60))).timeout_recv_body(Some(Duration::from_secs(120)))
         .user_agent(format!("Sandstone/{}", crate::update::VERSION)).build().new_agent();
@@ -184,8 +184,8 @@ fn fetch(url: &str, tag: &str) -> Result<Option<(Arc<Calendar>, Fresh)>, String>
         200 => {}
         304 => return Ok(None),
         401 | 403 | 404 | 410 => return Err("Nothing is at that link any more. Copy it again from your calendar".into()),
-        429 | 500.. => return Err("That place is busy. Sandstone asks again soon".into()),
-        n => return Err(format!("That place answered with {n}, and not with a calendar")),
+        429 | 500.. => return Err("The server of that calendar is busy. Sandstone tries again soon".into()),
+        n => return Err(format!("That link gave error {n} instead of a calendar")),
     }
     let tag = r.headers().get("ETag").and_then(|x| x.to_str().ok()).unwrap_or_default().to_owned();
     let body = r.body_mut().with_config().limit(LARGEST).read_to_vec().map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { "That calendar is too large".to_owned() } else { AWAY.to_owned() })?;
@@ -235,7 +235,7 @@ pub fn try_one(s: &mut App, url: String) {
             let name = cal.name.clone().filter(|n| !n.contains('@')).unwrap_or(match host.as_str() { "calendar.google.com" => "Google".into(), h if h.starts_with("outlook.") => "Outlook".into(), h if h.ends_with("icloud.com") => "iCloud".into(), _ => host });
             Ok(Box::new((Kept { id, name: name.chars().take(80).collect(), url, tag: fresh.tag.clone(), at: when::now(), ..Kept::default() }, cal, fresh)))
         }
-        Ok(None) => Err("That place answered with nothing".into()),
+        Ok(None) => Err("There is nothing at that link".into()),
         Err(e) => Err(e),
     })));
 }

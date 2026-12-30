@@ -77,12 +77,12 @@ fn all_of_it_goes_once_the_message_has_gone() {
     p.click("n2");
     settle(&mut p);
     p.click("delete-all");
-    assert_eq!(toast(&p), "3 notes deleted for good");
+    assert_eq!(toast(&p), "3 notes deleted forever");
     assert!(p.rt.state.rows.is_empty() && p.rt.state.open.is_none());
     settle(&mut p);
     assert_eq!(dir.has(), ["A", "B", "C", "D"], "still on the disk while there is an Undo");
     p.wait(9.0);
-    assert_eq!(toast(&p), "3 notes deleted for good");
+    assert_eq!(toast(&p), "3 notes deleted forever");
     p.wait(1.5);
     settle(&mut p);
     assert_eq!(toast(&p), "");
@@ -117,7 +117,7 @@ fn one_goes_and_the_next_opens() {
     p.wait(0.3);
     p.click("m-forget");
     settle(&mut p);
-    assert_eq!(toast(&p), "B deleted for good");
+    assert_eq!(toast(&p), "B deleted forever");
     assert_ne!(p.rt.state.open.as_ref().unwrap().title, "B");
     // Deleting another ends the Undo of the first.
     let id = p.rt.state.open.as_ref().unwrap().id;

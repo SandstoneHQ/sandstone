@@ -117,7 +117,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 
 | Code | Scenario | Steps | Expected | Checked by |
 |---|---|---|---|---|
-| LIB-01 | Opening a folder | Click a folder | Its notes and those in folders inside it, pinned first | `library::folders_show_what_is_in_them_and_below` |
+| LIB-01 | Opening a folder | Click a folder that has notes and folders with notes | Its own notes first, pinned ones on top. Then each folder inside it under its own name with how many there are | `library::folders_show_what_is_in_them_and_below` |
 | LIB-02 | New note in a folder | Open a folder, Ctrl N | The note is in that folder | `library::a_new_note_goes_to_the_open_folder` |
 | LIB-03 | New note by mouse | Click the pencil, type | A note is made and saved | `window::mouse_makes_a_note` |
 | LIB-04 | Editing an old note | Type in it | It moves to Today | `library::editing_a_note_brings_it_to_today` |
@@ -207,10 +207,10 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | WHO-02 | What is no name | @home, an email address, 3 @ 5, `@` in code, Escape after @Ro, Person from the menu on `/` | No menu, and Enter is a new line. After Escape the rest of the word is left alone. The menu on `/` leads to the same | `who::what_is_no_name_is_left_alone` `unit::who::tests::only_names_become_people` |
 | WHO-03 | `@` in a task | @Lu, Enter, friday, Enter. @Vesna as a whole name, Enter. Somebody with a card | Those in the space come first and the task is for them. A whole name needs one Enter. Somebody with a card is linked | `who::in_a_task_it_says_who_it_is_for` |
 | WHO-04 | Their page | Open the page of somebody who is in a table, in words, in a list and in tasks. Tick a task, press a line, trash one of the notes, change the name | Tasks are under To do and can be ticked there. Each line stands under its note, and a cell brings its row. A new name is in every line. Nobody comes up in the Trash | `who::their_page_collects_itself` |
-| WHO-05 | The card | New person, what they do, phone and email with Tab, Enter, press the phone, press the email, restart, Make it only a note, Undo | Everything is kept while it is typed. A computer copies the number, a phone opens its dialler, and an email opens the mail app | `who::a_card_says_how_to_reach_them` `unit::who::tests::a_number_is_dialled_without_what_is_around_it` `unit::who::tests::a_card_is_written_and_read` |
+| WHO-05 | The card | New person, what they do, phone and email with Tab, Enter, press the phone, press the email, restart, Turn into a plain note, Undo | Everything is kept while it is typed. A computer copies the number, a phone opens its dialler, and an email opens the mail app | `who::a_card_says_how_to_reach_them` `unit::who::tests::a_number_is_dialled_without_what_is_around_it` `unit::who::tests::a_card_is_written_and_read` |
 | WHO-06 | Everybody | Open People, search by trade, by a number without spaces and with a 0 in front, by a name without accents, Enter, choose a folder, New person there | In order of the alphabet, and found by any of it. A folder shows only who is in it, and somebody new is in it too | `who::everybody_is_on_one_page` |
 | WHO-07 | From a contacts file | Choose a .vcf from a phone, an old one, a broken one, tick one, Add, Undo | Nobody is ticked at first, and only who is ticked is added. Those that are here already can’t be. Undo puts them in the Trash | `who::only_chosen_contacts_come_from_a_file` `unit::who::vcf::tests::every_kind_of_card_is_read` `unit::who::vcf::tests::a_broken_file_is_nobody` |
-| WHO-08 | Forget them everywhere | From the menu of their page, Keep, then again and Forget, while a note with the name is open | It says first how many notes change and what stays. The page is gone from the disk, and every link says somebody | `who::somebody_can_be_forgotten_everywhere` `unit::who::tests::somebody_who_is_forgotten_is_only_somebody` |
+| WHO-08 | Delete them everywhere | From the menu of their page, Keep, then again and Forget, while a note with the name is open | It says first how many notes change and what stays. The page is gone from the disk, and every link says somebody | `who::somebody_can_be_forgotten_everywhere` `unit::who::tests::somebody_who_is_forgotten_is_only_somebody` |
 | WHO-09 | On a phone | Open People, one of them, the card, back | A button to call and one to write in every row that has them, and the way back leads to People | `who::on_a_phone_they_are_as_near` |
 | WHO-10 | The next project | Start a new one from a project that names somebody and has a page of somebody in it | The new one links to the same people, and nobody is there twice | `who::the_next_project_names_the_same_people` |
 | WHO-11 | On two devices | Change the phone on one and the email on the other at the same time, then make it only a note | Both changes stay | `syncing::removing_and_undo_reach_everybody` |
@@ -223,14 +223,14 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 
 | Code | Scenario | Steps | Expected | Checked by |
 |---|---|---|---|---|
-| WAY-01 | From a card and back | Kanban with one folder, scrolled down, open a card, press the arrow with Kanban over the note. Add a new card | The same board, folder and scroll place in the same frame, and the card that was opened has the keyboard. A new card leads back too | `way::a_card_leads_back_to_its_board` |
+| WAY-01 | From a card and back | Board with one folder, scrolled down, open a card, press the arrow with Board over the note. Add a new card | The same board, folder and scroll place in the same frame, and the card that was opened has the keyboard. A new card leads back too | `way::a_card_leads_back_to_its_board` |
 | WAY-02 | Every app as it was left | The same from another month of Calendar, from Table sorted by another column, from Tasks with the ones that are done, from People with words in the search | Everything is as it was: month, order, filter, words, scroll place, and what was opened has the keyboard | `way::every_app_is_as_it_was_left` |
 | WAY-03 | From a canvas | Move over a canvas, open a note on it, go back | The button has the name of the canvas. It shows the same part, and the note on it is still selected | `canvas::a_note_leads_back_to_its_canvas_as_it_was` |
 | WAY-04 | From another note | Follow a link far down in a long note, go back and on, press the note under Mentioned in | The button has the title of the note before, and that is at the same line as it was | `way::a_note_leads_back_to_the_one_before` |
 | WAY-05 | From the search | Search, go down to the third, Enter, go back, go on | The search is open again with its words and the third one chosen. On from there is the same note | `way::a_search_is_there_again_with_its_words` |
 | WAY-06 | From a plugin | A plugin opens a note. Go back. Open it again and remove the plugin | Its page is there at once. Once it is gone nothing leads to it | `plugins::a_note_that_a_plugin_opened_leads_back_to_it` |
-| WAY-07 | From what is beside it | Open notes from the list, from the sidebar, and with J and K. Open one from Kanban and then another from the list | There is no button, as the list is still there. The keys go back all the same, and J J J is one step | `way::what_is_beside_the_note_has_no_button` |
-| WAY-08 | Several steps | A note, Kanban, a card, a link in it, Tasks. Alt Left four times, Alt Right twice, the buttons at the side of a mouse, then Calendar | Each is there again in order. After going somewhere else there is nothing ahead. On a Mac it is Cmd [ and Cmd ] | `way::several_steps_go_back_and_on` |
+| WAY-07 | From what is beside it | Open notes from the list, from the sidebar, and with J and K. Open one from Board and then another from the list | There is no button, as the list is still there. The keys go back all the same, and J J J is one step | `way::what_is_beside_the_note_has_no_button` |
+| WAY-08 | Several steps | A note, Board, a card, a link in it, Tasks. Alt Left four times, Alt Right twice, the buttons at the side of a mouse, then Calendar | Each is there again in order. After going somewhere else there is nothing ahead. On a Mac it is Cmd [ and Cmd ] | `way::several_steps_go_back_and_on` |
 | WAY-09 | What is gone | Go back to a board whose folder was removed, to an app that was removed, and to a note in the Trash | The board of all folders, and otherwise the nearest that is still there. No error | `way::what_is_gone_is_passed_over` |
 | WAY-10 | Another space | Open a note of another space from People, and go back | The space is the one from before | `way::another_space_comes_back_with_it` |
 | WAY-11 | Its keys and other keys | [ and ] in Calendar. Alt Left while writing, without Vim and in each mode of it, in the search, and under a window | The months still move. No letter is written and the caret loses nothing. A window that lies over everything stays | `way::the_keys_collide_with_nothing` |
@@ -320,7 +320,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | SPACE-06 | Places to move to | Open that menu in a space | That space is first | `spaces::the_menu_has_this_space_first` |
 | SPACE-07 | Move a folder to another space | Its menu, Undo | All folders and notes in it go too, and come back | `spaces::a_folder_takes_everything_in_it` |
 | SPACE-08 | Drag between spaces | A folder between folders of another space, onto its name, and a note onto its name | They land there. The note is in its Inbox | `spaces::things_are_dragged_between_spaces` |
-| SPACE-09 | Search in a space | Search, Look in all spaces, open one from the other space | First only this space and how many more there are. Opening one goes to its space | `spaces::searching_starts_in_the_space` |
+| SPACE-09 | Search in a space | Search, Search all spaces, open one from the other space | First only this space and how many more there are. Opening one goes to its space | `spaces::searching_starts_in_the_space` |
 | SPACE-10 | Switch from the keyboard | Ctrl K, switch and a name | It switches | `spaces::switched_from_the_keyboard` |
 | SPACE-11 | Rename and remove | The menu at the top, Personal, Undo | What was in it is in Personal. Undo brings the space back with all of it | `spaces::renamed_and_removed` |
 | SPACE-12 | Trash and tags | Delete all and rename a tag in one space | The other space keeps its Trash and its tag | `spaces::trash_and_tags_stay_in_their_space` |
@@ -340,7 +340,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 |---|---|---|---|---|
 | TRASH-01 | Delete all | Trash, Delete all, wait | The list is empty at once. Ten seconds later the notes are off the disk | `trash::all_of_it_goes_once_the_message_has_gone` `window::empty_the_trash` |
 | TRASH-02 | Undo | Delete all, Undo | All are back and the same one is open | `trash::undo_brings_them_back` |
-| TRASH-03 | One note | More, Delete for good, then another, then close the app | The next one opens. Both are gone after closing | `trash::one_goes_and_the_next_opens` |
+| TRASH-03 | One note | More, Delete forever, then another, then close the app | The next one opens. Both are gone after closing | `trash::one_goes_and_the_next_opens` |
 | TRASH-04 | Other notes | Look for it outside the Trash | It isn't there, and nothing outside the Trash can be deleted | `trash::a_note_outside_the_trash_is_never_deleted` |
 | TRASH-05 | After 30 days | Open the app with a note 31 days in the Trash and one 29 days | The first is gone, the second says 1 day left | `trash::after_thirty_days_they_go_by_themselves` `unit::trash::tests::days_are_counted_down` |
 
@@ -363,7 +363,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | FIND-13 | Part of a word | Find cad in Façade | Found, without accents or capitals | `unit::words::tests::found_inside_words_too` |
 | FIND-14 | Canvases | Search a word that is on a card, a shape, an arrow or in the name of a canvas, and choose it | The canvas opens with that thing selected and in sight. Every word has to be there. Not offered without the app | `canvas::search_finds_canvases_and_what_is_on_them` |
 | FIND-15 | Canvases just changed | Search right after writing on one, renaming it and removing it | What is found is as it is now | `canvas::search_keeps_up_with_canvases` |
-| FIND-16 | Canvases of other spaces | Search in one space for what is on a canvas of another | “Look in all spaces” says that there is more, and finds it | `canvas::search_offers_canvases_of_other_spaces` |
+| FIND-16 | Canvases of other spaces | Search in one space for what is on a canvas of another | “Search all spaces” says that there is more, and finds it | `canvas::search_offers_canvases_of_other_spaces` |
 | FIND-17 | What was found, on a phone | Search a word far into a long line | The line begins shortly before it, so the word is seen | `unit::find::tests::a_line_begins_near_what_was_found` |
 
 ## Themes and the page
@@ -402,10 +402,10 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TAG-09 | Tags in search | Ctrl K, # and a word, or the word alone | The tag opens, or its notes are found | `details::search_finds_tags` |
 | TAG-10 | Date and time | Type them, press a day, change the month, remove | The note has exactly that, another day keeps the time | `details::a_date_is_typed_picked_and_removed` `window::tag_and_date` |
 | TAG-11 | Dates as people write them | tomorrow, fri, 14 nov, 14/11, 9:30, 2pm | The right day and time, nothing for nonsense | `unit::when::tests::a_day_is_understood_however_it_is_written` `unit::when::tests::a_time_is_understood_however_it_is_written` |
-| TAG-12 | Status | Choose another, Undo, Take off the board | The note moves and says where | `details::a_status_moves_and_comes_off_the_board` |
+| TAG-12 | Status | Choose another, Undo, Remove from the board | The note moves and says where | `details::a_status_moves_and_comes_off_the_board` |
 | TAG-13 | Status in another folder | Columns with other names, or a column removed | It keeps its meaning, or goes to the first column | `details::a_status_means_the_same_in_another_folder` |
 | TAG-14 | After a restart, and from older files | Tag, date, status and pin, restart. A file from an older version | All there, nothing lost | `details::details_are_there_after_a_restart_and_in_old_files` `window::tag_and_date` |
-| TAG-15 | Who a note is for | In a shared space, + and Give it to somebody, choose two. Take everybody off, Undo. Move the note to Personal | Their faces are under the title. Undo brings both back. Who can’t open the note isn’t shown | `people::everybody_comes_off_and_undo_puts_them_back` |
+| TAG-15 | Who a note is for | In a shared space, + and Assign it to somebody, choose two. Unassign everybody, Undo. Move the note to Personal | Their faces are under the title. Undo brings both back. Who can’t open the note isn’t shown | `people::everybody_comes_off_and_undo_puts_them_back` |
 
 ## Links between notes
 
@@ -424,6 +424,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LINK-11 | Copy a link | Copy and paste a line with a link | It leads to the same note | `links::a_copied_link_still_leads_to_its_note` |
 | LINK-12 | A note that is gone | Click a link to a deleted note | It says so | `links::a_link_to_a_deleted_note_says_so` |
 | LINK-13 | Addresses of notes | Make one and read it | The same note. Anything else isn't one | `unit::links::tests::an_address_leads_back_to_its_note` |
+| LINK-14 | A link to the web | Click it once, drag over its words, click beside it | One click opens it when the button is let go. Dragging selects the words. Beside it nothing opens | `links::an_address_opens_with_one_click` |
 
 ## Pictures
 
@@ -575,6 +576,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | BRING-21 | Large files | Import a note with a film of 105 MB and one of 901 MB | The first is in the note, the second is named as left out | `moving::large_files_come_too` |
 | BRING-22 | A whole workspace of Notion | Import a .zip with two teamspaces and private pages while a space with the name of one is there already, then import it again and press Undo | Each teamspace is a space, the one that was there is used, private pages are in From Notion in Personal. The board has its columns in order, empty ones too, and the day of the next step is the date. Nothing is there twice | `moving::teamspaces_of_notion_become_spaces` |
 | BRING-23 | Undo takes the spaces along | Import two teamspaces, then Undo | No From Notion folder when nothing is in it. After Undo no space, folder or note is left, also on the disk | `moving::spaces_an_import_made_go_with_undo` |
+| BRING-24 | A vault by its name | Have a few vaults in Obsidian, one of them deleted, and press Obsidian in Import notes | They are listed by name, the open one first, without the deleted one. One press imports it, Choose another folder is there for the rest, and Obsidian's list stays as it was | `moving::a_vault_is_chosen_by_its_name` `unit::bring::vaults::tests::a_place_is_said_as_people_say_it` |
 | OUT-01 | Everything out and in again | Export all notes, then import that folder | Every word, mark, list, table, link, tag, date, column, pin and folder is the same. A second export doesn't touch the first | `moving::everything_goes_out_and_comes_back_the_same` |
 | OUT-02 | Pictures and files | Export a note with both | They are in Files, linked from the note, the same to the last byte | `moving::pictures_and_files_go_out_and_come_back` |
 | OUT-03 | Boards, months and drawings | Export a note with all three | Lists of links to the notes, and the drawing as text that makes it again. Every canvas is a file in Canvases that Obsidian and others open | `moving::boards_months_and_drawings_go_out_as_words` |
@@ -593,7 +595,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | APP-06 | Type on the page of an app | Letters, Backspace, U | The note behind it stays as it was | `apps::keys_of_an_app_do_not_reach_the_note_behind_it` |
 | APP-07 | Narrow and wide windows | Each app at 420, 700 and 1920 | Nothing is outside the window | `apps::every_page_fits_in_a_narrow_window` |
 | APP-08 | 10,000 notes in the apps | Open each | A frame is never over 40 ms | `apps::ten_thousand_notes_draw_as_fast` |
-| APP-09 | A folder shows its board | Press a folder, then Board, Calendar and Tasks under its name, then Notes. Open Calendar at the side. Remove Kanban | Each shows this folder. Notes leads back to the list. At the side Calendar has every folder again. A removed app isn’t offered | `apps::a_folder_shows_its_board_and_the_way_back` |
+| APP-09 | A folder shows its board | Press a folder, then Board, Calendar and Tasks under its name, then Notes. Open Calendar at the side. Remove Board | Each shows this folder. Notes leads back to the list. At the side Calendar has every folder again. A removed app isn’t offered | `apps::a_folder_shows_its_board_and_the_way_back` |
 | APP-10 | The board of an empty folder | Make a folder, press Board, N, type a name | The card is a note in that folder | `apps::an_empty_folder_starts_with_its_board` |
 | APP-11 | A board in a note | On the board of a folder press the three dots, then Put this board in a new note | A note in the folder with the board in it and the caret under it | `apps::a_board_goes_into_a_note` |
 | APP-12 | Scroll the notes of a folder | A folder with Board, Calendar and Tasks over many notes | The line is under the buttons, with room between them, and the notes go on under it | `apps::the_line_over_a_scrolled_list_is_under_the_buttons` |
@@ -607,13 +609,13 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | KAN-08 | Open a card | Press it | Its note, and a list that has it | `apps::a_card_opens_its_note_in_a_list_that_has_it` |
 | KAN-09 | Change columns | Name, stage, place, a new one | The board changes, other folders don't | `apps::columns_get_a_name_a_stage_a_place_and_company` |
 | KAN-10 | Remove a column | One with cards, then all but one | Cards are in the one beside it. Undo brings both back. The last column stays | `apps::a_column_that_goes_leaves_its_cards_beside_it` `apps::the_last_column_stays` |
-| KAN-11 | Put a note on the board | Add under the title, Put on the board | It is last in the first column | `apps::a_note_is_put_on_the_board_from_its_own_page` |
+| KAN-11 | Put a note on the board | Add under the title, Add to the board | It is last in the first column | `apps::a_note_is_put_on_the_board_from_its_own_page` |
 | KAN-12 | The cards of one person | Give cards to two people, both from two computers at once. Press a face in the bar, and again | The faces are the same for everybody, and both changes stay. Only the cards of that person show, then all of them. Who left the space is off the cards | `people::a_card_is_given_to_people_and_the_board_shows_one_of_them` |
 | KAN-13 | Keep its columns | A folder with one board in it, and all folders with two boards | One board shows with its own columns, and a new card goes there. With more, the usual four, and each board is a press away | `apps::a_board_inside_what_is_shown_keeps_its_columns` |
 | KAN-14 | A large board | 500 cards, alone and beside 10,000 notes. Open it, drag one to another column | It is there at once, moves with the hand, and lies where it was let go | `apps::five_hundred_cards_move_as_fast` |
 | CAL-01 | Months | Arrows, brackets, Today, T. Look at All notes and come back | The month in the bar is the one on the page, and it is still that one after coming back | `apps::the_calendar_moves_by_months_with_buttons_and_keys` |
 | CAL-02 | Drag to another day | A note with a time | The day changes, the time doesn't, and Undo takes it back | `apps::an_entry_is_dragged_to_another_day_and_keeps_its_hour` |
-| CAL-03 | New note on a day | Press the number of a day, write | The note has that date | `apps::a_day_starts_a_note_with_that_date` |
+| CAL-03 | New event on a day | Press anywhere on a day, or New event, and write "Lunch with Ana at 13:00" | It is on that day at that time, and the calendar stays open. Without a time it is for the whole day | `apps::a_day_starts_a_note_with_that_date` `phone::a_day_of_the_calendar_says_what_is_on_it` |
 | CAL-04 | Choose folders | Turn one off, Show all, Show in the calendar from the menu of a folder | Only the chosen ones are there | `apps::folders_are_hidden_in_the_calendar_and_shown_again` |
 | CAL-05 | A day with more than fits | Press 2 more, then a note | All of that day, and the note opens | `apps::a_full_day_lists_the_rest` |
 | CAL-06 | Date with a key | D on a card, write tomorrow | The note has the date | `apps::d_sets_the_date_of_the_card_or_the_note` |
@@ -625,11 +627,12 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-12 | A link that isn't a calendar | Nonsense, the page of Google Calendar, a web page, a dead link, offline, a file without end, the same one twice | The window stays, says what to do, and the keyboard is in the field | `calendars::a_link_that_is_no_calendar_says_why_and_stays_in_the_window` |
 | CAL-13 | Links as people copy them | webcal, the page to embed, the link to share, the HTML link of Outlook, no https, files and passwords | The right address, or a no | `calendars::links_are_understood_however_they_were_copied` |
 | CAL-14 | Our dates in Google | Make a link, look at it as Google does, delete a note on another computer, stop the link | Titles, days and moments are right, and nothing of what is in the notes. Two computers don't send in turns. Stopped, it is gone at once | `calendars::our_dates_are_in_their_calendar_while_there_is_a_link` |
-| CAL-15 | Our dates without Plus | Press Your dates elsewhere without an account | It says what it is part of and what it costs, and leads to signing in | `calendars::somebody_without_plus_is_told_what_it_is_part_of` |
+| CAL-15 | Our dates without Plus | Press Show your dates in another calendar without an account | It says what it is part of and what it costs, and leads to signing in | `calendars::somebody_without_plus_is_told_what_it_is_part_of` |
 | CAL-16 | Tasks in Calendar | Tasks late, today, tomorrow and later, and one that comes back every week. Tick one there and take it back, drag it to another day, Undo, press its words, turn Tasks off at the side | Each is on its day, one that comes back also on the next ones. A box ticks, a press opens the note at the task. Turned off they stay off | `plans::tasks_are_on_their_days_in_the_calendar` |
 | CAL-17 | Tasks of a day on a phone | Press the day, press the box of a task | It is ticked and the day stays open | `plans::a_day_on_a_phone_has_its_tasks` |
 | CAL-18 | A year full of days | 300, 5,000 and 20,000 notes with a day and as many tasks. Open the page, go from month to month, drag a note to another day | It is there at once, moves with the hand, and the note lies where it was let go | `apps::a_year_full_of_days_is_as_fast` |
 | CAL-19 | What was hidden before an update | Hide a folder and Tasks in the Sandstone from before Calendar was made with the kit, update, show the folder, close and open | Both are still hidden after the update, and the folder stays shown | `calendars::what_was_hidden_before_an_update_stays_hidden` |
+| CAL-20 | New event in a folder | Show one folder in the calendar, press New event and write | The event is in that folder | `apps::a_day_in_the_calendar_of_a_folder_puts_it_in_that_folder` |
 | TASK-01 | Tick a task | In a note that is open and in one that isn't | It is ticked in the note. It stays in the list until the next time | `apps::a_task_is_ticked_in_its_note` `window::a_task_in_the_window` |
 | TASK-02 | Add a task | Write two, then one more with that note open | One note called My tasks has all three | `apps::a_task_without_a_note_goes_to_one_of_its_own` |
 | TASK-03 | Whose tasks | Choose a folder, delete a note | Only from that folder, never from the Trash | `apps::tasks_are_those_of_the_chosen_folder_and_never_from_the_trash` |
@@ -645,12 +648,13 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TASK-12 | The page by days | Open Tasks with tasks that are late, for today, later and without a day. Tick one that comes back, twice. Add "Order beans tomorrow" | Late, Today, Next 7 days, Later, No day, with parts under their task. It says when it is next, and the second press takes that back | `plans::the_page_goes_by_days` `unit::plan::tests::days_are_said_as_people_say_them` |
 | TASK-13 | Drag a task to a day | Drag one onto Tomorrow, one that repeats, one onto No day, one that has none onto Today | The days come up at the bottom while it is held. It goes there, with Undo, and one that repeats keeps its repeat | `plans::a_task_is_dragged_to_another_day` |
 | TASK-14 | Let go somewhere else | Drag a task and let go on the page | Nothing changes, and nothing under it is pressed | `plans::a_dragged_task_let_go_elsewhere_stays` |
-| TASK-15 | Give it to somebody | Type @ and a name, then add and remove people in the window, five in all | It has their faces. It knows who gave it, unless it is for oneself. Four at most, and it says so | `plans::a_task_is_given_to_somebody` `unit::plan::tests::everybody_ticks_their_own_part` |
+| TASK-15 | Assign it to somebody | Type @ and a name, then add and remove people in the window, five in all | It has their faces. It knows who gave it, unless it is for oneself. Four at most, and it says so | `plans::a_task_is_given_to_somebody` `unit::plan::tests::everybody_ticks_their_own_part` |
 | TASK-16 | Only mine | Three tasks for somebody, for oneself and for nobody, then Only mine | What is for somebody else goes | `plans::the_page_can_show_only_mine` |
 | TASK-17 | A plan is kept | Save and read every part of it | It is the same | `unit::plan::tests::it_is_kept_as_it_was` |
 | TASK-19 | Back from the Trash | Open Tasks, delete a note with tasks, undo, then change the words of one in its note | They go with the note, are back with it, and have the new words the next time | `apps::tasks_come_back_with_their_note` |
 | TASK-20 | Ticked just now | Tick one, Shift D for what is done, then hide that | The number of open tasks says so at once. It stays until something else is shown, and then it goes | `apps::what_was_just_ticked_goes_when_something_else_is_shown` |
 | TASK-21 | Thousands of tasks | 200, 10,000 in 2,000 notes, 10,000 in as many notes. Open the page, tick one, scroll | It is there at once, ticks at once, and scrolls without a hitch | `apps::thousands_of_tasks_are_as_fast` |
+| TASK-22 | A task written in a folder | Choose a folder in Tasks, write two tasks, then choose All folders and write one | The two are in a note called Tasks in that folder and stay on the page. The page stays at its top when more comes in, and the last one is in My tasks | `apps::a_task_written_in_a_folder_is_in_that_folder` |
 | ROWS-01 | Sort a table | Each column, twice, then O on a day. Look at All notes and come back. Scroll down, change the date of another note, sort again | Up and down. Notes with nothing in the column are last both ways. It is sorted as it was after coming back. What one looks at stays where it is, and another order begins at its top | `apps::a_table_is_sorted_by_any_column_and_back` |
 | ROWS-02 | Change a note in the table | Status, date, its name | Both are changed, and the name opens the note | `apps::a_table_changes_the_status_and_the_date_of_a_note` |
 | ROWS-03 | An empty folder in the table | New note | It is in that folder | `apps::an_empty_folder_in_the_table_offers_a_note` |
@@ -687,16 +691,16 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CV-29 | Moves one after another | Move a shape 24 times, each at once after the last | Every move counts, also when the app is still at work on the one before | `canvas::moves_that_follow_each_other_all_count` |
 | CV-30 | Return right after a letter | Name a shape twelve times, with Return at once | Every letter is there | `canvas::the_last_letter_counts_when_return_comes_at_once` |
 | NB-01 | Put a board in a note | In a note of a folder, write / board and press Enter. Write on | The board of that folder, and the words go on under it. Undo takes it out | `inset::slash_puts_a_board_of_the_folder_in_the_note` |
-| NB-02 | Find the three blocks | / and cards, month or diagram | Kanban, Calendar and Canvas | `inset::slash_finds_each_of_the_three_by_other_words` |
+| NB-02 | Find the three blocks | / and cards, month or diagram | Board, Calendar and Canvas | `inset::slash_finds_each_of_the_three_by_other_words` |
 | NB-03 | A board after words | /kanban at the end of a line | The line stays and the board is under it | `inset::a_board_goes_under_a_line_that_has_words` |
 | NB-04 | Close and open the note | With a board in it | The board is there, of the same folder | `inset::a_block_is_there_after_the_note_was_closed` |
 | NB-05 | Read the board | Of a folder with columns of its own, then press a card | Its own columns and only its notes. The card opens | `inset::a_board_has_the_columns_of_its_folder_and_opens_notes` |
 | NB-06 | Move a card in a note | Drag it to another column, then Undo | The status changes and comes back. The words of the note are as they were | `inset::a_card_moves_to_another_column_inside_the_note` `window::a_board_in_a_note` |
 | NB-07 | Put a note on the board | Drag it from the list beside it | It gets the status of that column | `inset::a_note_from_the_list_goes_onto_the_board` |
-| NB-08 | Two boards at once | Kanban shows another folder than the note | Each keeps its folder | `inset::the_page_of_kanban_keeps_its_folder_when_a_card_moves_in_a_note` |
+| NB-08 | Two boards at once | Board shows another folder than the note | Each keeps its folder | `inset::the_page_of_kanban_keeps_its_folder_when_a_card_moves_in_a_note` |
 | NB-09 | New card in a note | New in the first column | A note in that folder with that status | `inset::new_on_the_board_makes_a_note_in_its_folder` |
 | NB-10 | Another folder | Press the name, choose one, Undo | The board of that folder, then the one before | `inset::the_name_chooses_another_folder_and_undo_brings_it_back` |
-| NB-11 | Open the app | Open in the head of the block | Kanban with the same folder | `inset::open_goes_to_the_app_on_the_same_folder` |
+| NB-11 | Open the app | Open in the head of the block | Board with the same folder | `inset::open_goes_to_the_app_on_the_same_folder` |
 | NB-12 | A month in a note | Turn it two months on and back | Only the block turns, Calendar stays | `inset::a_month_shows_its_folder_and_turns_by_itself` |
 | NB-13 | Another day in a note | Drag a note to the day beside it | It has that day and the same time | `inset::a_dated_note_moves_to_another_day_inside_the_note` |
 | NB-14 | New note on a day | Press the number of a day in the block | A note in the folder of the block with that date | `inset::a_day_makes_a_note_in_the_folder_of_the_month` |
@@ -1195,7 +1199,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | LOCK-53 | Sign in on a device with notes from before | The server says that a private one is in a shared space, in words that were never sealed | Nothing that was written on this device goes there | `syncing::a_note_from_before_goes_nowhere_without_a_key` |
 | LOCK-54 | One device waits while another starts again | Two new devices are signed in and wait. One starts again with new keys and lets the other in | Both have the notes of both. Nothing waits for a key that nobody has any more | `safe::one_waits_while_another_starts_again` |
 | LOCK-55 | The last device signs out, and never had the recovery key | The device that made the key is gone, and nobody kept it. Sign out on the other one | It shows a new key before that. That one opens everything on a new device, and the first one opens nothing | `safe::the_last_device_signs_out_and_never_had_the_recovery_key` |
-| LOCK-56 | Two devices show a recovery key at the same time | Show it on one, then on the other, which never had it and makes a new one, and press I have kept it on both | The first says that there is a newer one, and doesn’t count as kept. The newer one opens everything | `safe::two_devices_show_a_recovery_key` |
+| LOCK-56 | Two devices show a recovery key at the same time | Show it on one, then on the other, which never had it and makes a new one, and press I saved it on both | The first says that there is a newer one, and doesn’t count as kept. The newer one opens everything | `safe::two_devices_show_a_recovery_key` |
 | LOCK-57 | Signed out elsewhere, and back | The only device is signed out on our side, writes on, and signs in again | It still has its key, asks nobody to be let in, and what was written meanwhile is synced | `safe::a_device_signed_out_elsewhere_comes_back` |
 | LOCK-58 | A removed member writes themselves on the list | Remove somebody while our server takes no new key. With the key that is still the newest they put themselves and a friend back on, changed very often. Then the new key goes out | Neither of them has it, and what is written after that can’t be read by them | `attack::a_removed_member_writes_themselves_on_the_list` |
 | LOCK-59 | A list that only one member saw | The server shows Ben a list that somebody wrote who is removed right after, once with a key of theirs. Ana never sees it, and Ben hears of the removal later. He is there and hands on keys | Whoever was removed and their friend get none, and the devices don’t go on telling each other the list | `attack::a_list_that_only_one_of_them_saw` |
@@ -1233,8 +1237,8 @@ With the real server, as Syncing. A stand-in says who has paid.
 | PH-12 | Trash from a note | Its screen goes, the next note doesn't open by itself | The list shows, with Undo | `phone::a_note_moved_to_the_trash_goes_off_the_screen` |
 | PH-13 | The keyboard | The tools stand on it, the line being written shows, a sheet has room | Nothing that is needed is under the keyboard | `phone::the_keyboard_leaves_room_for_the_line_and_the_tools` |
 | PH-14 | Search | Find a note from the library, then back | The note opens, and back is the library | `phone::search_opens_what_was_found_and_comes_back_to_where_it_was` |
-| PH-15 | An app | Kanban from the library, a card, back, back | Back is the board, then the library | `phone::an_app_opens_a_note_and_comes_back_to_the_app` |
-| PH-16 | Kanban | Move a card with its button, pull the board a column to the side | The card is in the next column, the board stops at a column | `phone::a_card_moves_with_a_press_and_the_board_goes_a_column_at_a_time` |
+| PH-15 | An app | Board from the library, a card, back, back | Back is the board, then the library | `phone::an_app_opens_a_note_and_comes_back_to_the_app` |
+| PH-16 | Board | Move a card with its button, pull the board a column to the side | The card is in the next column, the board stops at a column | `phone::a_card_moves_with_a_press_and_the_board_goes_a_column_at_a_time` |
 | PH-17 | Calendar | Press a day with notes, then New note there | A sheet with that day's notes, nothing is made by the press, the new note has that day | `phone::a_day_of_the_calendar_says_what_is_on_it` |
 | PH-18 | A link to another note | There, back, and round in a circle | Back is the note before, and the way back doesn't grow | `phone::a_link_to_another_note_goes_there_and_back` |
 | PH-19 | Back on Android | It closes a menu first, then leaves the note, and can be given up halfway | One thing closes at a time, and giving up changes nothing | `phone::the_way_back_of_android_closes_what_is_open_first` |
@@ -1274,6 +1278,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | UPD-12 | Nothing personal in the files for people | `bin/pack`, then look for the home folder of this computer in the program | It is in none of them, and packing stops if it is | `packing::what_people_download_names_no_computer` |
 | UPD-13 | Files that GitHub built | Pack the app without saying which server | It talks to ours. A copy you build yourself has none until you name one | `packing::what_people_download_knows_our_server` |
 | UPD-14 | Nothing personal in the public code | Look into every file, also zipped ones, for the home folder of this computer | It is in none of them | `packing::no_file_names_the_folders_of_this_computer` |
+| UPD-15 | Every sentence says what happens | Read all that the app shows | None of the vague phrases that were in it once, such as “goes along” or “on their way” | `packing::the_app_speaks_plainly` |
 
 ## Feedback
 
@@ -1311,7 +1316,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | COUNT-16 | What we count | See what is sent on the notice, and the menu under Saved | Both open the window with the message and the switch. The menu ends with the version | `counting::what_we_count_is_found_and_in_the_menu` |
 | COUNT-17 | Packing turns it on | bin/pack and bin/mac | The files for people have the address, our own builds don't | `counting::only_what_we_pack_for_people_is_counted` |
 | COUNT-18 | Counted in a real window | A stand-in for the website, press OK, close, start again | One message, and the notes are as they were | `window::counted_once` |
-| COUNT-19 | How long, and which apps | Open Kanban twice and Calendar once, write for half an hour, go away for an hour, put the window behind others, and come back the next week | The minutes of the last day in steps of five, without the hour nobody was there or the time behind other windows. Each app once. It is said once and then forgotten, and the window shows every letter | `counting::how_long_and_which_apps_on_the_day_before` |
+| COUNT-19 | How long, and which apps | Open Board twice and Calendar once, write for half an hour, go away for an hour, put the window behind others, and come back the next week | The minutes of the last day in steps of five, without the hour nobody was there or the time behind other windows. Each app once. It is said once and then forgotten, and the window shows every letter | `counting::how_long_and_which_apps_on_the_day_before` |
 | COUNT-20 | How many notes | 9, 38, 104, 105 and 417 notes, and some of them in the Trash | 10, 40, 100, 110 and 420. The Trash doesn’t count, and no title is ever in it | `counting::a_number_of_notes_is_rounded` |
 | COUNT-21 | The message says more than it did | Update a copy that said yes, one that only saw the notice, and one that said no | The first two see the new notice, and nothing is sent or kept until they do. The one that said no is never asked again | `counting::who_said_yes_to_less_is_asked_again` |
 | COUNT-22 | Turned off after a day of use | Open an app, turn counting off, and go on using it | What was kept is gone, and nothing new is kept or sent | `counting::turned_off_nothing_of_what_was_used_stays` |

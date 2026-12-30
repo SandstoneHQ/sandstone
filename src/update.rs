@@ -153,7 +153,7 @@ pub fn look(s: &mut App, tx: &mut Tx) {
         Some(u) if u.ready.is_some() => restart(s, tx),
         Some(u) if u.asked.is_none() && u.service.snapshot().state != View::Disabled => {
             u.asked = Some(u.service.check());
-            s.say("Looking for a new version", None, tx);
+            s.say("Checking for updates", None, tx);
         }
         Some(u) if u.asked.is_some() => {}
         _ => s.say(format!("Sandstone {VERSION}. This copy doesn't update itself"), None, tx),

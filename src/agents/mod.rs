@@ -418,7 +418,7 @@ pub(crate) fn meet(s: &mut App, who: &str, name: &str, changes: bool, tx: &mut T
             return Err("Too many agents are connected to Sandstone".into());
         }
         s.connect_agent(who, &name);
-        s.say_for(format!("{name} is here. Choose what it may do"), Some(Undo::Agents), 12.0, tx);
+        s.say_for(format!("{name} is connected. Choose what it may do"), Some(Undo::Agents), 12.0, tx);
     }
     if s.agents.paused {
         return Err("The person has paused all agents in Sandstone. They can turn this back on under Agents".into());

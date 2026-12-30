@@ -86,10 +86,10 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
     Some(list(t, "People").min_w(230.0).max_w(t.most(300.0))
         .child(rune::col().key("give-all").w_full().max_h(t.most(330.0)).scroll(rune::ScrollSpec { stick_bottom: false }).children(rows.collect::<Vec<_>>()))
         .children(some.then(|| line(t)))
-        .children(some.then(|| act("give-none", &icons::X, "Take everybody off", t, move |s: &mut App, tx: &mut Tx| {
+        .children(some.then(|| act("give-none", &icons::X, "Unassign everybody", t, move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
             if let Some(was) = s.place(id, |h| h.people.clear()) {
-                s.say("Nobody has this note now", Some(Undo::notes(vec![was])), tx);
+                s.say("Nobody is assigned to this note now", Some(Undo::notes(vec![was])), tx);
             }
         }))))
 }

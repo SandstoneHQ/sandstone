@@ -264,6 +264,6 @@ pub fn list(s: &App, t: Theme) -> Vec<El> {
             .child(el().w(16.0).center().child(icon(i, 15.0).color(t.soft))).child(text(name).font(t.ui()).color(t.soft).grow(1.0).min_w(0.0).truncate())
     };
     out.push(link("cal-add", &icons::PLUS, "Add a calendar", Side::Here));
-    out.extend(s.can_sync().then(|| link("cal-ours", &icons::SHARE, "Your dates elsewhere", Side::There)));
+    out.extend(s.can_sync().then(|| link("cal-ours", &icons::SHARE, "Show your dates in another calendar", Side::There)));
     out
 }

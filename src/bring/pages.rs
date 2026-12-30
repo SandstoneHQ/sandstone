@@ -61,7 +61,11 @@ fn stem(name: &str) -> &str {
 const MOST: usize = 300_000;
 
 fn walk(dir: &Path, under: &str, out: &mut Vec<Page>, bare: &mut Vec<String>, into: &Into, depth: usize) -> Result<(), String> {
-    let mut all: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{} could not be read: {e}", dir.display()))?.flatten().collect();
+    let mut all: Vec<_> = std::fs::read_dir(dir).map_err(|e| {
+        let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
+        // A Mac asks before an app may look into Documents or iCloud, and somebody said no.
+        if e.kind() == std::io::ErrorKind::PermissionDenied { format!("Sandstone isn\u{2019}t allowed to read {name}. Import it again with Choose another folder, and pick it there") } else { format!("{name} could not be read: {e}") }
+    })?.flatten().collect();
     all.sort_by_key(|e| natural(&e.file_name().to_string_lossy()));
     // A Mac leaves a hidden file in each folder somebody looked into.
     if !under.is_empty() && all.iter().all(|e| e.file_name().to_string_lossy().starts_with('.')) { bare.push(under.to_owned()) }

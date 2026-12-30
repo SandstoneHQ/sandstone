@@ -339,7 +339,7 @@ pub(crate) fn meet(s: &mut App, changes: bool) -> Result<(), String> {
     let waits = s.sync.me.clone().is_some_and(|me| s.saver.hand().with(move |x| x.sync().map_or(Ok(false), |(db, _)| sync::keys::waiting(db, &me))).unwrap_or(false));
     let Some(c) = &mut s.agents.client else { return Ok(()) };
     if waits && !paused {
-        return Err("The notes are encrypted, and you have no key for them yet. The person opens Sandstone on one of their devices and lets you in there. Ask again after that".into());
+        return Err("The notes are encrypted, and you have no key for them yet. The person opens Sandstone on one of their devices and approves you there. Try again after that".into());
     }
     if paused {
         return Err("The person has paused all agents in Sandstone. They can turn this back on under Agents".into());
@@ -398,7 +398,7 @@ pub(crate) fn ready(door: &Door, gone: &dyn Fn() -> bool) -> Result<Option<i64>,
             (_, Now::Here) if went > Duration::from_secs(5) && since.is_some() => return Ok(None),
             (Some(at), Now::Offline | Now::Connecting) if went > BACK => return Ok(Some(at)),
             _ if went > ARRIVES || trouble.is_some() && went > BACK => {
-                return Err(trouble.unwrap_or_else(|| "The notes are still on their way to this machine. Try again in a minute".into()));
+                return Err(trouble.unwrap_or_else(|| "This machine is still downloading the notes. Try again in a minute".into()));
             }
             _ => {}
         }
@@ -515,7 +515,7 @@ pub(crate) fn arrived(door: &Door, ops: &[Op], line: u64) -> Result<String, Stri
         }
         let off = matches!(now, Now::Offline | Now::Connecting);
         if from.elapsed() > if off { BACK } else { SENDS } {
-            return kept(if off { "This machine has no connection to Sandstone, so this isn't on the person's devices yet." } else { "This is still on its way to the person's devices." });
+            return kept(if off { "This machine has no connection to Sandstone, so this isn't on the person's devices yet." } else { "This is still being sent to the person's devices." });
         }
         std::thread::sleep(Duration::from_millis(10));
     }

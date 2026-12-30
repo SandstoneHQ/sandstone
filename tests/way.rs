@@ -105,13 +105,13 @@ fn a_card_leads_back_to_its_board() {
     assert!(p.rt.state.app_at[1] > 20.0, "it is scrolled");
     let k = p.rt.elements().into_iter().filter(|e| e.rect[1] > r[1] + 40.0 && e.rect[1] + e.rect[3] < r[1] + r[3] && !e.exiting).filter_map(|e| e.key).map(|k| k.to_string())
         .find(|k| k.strip_prefix('n').is_some_and(|x| u64::from_str_radix(x, 16).is_ok())).unwrap();
-    there_and_back(&mut p, &k, "Kanban");
+    there_and_back(&mut p, &k, "Board");
     assert_eq!(p.rt.state.app_folder(Id::Kanban), Some(2));
     // A new card too.
     p.rt.update(|s, tx| sandstone::apps::kanban::add(s, Some(2), 0, tx));
     settle(&mut p);
     assert!(p.rt.state.in_notes());
-    assert_eq!(says(&p).as_deref(), Some("Back to Kanban"));
+    assert_eq!(says(&p).as_deref(), Some("Back to Board"));
 }
 
 #[test]

@@ -1087,7 +1087,7 @@ pub const SCENES: &[Scene] = &[
     ("light-count-own", |s| { light(s); s.over = Some(Over::Count) }),
     ("light-tell", |s| { light(s); crate::tell::sample(s, false, "", "ana@example.com", None) }),
     ("dark-tell", |s| { dark(s); crate::tell::sample(s, true, "Let me colour the columns of a board, so that I see from afar what is late", "", None) }),
-    ("light-tell-full", |s| { light(s); crate::tell::sample(s, false, &"I drag a card to Done and it jumps back to where it was. It happens on the board of Harbour Tower, and only with the third card. ".repeat(6), "somebody.with.a.long.name@an-office-with-a-long-name.example.com", crate::tell::pretend()); s.tell.wrong = Some("This is too long. 5,000 letters are enough".into()) }),
+    ("light-tell-full", |s| { light(s); crate::tell::sample(s, false, &"I drag a card to Done and it jumps back to where it was. It happens on the board of Harbour Tower, and only with the third card. ".repeat(6), "somebody.with.a.long.name@an-office-with-a-long-name.example.com", crate::tell::pretend()); s.tell.wrong = Some("This is too long. The limit is 5,000 characters".into()) }),
     ("dark-library", |s| { dark(s); library(s) }),
     ("light-library-spaces", |s| { studio(s); library(s) }),
     ("light-library-people", |s| { light(s); news(s, 4); library(s) }),
@@ -1117,7 +1117,7 @@ pub const SCENES: &[Scene] = &[
     ("light-let-in", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Door, "") }),
     ("dark-let-in-asked", |s| { use crate::safe::Step; dark(s); dark_here(s); s.sync.me.as_mut().unwrap().doors[0].help = true; safe(s, Step::Door, "") }),
     ("light-let-in-same", |s| { use crate::safe::Step; light(s); dark_here(s); s.sync.held.handed = true; safe(s, Step::Door, "") }),
-    ("light-recovery-type", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Typed, "YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A"); if let Some(Over::Safe(w)) = &mut s.over { w.wrong = Some("4 letters are missing".into()) } }),
+    ("light-recovery-type", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Typed, "YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A"); if let Some(Over::Safe(w)) = &mut s.over { w.wrong = Some("4 characters are missing".into()) } }),
     ("dark-start-again", |s| { use crate::safe::Step; dark(s); dark_here(s); safe(s, Step::Again, "") }),
     ("light-recovery-key", |s| { use crate::safe::Step; light(s); keyed(s); paper(s); safe(s, Step::Paper, "") }),
     ("dark-recovery-key", |s| { use crate::safe::Step; dark(s); keyed(s); paper(s); safe(s, Step::Paper, "") }),
@@ -1238,6 +1238,8 @@ pub const SCENES: &[Scene] = &[
     ("dark-offer", |s| { dark(s); page(s, Page::Apps); s.lose_app(Id::Kanban); s.over = Some(Over::Offer(Id::Kanban)) }),
     ("light-kanban", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)) }),
     ("dark-kanban", |s| { dark(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(3)) }),
+    ("light-folder-inside", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
+    ("dark-folder-inside", |s| { dark(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
     ("light-folder-views", |s| { light(s); s.go(Scope::Folder(2)) }),
     ("light-folder-calendar", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()) }),
     ("light-kanban-about", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.menu = Some(Menu::About { app: Id::Kanban, at: At::Key("app-more".into()) }) }),
@@ -1310,6 +1312,8 @@ pub const SCENES: &[Scene] = &[
         let day = when::today(s.offset) + 3;
         s.menu = Some(Menu::Day { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), at: At::Key(format!("more{day}")) });
     }),
+    ("light-calendar-new", |s| { light(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
+    ("dark-calendar-new", |s| { dark(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("light-calendar-shown", |s| { light(s); page(s, Page::One(Id::Calendar)); s.menu = Some(Menu::Shown { of: plug::num("calendar.sandstone"), at: At::Key("folders-shown".into()) }) }),
     ("light-tasks", |s| { light(s); page(s, Page::One(Id::Tasks)) }),
     ("dark-tasks", |s| { dark(s); page(s, Page::One(Id::Tasks)); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "done")], 0.0) }),
@@ -1383,6 +1387,8 @@ pub const SCENES: &[Scene] = &[
     ("dark-bring", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::From))) }),
     ("light-bring-notion", |s| { light(s); s.over = Some(Over::Bring(Box::new(Bring::How(crate::bring::Source::Notion)))) }),
     ("dark-bring-evernote", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::How(crate::bring::Source::Evernote)))) }),
+    ("light-bring-vaults", |s| { light(s); s.over = Some(Over::Bring(Box::new(Bring::Vaults(vaults())))) }),
+    ("dark-bring-vaults", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::Vaults(vaults())))) }),
     ("light-bring-first", |s| { light(s); first(s); s.over = Some(Over::Bring(Box::new(Bring::From))) }),
     ("light-bringing", |s| { light(s); s.over = Some(Over::Bring(Box::new(Bring::From))); s.bringing = Some(crate::bring::Bringing::shown(1240, 3816, 212)) }),
     ("dark-bringing", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::From))); s.bringing = Some(crate::bring::Bringing::shown(0, 0, 0)) }),
@@ -2197,4 +2203,14 @@ fn win(s: &mut App, w: Win) {
 fn tools() -> Vec<Tool> {
     let t = |title: &str, about: &str, reads| Tool { name: title.to_lowercase().replace(' ', "_"), title: title.into(), about: about.into(), reads, takes: Vec::new() };
     vec![t("Campaign statistics", "How many emails were sent, opened, answered and returned, for each campaign and each day of a time that you choose.", true), t("Accounts", "The mailboxes that send, with their health.", true), t("Pause campaign", "Stops a campaign until it is started again.", false)]
+}
+
+fn vaults() -> Vec<crate::bring::vaults::Vault> {
+    [("Studio", "Documents"), ("Recipes and other things that I never sorted", "iCloud"), ("Diary", "Documents / Private")].map(|(name, place)| crate::bring::vaults::Vault { name: name.into(), path: format!("/home/me/{name}").into(), place: place.into() }).into()
+}
+
+fn new_event(s: &mut App) {
+    let day = when::today(s.offset);
+    let whose = crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None);
+    s.menu = Some(Menu::Name { what: crate::popup::Naming::Event { day, whose }, at: At::Key(format!("day{day}")), edit: crate::ui::typing("") });
 }

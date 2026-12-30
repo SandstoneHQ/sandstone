@@ -471,6 +471,6 @@ pub fn settings(s: &App, t: Theme) -> El {
         .children(off.then(|| col().w_full().gap(8.0)
             .child(text(format!("This {here} doesn\u{2019}t let Sandstone show notifications.")).font(theme::UI_SMALL).color(t.red).w_full().wrap())
             .child(ui::outline(t, "remind-allow", "Open its settings").w_full().on_press(|_: &mut App| drop(rune_notify::open_settings())))))
-        .children((k.on && !off).then(|| text(format!("{open}A task with a time reminds you then. The others of a day come together in the morning, at:")).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
+        .children((k.on && !off).then(|| text(format!("{open}A task with a time reminds you at that time. Tasks without a time remind you together in the morning, at:")).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
         .children((k.on && !off).then_some(times))
 }

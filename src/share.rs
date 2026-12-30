@@ -344,7 +344,7 @@ pub(crate) fn let_in_by_owner(s: &mut App) {
     let yes = v.clone();
     s.with_keys(move |db, me| sync::keys::join(db, me, &yes));
     s.call("POST", format!("/invites/{}", v.id), None, move |s, r, tx| match r {
-        Ok(_) => s.say(format!("{} let you into {}", v.by.split(',').next().unwrap_or_default(), v.space), None, tx),
+        Ok(_) => s.say(format!("{} added you to {}", v.by.split(',').next().unwrap_or_default(), v.space), None, tx),
         // Another device of theirs was faster, or it was taken back.
         Err(f) if f.code == 404 => {}
         // Once more after the next connection, and by hand when our server doesn't want it.
@@ -477,7 +477,7 @@ fn others(s: &App, x: &Share, id: u64, t: Theme) -> Option<El> {
     let rows = all.into_iter().map(|p| {
         let email = p.email.clone();
         people::line(t, people::mark(s, p.id, 24.0), &p.name, &p.email).key(format!("other{:x}", p.id))
-            .child(ui::outline(t, "let-in", "Let in").key(format!("let-in{:x}", p.id)).h(t.tall(30.0)).label(format!("Let {} in", p.name)).opacity(if x.busy { 0.6 } else { 1.0 }).on_press(move |s: &mut App, tx: &mut Tx| if !at(s).is_some_and(|x| x.busy) { invite(s, &email, tx) }))
+            .child(ui::outline(t, "let-in", "Approve").key(format!("let-in{:x}", p.id)).h(t.tall(30.0)).label(format!("Approve {}", p.name)).opacity(if x.busy { 0.6 } else { 1.0 }).on_press(move |s: &mut App, tx: &mut Tx| if !at(s).is_some_and(|x| x.busy) { invite(s, &email, tx) }))
     }).collect::<Vec<_>>();
     Some(col().w_full().child(head(format!("Also in {}", around.name))).child(levels(t, "share-", x.level, |s, l| if let Some(x) = at(s) { x.level = l }))
         .children(x.wrong.clone().map(|w| text(w).font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert"))).child(col().w_full().pt(6.0).gap(if t.phone { 6.0 } else { 0.0 }).children(rows)))
@@ -595,7 +595,7 @@ fn seen_as(s: &App, id: u64, t: Theme) -> Option<El> {
 fn who(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
     let mut all = col().w_full();
     let Some(space) = s.shared(of.space) else {
-        return all.child(text("It is on its way to the server. Everybody in it shows up here in a moment.").font(theme::UI).color(t.soft).w_full().wrap());
+        return all.child(text("This is still syncing. The people in it show up here in a moment.").font(theme::UI).color(t.soft).w_full().wrap());
     };
     let (mine, owner) = (space.role != Role::Guest, space.role == Role::Owner);
     let small = |w: &str| text(w.to_owned()).font(theme::UI_SMALL).color(t.soft).pr(6.0);
@@ -613,7 +613,7 @@ fn who(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
             if on && let Some(l) = letters {
                 // Whoever wants to be sure that nobody is in between compares them.
                 all = all.child(col().key("person-letters").w_full().pl(34.0).pb(10.0).role("group").label(l.clone())
-                    .children(crate::safe::halves(l).into_iter().map(|l| text(l).font(theme::UI_LABEL).color(t.ink).selectable(true))).child(text(format!("{} sees the same letters under Account", p.name)).font(theme::UI_SMALL).color(t.soft).w_full().wrap()));
+                    .children(crate::safe::halves(l).into_iter().map(|l| text(l).font(theme::UI_LABEL).color(t.ink).selectable(true))).child(text(format!("This is their security code. {} sees the same one under Account", p.name)).font(theme::UI_SMALL).color(t.soft).w_full().wrap()));
             }
             if acts && on {
                 let gives = !s.is_private(Some(id));
@@ -625,7 +625,7 @@ fn who(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
         }
         let guests: Vec<&Person> = space.people.iter().filter(|p| p.role == Role::Guest).collect();
         if !guests.is_empty() {
-            all = all.child(text("Only some of it").font(theme::UI_LABEL).color(t.soft).pt(14.0).pb(4.0));
+            all = all.child(text("Guests").font(theme::UI_LABEL).color(t.soft).pt(14.0).pb(4.0));
             for p in guests {
                 let (who, on) = (p.id, x.open == Some(p.id));
                 let what: Vec<String> = p.lets.iter().filter_map(|l| name_of(s, l.item as u64)).collect();
@@ -664,7 +664,7 @@ fn who(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
     let sent = x.sent.iter().filter(|i| i.item == of.id).map(|i| {
         let id = i.id;
         let face = el().size(24.0, 24.0).min_w(24.0).radius(12.0).center().border(1.0, t.line).child(icon(&icons::INVITE, 13.0).color(t.soft));
-        people::line(t, face, &i.email, "").child(small(&i.level.map_or("Invited".to_owned(), |l| match l { Level::Edit => "Invited".into(), l => format!("Invited, {}", can(l).to_lowercase()) }))).children(takes(i).then(|| list::tool("", &icons::X, "Take the invitation back", t).key(format!("take-back{id:x}")).on_press(move |s: &mut App| take_back(s, id))))
+        people::line(t, face, &i.email, "").child(small(&i.level.map_or("Invited".to_owned(), |l| match l { Level::Edit => "Invited".into(), l => format!("Invited, {}", can(l).to_lowercase()) }))).children(takes(i).then(|| list::tool("", &icons::X, "Cancel the invitation", t).key(format!("take-back{id:x}")).on_press(move |s: &mut App| take_back(s, id))))
     });
     all.children(sent.collect::<Vec<_>>())
 }
@@ -687,7 +687,7 @@ pub fn menu(s: &App, t: Theme, x: &Share) -> Option<El> {
     // Why nobody else can be let in from here.
     let why = s.shared(of.space).filter(|x| !mine && x.role != Role::Guest).map(|x| {
         let words = if !s.is_private(of.space) { format!("You {} here, so you can\u{2019}t share it.", can(x.level).to_lowercase()) }
-            else if s.owns(of.space) { "This is in a private folder. Let people into that, and they see everything in it.".into() }
+            else if s.owns(of.space) { "This is in a private folder. Invite people to that folder, and they see everything in it.".into() }
             else { format!("This is in a private folder. {} chooses who can open it.", x.people.iter().find(|p| p.role == Role::Owner).map_or("Its owner", |p| p.name.as_str())) };
         text(words).font(theme::UI_SMALL).color(t.soft).w_full().wrap()
     });
@@ -707,7 +707,7 @@ pub fn window(s: &App, x: &Share, t: Theme, win: (f32, f32)) -> El {
     // Only its owner knows whether there is something that others don't see.
     let but = if s.private_in(id).next().is_some() && role == Some(Role::Owner) { ", except your private folders" } else { "" };
     let about = match n {
-        _ if private => format!("Only who is on this list can open it. The others in {} don\u{2019}t see that it\u{2019}s there.", s.space_name(Some(id))),
+        _ if private => format!("Only the people on this list can open it. The others in {} can\u{2019}t see it.", s.space_name(Some(id))),
         1 => "Just you so far. Everyone you add can open everything in it.".to_owned(),
         n if role == Some(Role::Owner) => format!("{n} people. Everyone here can open everything in it{but}."),
         _ if role == Some(Role::Guest) => "You can open what was shared with you.".to_owned(),

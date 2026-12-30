@@ -771,7 +771,7 @@ fn give(s: &mut App, id: &str, job: Job, clock: f64) {
                 news(News::Done { id: id.clone(), run: n });
             }
         });
-        if made.is_err() { return p.stop = Some("There is no room for it to run in just now.".into()) }
+        if made.is_err() { return p.stop = Some("There isn\u{2019}t enough free memory to run it.".into()) }
         p.run = Some(Run { n, jobs, ended, pressed, waits: 0, since: clock, again: None });
     }
     if let Some(r) = &mut p.run {

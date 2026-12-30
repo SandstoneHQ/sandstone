@@ -474,7 +474,7 @@ fn what_it_changes_can_be_undone_and_is_only_where_it_may_be() {
     assert!(ask(&mut p, id, false, json!({ "do": "trash", "note": new.as_str() })).get("ok").is_some());
     assert!(p.rt.state.note(n).unwrap().trashed.is_some(), "to the Trash and not gone");
     // Everything is on the page of what agents did, with its name, to be undone there.
-    assert_eq!(p.rt.state.agents.plugs.get("plug:kanban.some-body").map(String::as_str), Some("Kanban"));
+    assert_eq!(p.rt.state.agents.plugs.get("plug:kanban.some-body").map(String::as_str), Some("Board"));
 }
 
 #[test]
@@ -1267,7 +1267,7 @@ fn the_list_is_ours_and_what_turns_out_bad_is_stopped() {
     let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
     let public: [u8; 32] = key.public_key().as_ref().try_into().unwrap();
     let hash: String = ring::digest::digest(&ring::digest::SHA256, board_file()).as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    let about = rune_json::parse_owned(&TROLL.replace("notes.troll", BOARD_ID).replace("Notes helper", "Kanban")).unwrap();
+    let about = rune_json::parse_owned(&TROLL.replace("notes.troll", BOARD_ID).replace("Notes helper", "Board")).unwrap();
     let line = |seq: i64, bad: &str| format!(r#"{{"seq":{seq},"plugins":[{{"about":{},"url":"https://example.com/b.wasm","sha256":"{hash}"}}],"bad":[{bad}]}}"#, rune_json::to_string(&about).unwrap());
     // Signed by somebody else, changed on the way, or signed for something else of ours.
     let good = signed(&line(3, ""));

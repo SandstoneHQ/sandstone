@@ -54,11 +54,11 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
     let n = count(s, id);
     let say = |w: String| text(w).font(t.ui_small()).color(t.soft).w_full().wrap().px(9.0);
     let others = s.others_in(Some(id));
-    let shared = (others > 0).then(|| say(format!("It goes for {} too.", if others == 1 { "the other person in it".to_owned() } else { format!("the {others} others in it") })));
+    let shared = (others > 0).then(|| say(format!("This removes it for {} too.", if others == 1 { "the other person in it".to_owned() } else { format!("the {others} others in it") })));
     let mut last = if n[0] > 0 { format!("Notes stay in Trash for {} days.", trash::DAYS) } else { String::new() };
     if n[2] > 0 {
         if !last.is_empty() { last.push(' ') }
-        last += if n[2] == 1 { "The canvas is gone for good." } else { "Canvases are gone for good." };
+        last += if n[2] == 1 { "The canvas is deleted forever." } else { "Canvases are deleted forever." };
     }
     let homes = s.all_spaces().filter(|x| *x != Some(id) && s.may_add(*x, None)).enumerate().map(|(i, to)| {
         row().key(format!("move{i}")).w_full().h(t.row(32.0)).pl(7.0).pr(9.0).gap(8.0).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)

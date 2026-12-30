@@ -66,6 +66,8 @@ const NOTE: f32 = 32.0;
 const ROW: f32 = 38.0;
 /// The note that gets a task that isn't in one.
 const MINE: &str = "My tasks";
+/// And in a folder that the page is of.
+const THERE: &str = "Tasks";
 
 pub(crate) fn plan_in(k: Kind) -> Plan {
     if let Kind::Todo { plan, .. } = k { plan } else { Plan::NONE }
@@ -404,8 +406,14 @@ pub(crate) fn understood(s: &App, words: &str) -> Option<plan::Said> {
 
 /// The note that gets a task that isn't in one, if it is there.
 pub(crate) fn mine(s: &App) -> Option<&Head> {
-    let home = s.home();
-    s.notes.iter().filter(|h| h.space == home && h.trashed.is_none() && title(h) == MINE).min_by_key(|h| h.created)
+    let ((home, folder), name) = place(s);
+    s.notes.iter().filter(|h| h.space == home && h.trashed.is_none() && h.card.is_none() && title(h) == name && (folder.is_none() || h.folder == folder)).min_by_key(|h| h.created)
+}
+
+/// Where a new task goes, and the name of the note there: into the folder that Tasks shows, or it would not be on the page it was written on.
+pub(crate) fn place(s: &App) -> (super::Place, &'static str) {
+    let of = (s.apps.page == super::Page::One(super::Id::Tasks)).then(|| s.page_folder()).flatten().and_then(|f| s.folder(f));
+    of.map_or(((s.home(), None), MINE), |f| ((f.space, Some(f.id)), THERE))
 }
 
 /// Adds a task that isn't in a note.
@@ -424,7 +432,7 @@ pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
     }
     let data = Data::new(Kind::Todo { level: 0, done: false, plan }, words.clone());
     // One note has them all, in each space. It is found by its name, so it can be moved to any folder.
-    let home = s.home();
+    let ((space, folder), name) = place(s);
     if let Some(note) = mine(s).map(|h| h.id) {
         if s.open.as_ref().is_some_and(|h| h.id == note) {
             let last = s.doc.len() - 1;
@@ -444,9 +452,9 @@ pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
         }
     } else {
         let now = when::now();
-        let head = Head { id: new_id(), title: MINE.into(), preview: words, created: now, edited: now, space: home, ..Head::default() };
+        let head = Head { id: new_id(), title: name.into(), preview: words, created: now, edited: now, space, folder, ..Head::default() };
         s.notes.insert(0, head.clone());
-        s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, MINE), 0.0), (data, 1.0)], removed: Vec::new() } });
+        s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, name), 0.0), (data, 1.0)], removed: Vec::new() } });
         s.saver.index();
         s.relist();
     }

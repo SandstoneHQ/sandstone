@@ -262,3 +262,40 @@ fn a_link_to_a_deleted_note_says_so() {
     p.frames(2);
     assert_eq!(p.rt.state.toast.as_ref().unwrap().words, "That note is gone");
 }
+
+/// A plain click opens the address, on letting go. Words of it can still be selected, and the caret goes where it was pressed.
+#[test]
+fn an_address_opens_with_one_click() {
+    let to = "https://example.com/a";
+    let mut store = Sqlite::in_memory().unwrap();
+    sample::fill(&mut store, vec![vec![Data::new(Kind::Title, "One"), text("See https://example.com/a there").marked(vec![MarkRange::new(4..25, Mark::Link(to.into()))])]]);
+    let mut p = Page::new(App::new(Box::new(store)));
+    settle(&mut p);
+    p.wait(0.3);
+    let (x, y) = p.point(1, 10);
+    p.rt.pointer_move(x, y);
+    p.frames(2);
+    assert!(p.rt.state.on_link.is_some(), "the hand shows");
+    p.rt.pointer_down(x, y);
+    p.frames(1);
+    assert!(p.rt.take_url_requests().is_empty(), "not before it is let go");
+    p.rt.pointer_up(x, y);
+    p.frames(2);
+    assert_eq!(p.rt.take_url_requests(), [to]);
+    // Dragging over it selects.
+    p.wait(1.0);
+    let (a, b) = (p.point(1, 6), p.point(1, 16));
+    p.rt.pointer_down(a.0, a.1);
+    p.rt.pointer_move(b.0, b.1);
+    p.frames(2);
+    p.rt.pointer_up(b.0, b.1);
+    p.frames(2);
+    assert!(p.rt.take_url_requests().is_empty() && p.selected().is_some());
+    // Beside it, it is only words.
+    p.wait(1.0);
+    let (x, y) = p.point(1, 1);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(2);
+    assert!(p.rt.take_url_requests().is_empty());
+}

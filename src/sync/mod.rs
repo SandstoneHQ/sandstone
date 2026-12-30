@@ -308,7 +308,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
             Came::Note(h, rows) => {
                 listed = true;
                 crate::public::came(s, h.id, clock, tx);
-                // One that is deleted for good in a moment stays out of the list, and has this when it is kept after all.
+                // One that is deleted forever in a moment stays out of the list, and has this when it is kept after all.
                 if let Some(x) = s.going.iter_mut().find(|x| x.id == h.id) {
                     *x = (**h).clone();
                     continue;

@@ -144,7 +144,7 @@ pub fn met(s: &mut App, was: &keys::Held, tx: &mut Tx) {
     if s.sync.held.dark || !was.dark { return }
     s.safe.entering = false;
     if at(s).is_some_and(|w| matches!(w.step, Step::Door | Step::Typed)) { over::close(s, tx) }
-    s.say("This device is in and gets your notes", None, tx);
+    s.say("This device is approved. Your notes are downloading", None, tx);
 }
 
 // A new device.
@@ -158,7 +158,7 @@ pub fn same(s: &mut App, tx: &mut Tx) {
 fn not_same(s: &mut App, _: &mut Tx) {
     let Some(id) = own_door(s).map(|d| d.id) else { return };
     s.keys(|db, _| keys::no_door(db));
-    ask(s, "DELETE", &format!("/doors/{id}"), None, |s, _, tx| s.say_for("Nothing was opened. If the letters differ again, write to hello@usesandstone.com", None, 12.0, tx));
+    ask(s, "DELETE", &format!("/doors/{id}"), None, |s, _, tx| s.say_for("This device was not approved. If the codes are different again, write to hello@usesandstone.com", None, 12.0, tx));
 }
 
 /// The one that this device asked with, as the server has it.
@@ -178,12 +178,12 @@ fn typed(s: &mut App, _: &mut Tx) {
     match Recovery::read(&w.edit.text) {
         Ok(r) => recover(s, r),
         Err(e) => w.wrong = Some(match e {
-            _ if w.edit.text.trim().is_empty() => "Type the letters first, or choose the file".into(),
-            Typo::Missing(1) => "One letter is missing".into(),
-            Typo::Missing(n) if n > 0 => format!("{n} letters are missing"),
-            Typo::Missing(-1) => "There is one letter too many".into(),
-            Typo::Missing(n) => format!("There are {} letters too many", -n),
-            Typo::Wrong => "One of the letters isn\u{2019}t right. Look at them once more".into(),
+            _ if w.edit.text.trim().is_empty() => "Type the recovery key first, or choose the file".into(),
+            Typo::Missing(1) => "One character is missing".into(),
+            Typo::Missing(n) if n > 0 => format!("{n} characters are missing"),
+            Typo::Missing(-1) => "There is one character too many".into(),
+            Typo::Missing(n) => format!("There are {} characters too many", -n),
+            Typo::Wrong => "One of the characters is wrong. Check them again".into(),
         }),
     }
 }
@@ -227,7 +227,7 @@ fn again(s: &mut App, tx: &mut Tx) {
 
 /// What is in the file. The key is on a line of its own, so that it can be read from it again.
 pub fn page(key: &str, email: &str) -> String {
-    format!("Sandstone recovery key\n\n{key}\n\nIt opens the notes of {email} when you have none of your devices any more.\nSign in to Sandstone on a new device, choose \u{201c}Use the recovery key\u{201d}, and type the letters or choose this file.\n\nKeep it where you keep your passwords, and give it to nobody. We don\u{2019}t have a copy.\n")
+    format!("Sandstone recovery key\n\n{key}\n\nIt opens the notes of {email} if you lose all your devices.\nSign in to Sandstone on a new device, choose \u{201c}Use the recovery key\u{201d}, and type the key or choose this file.\n\nKeep it where you keep your passwords, and give it to nobody. We don\u{2019}t have a copy.\n")
 }
 
 fn save(s: &mut App, tx: &mut Tx) {
@@ -368,19 +368,19 @@ pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
         .child(center(title, t).pt(18.0)).child(said(t, words).align(Align::Center).pt(8.0));
     let held = &s.sync.held;
     let (name, page) = match &w.step {
-        Step::Door if held.handed => ("Compare the letters", top(&icons::SHIELD, "Are the letters the same?", "Somebody let this device in. Look at the letters there, and go on only when they are these.".into())
+        Step::Door if held.handed => ("Compare the codes", top(&icons::SHIELD, "Are the codes the same?", "Somebody approved this device. Compare the code on that screen with this one, and continue only if they match.".into())
             .child(el().w_full().pt(20.0).child(letters(t, "safe-letters", halves(held.letters.clone().unwrap_or_default())))).children(wrong())
-            .child(main("safe-same", "They are the same").on_press(same)).child(small("safe-not", "They are different").mt(8.0).on_press(not_same))),
+            .child(main("safe-same", "They match").on_press(same)).child(small("safe-not", "They don\u{2019}t match").mt(8.0).on_press(not_same))),
         Step::Door => {
             let helper = s.me().and_then(|m| m.helper.as_ref()).map(|h| h.name.clone());
             let asked = own_door(s).is_some_and(|d| d.help);
             let words = match &helper {
-                Some(h) if asked => format!("{h} was asked too. Call them, and read these letters to each other before they help you."),
-                _ => "Your notes are encrypted, and only your devices can open them. Open Sandstone on another one. It shows these letters and asks whether this device is yours.".into(),
+                Some(h) if asked => format!("{h} was asked too. Call them, and read this code to each other before they help you."),
+                _ => "Your notes are encrypted, and only your devices can open them. Open Sandstone on another one. It shows this code and asks whether this device is yours.".into(),
             };
             let shown = held.letters.clone().unwrap_or_else(|| "\u{2026}".into());
             let wait = row().w_full().pt(14.0).gap(8.0).justify_center().items_center().role("status").child(icon(&icons::RENEW, 14.0).color(t.soft)).child(text("Waiting for your other device").font(theme::UI).color(t.soft));
-            ("Let this device in", top(&icons::KEY, "Let this device in", words).child(el().w_full().pt(20.0).child(letters(t, "safe-letters", halves(shown)))).child(wait).children(wrong())
+            ("Approve this device", top(&icons::KEY, "Approve this device", words).child(el().w_full().pt(20.0).child(letters(t, "safe-letters", halves(shown)))).child(wait).children(wrong())
                 .child(text("No other device?").font(theme::UI_LABEL).color(t.soft).w_full().align(Align::Center).pt(22.0).pb(8.0))
                 .child(ui::outline(t, "safe-type", "Use the recovery key").w_full().h(40.0).on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Typed, tx)))
                 .children(helper.filter(|_| !asked).map(|h| ui::outline(t, "safe-help", &format!("Ask {h}")).w_full().h(40.0).mt(8.0).on_press(ask_helper)))
@@ -390,7 +390,7 @@ pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
             .child(field("8T30-WJA7-ABYE", typed)).children(wrong()).child(main("safe-go", "Open my notes").on_press(typed))
             .child(small("safe-file", "Choose the file").mt(8.0).on_press(from_file)).child(small("safe-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Door, tx)))),
         Step::Again => {
-            let words = "First look for an old computer or phone with Sandstone on it. It can let you in, and then nothing is lost.\n\nWithout one, this makes new keys. The notes on this device stay and sync again. What is only in sync is removed, because nobody can open it, and neither can we. Shared spaces come back when somebody there lets you in. Agents have to be connected again.";
+            let words = "First look for an old computer or phone with Sandstone on it. It can approve this device, and then nothing is lost.\n\nWithout one, this makes new keys. The notes on this device stay and sync again. Notes that are not on this device are removed, because nobody can open them, and neither can we. Shared spaces come back when somebody in them approves you. Agents have to be connected again.";
             ("Start again", col().w_full().items_center().child(center("Start with new keys?", t)).child(said(t, words).pt(10.0)).child(said(t, "Type your address to go on.").pt(12.0))
                 .child(field("you@example.com", again).mt(12.0)).children(wrong()).child(main("safe-go", "Start again").on_press(again))
                 .child(small("safe-back", "Back").mt(8.0).on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Door, tx))))
@@ -402,18 +402,18 @@ pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
             let two = row().w_full().pt(14.0).gap(8.0)
                 .child(ui::outline(t, "safe-save", "Save as a file").h(40.0).grow(1.0).flex_basis(0.0).on_press(save)).child(ui::outline(t, "safe-copy", "Copy").h(40.0).grow(1.0).flex_basis(0.0).on_press(copy));
             let can = key.is_some() && !w.busy;
-            let done = main("safe-kept", if w.leaving { "I have kept it, sign out" } else { "I have kept it" }).opacity(if can { 1.0 } else { 0.6 }).on_press(move |s: &mut App, tx: &mut Tx| if can { kept(s, tx) });
+            let done = main("safe-kept", if w.leaving { "I saved it, sign out" } else { "I saved it" }).opacity(if can { 1.0 } else { 0.6 }).on_press(move |s: &mut App, tx: &mut Tx| if can { kept(s, tx) });
             let without = w.leaving.then(|| small("safe-without", "Sign out without it").mt(8.0).on_press(crate::account::leave));
             ("Recovery key", top(&icons::KEY, "Your recovery key", words.into()).child(el().w_full().pt(20.0).child(letters(t, "safe-paper", lines))).child(two).children(wrong()).child(done).children(without))
         }
-        Step::Who => ("A person you trust", top(&icons::PEOPLE, "Who can help you?", "If you lose your devices and the recovery key, this person can let you in again. They get half of a key, and we keep the other half. Neither opens anything alone, and they never see your notes.".into())
+        Step::Who => ("A person you trust", top(&icons::PEOPLE, "Who can help you?", "If you lose your devices and the recovery key, this person can help you open your notes again. They get half of a key, and we keep the other half. One half opens nothing, and they never see your notes.".into())
             .child(field("Their email address", look_up)).children(wrong()).child(main("safe-go", "Continue").on_press(look_up))
             .child(small("safe-back", "Back").mt(8.0).on_press(crate::account::open))),
         Step::Same { email, public } => {
             let (to, p) = (email.clone(), *public);
-            ("Compare the letters", top(&icons::SHIELD, "Is it really them?", format!("Call {email}. In Sandstone, under Account, they see their own letters. Go on only when they are these."))
+            ("Compare the codes", top(&icons::SHIELD, "Is it really them?", format!("Call {email}. In Sandstone, under Account, they see their security code. Continue only if it matches this one."))
                 .child(el().w_full().pt(20.0).child(letters(t, "safe-letters", halves(public.letters(public))))).children(wrong())
-                .child(main("safe-same", "They are the same").on_press(move |s: &mut App, _: &mut Tx| choose(s, &to, p)))
+                .child(main("safe-same", "They match").on_press(move |s: &mut App, _: &mut Tx| choose(s, &to, p)))
                 .child(small("safe-back", "Back").mt(8.0).on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Who, tx))))
         }
     };
@@ -425,9 +425,9 @@ pub fn notice(s: &App, t: Theme) -> Option<El> {
     let me = s.me()?;
     let held = &s.sync.held;
     let (title, words, go, step) = if held.dark {
-        ("Let this device in", "Your notes are encrypted, and this device can\u{2019}t open them yet. What you write here syncs after that.", "Let it in", Step::Door)
+        ("Approve this device", "Your notes are encrypted, and this device can\u{2019}t open them yet. What you write here syncs after that.", "Approve", Step::Door)
     } else if unkept(s) && !s.safe.later && (me.plus || me.spaces.iter().any(|x| !x.personal && x.ring.is_some())) {
-        ("Keep your recovery key", "It opens your notes if you ever lose all your devices.", "Show it", Step::Paper)
+        ("Save your recovery key", "It opens your notes if you ever lose all your devices.", "Show it", Step::Paper)
     } else {
         return None;
     };
@@ -491,23 +491,23 @@ pub fn card(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let (mark, title, words, shown, yes, not, on_yes, on_no): (El, String, String, Option<String>, &str, &str, Do, Do) = match waits(s)? {
         Waits::Device(d) => {
             let (id, device, door) = (d.id, d.device, d.clone());
-            (tile(&icons::KEY), "Is this your new device?".into(), format!("{} is signed in with your address and wants to open your notes. Let it in only when it shows these letters.", d.name), d.public.map(|p| p.letters(&mine)), "Let it in", "Not mine",
+            (tile(&icons::KEY), "Is this your new device?".into(), format!("{} is signed in with your address and wants to open your notes. Approve it only if it shows this code.", d.name), d.public.map(|p| p.letters(&mine)), "Approve", "Not mine",
                 Box::new(move |s, _| {
                     s.safe.said.push((-1, id));
                     approve(s, door.clone(), true, |s, r, tx| match r { Ok(_) => s.say("Now go on there", None, tx), Err(f) => s.say_for(f.words, None, 12.0, tx) });
                 }),
                 Box::new(move |s, _| {
                     s.safe.said.push((-1, id));
-                    s.call("DELETE", format!("/devices/{device}"), None, |s, r, tx| s.say_for(match r { Ok(_) => "It is signed out and has opened nothing. Somebody may be able to read your email, so look after that first".to_owned(), Err(f) => f.words }, None, 14.0, tx));
+                    s.call("DELETE", format!("/devices/{device}"), None, |s, r, tx| s.say_for(match r { Ok(_) => "That device is signed out and saw nothing. Somebody may have access to your email, so change its password".to_owned(), Err(f) => f.words }, None, 14.0, tx));
                 }))
         }
         Waits::Friend(d) => {
             let (id, name, door) = (d.id, d.name.clone(), d.clone());
-            (tile(&icons::PEOPLE), format!("{} asks for your help", d.name), "They can\u{2019}t open their notes and chose you for this. Call them, and help only when they read these letters to you. You won\u{2019}t see their notes.".into(), d.public.zip(d.person).map(|(d, p)| d.letters(&p)), "Help", "Not now",
+            (tile(&icons::PEOPLE), format!("{} asks for your help", d.name), "They can\u{2019}t open their notes and chose you for this. Call them, and help only if they read this code to you. You won\u{2019}t see their notes.".into(), d.public.zip(d.person).map(|(d, p)| d.letters(&p)), "Help", "Not now",
                 Box::new(move |s, _| {
                     s.safe.said.push((-1, id));
                     let name = name.clone();
-                    approve(s, door.clone(), false, move |s, r, tx| match r { Ok(_) => s.say(format!("{name} can go on now"), None, tx), Err(f) => s.say_for(f.words, None, 12.0, tx) });
+                    approve(s, door.clone(), false, move |s, r, tx| match r { Ok(_) => s.say(format!("{name} can open their notes now"), None, tx), Err(f) => s.say_for(f.words, None, 12.0, tx) });
                 }),
                 Box::new(move |s, _| {
                     s.safe.said.push((-1, id));
@@ -518,7 +518,7 @@ pub fn card(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
             let (who, x, own) = (p.id, p.clone(), s.me()?.personal() == Some(space));
             let what: Vec<String> = if p.role == wire::Role::Guest { p.lets.iter().filter_map(|l| crate::share::name_of(s, l.item as u64)).collect() } else { vec![if own { s.space_name(None) } else { s.called_space(space as u64) }.to_owned()] };
             let every = all_of(&what);
-            (people::mark(s, who, 36.0), format!("Let {} into {}?", p.name, some(what)), format!("{} has a key that you haven\u{2019}t seen before. That happens when somebody loses all their devices. Ask them. Under Account they see these letters.{every}", p.name), p.public.map(|p| p.letters(&p)), "Let them in", "Not now",
+            (people::mark(s, who, 36.0), format!("Approve {} for {}?", p.name, some(what)), format!("{} has a key that you haven\u{2019}t seen before. That happens when somebody loses all their devices. Ask them. Their security code, under Account, has to match this one.{every}", p.name), p.public.map(|p| p.letters(&p)), "Approve", "Not now",
                 Box::new(move |s, _| trust(s, space, &x)), Box::new(move |s, _| s.safe.said.push((space, who))))
         }
         Waits::Agent(a) if a.web => {
@@ -533,12 +533,12 @@ pub fn card(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
                 crate::share::name_of(s, r.item as u64).unwrap_or_else(|| "something that isn\u{2019}t on this device".into())
             }).collect();
             let (more, what) = (all_of(&every), some(every));
-            (tile(&icons::PLUG), format!("Let {name} read {what}?"), format!("You connected {name} on the web. It works through our server, which opens what you let it read while it is at work. Everything else stays closed.{more}"), None, "Let it in", "Disconnect",
+            (tile(&icons::PLUG), format!("Let {name} read {what}?"), format!("You connected {name} on the web. It works through our server, which opens what you let it read while it is at work. It can\u{2019}t read anything else.{more}"), None, "Approve", "Disconnect",
                 Box::new(move |s, _| trust_agent(s, &x)), Box::new(move |s, tx| { s.safe.said.push((0, who)); crate::agents::key::disconnect(s, &crate::agents::far::id(who), tx) }))
         }
         Waits::Agent(a) => {
             let (who, x) = (a.id, a.clone());
-            (tile(&icons::PLUG), format!("{} has a new key", a.name), "It isn\u{2019}t the one you gave it. Let it in only if you did this yourself, on another device.".into(), None, "Let it in", "Disconnect",
+            (tile(&icons::PLUG), format!("{} has a new key", a.name), "It isn\u{2019}t the one you gave it. Approve it only if you did this yourself, on another device.".into(), None, "Approve", "Disconnect",
                 Box::new(move |s, _| trust_agent(s, &x)), Box::new(move |s, tx| { s.safe.said.push((0, who)); crate::agents::key::disconnect(s, &crate::agents::far::id(who), tx) }))
         }
     };
@@ -563,19 +563,19 @@ pub fn part(s: &App, t: Theme) -> El {
     let held = &s.sync.held;
     let line = |name: &str, words: String, b: Option<El>| row().w_full().min_h(52.0).py(8.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
         .child(col().grow(1.0).min_w(0.0).child(text(name.to_owned()).font(theme::UI).color(t.ink)).child(text(words).font(theme::UI_SMALL).color(t.soft).w_full().wrap())).children(b);
-    if held.dark { return line("Your notes are encrypted", "This device can\u{2019}t open them yet".into(), Some(ui::outline(t, "safe-door", "Let it in").on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Door, tx)))) }
+    if held.dark { return line("Your notes are encrypted", "This device can\u{2019}t open them yet".into(), Some(ui::outline(t, "safe-door", "Approve").on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Door, tx)))) }
     let Some(own) = me.public else { return line("Your notes are encrypted", "Your keys are made as soon as you are online".into(), None) };
     let paper = if unkept(s) {
-        line("Recovery key", "You haven\u{2019}t kept it yet".into(), Some(ui::outline(t, "safe-show", "Show it").on_press(show)))
+        line("Recovery key", "You haven\u{2019}t saved it yet".into(), Some(ui::outline(t, "safe-show", "Show it").on_press(show)))
     } else {
-        line("Recovery key", "Kept. A new one ends the old one".into(), Some(ui::outline(t, "safe-new", "Make a new one").on_press(renew)))
+        line("Recovery key", "Saved. If you make a new one, the old one stops working".into(), Some(ui::outline(t, "safe-new", "Make a new one").on_press(renew)))
     };
     let who = match &me.helper {
         Some(h) => line("A person you trust", if h.name == h.email { h.email.clone() } else { format!("{}, {}", h.name, h.email) }, Some(ui::plain(t, "safe-nobody", "Remove").on_press(no_helper))),
-        None => line("A person you trust", "They can let you in again if you lose everything".into(), Some(ui::outline(t, "safe-who", "Choose").on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Who, tx)))),
+        None => line("A person you trust", "They can help you open your notes if you lose all your devices".into(), Some(ui::outline(t, "safe-who", "Choose").on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Who, tx)))),
     };
     col().key("safe-part").w_full()
         .child(row().w_full().gap(10.0).pb(6.0).child(icon(&icons::SHIELD, 16.0).color(t.soft)).child(text("Your notes are encrypted on your devices before they sync. Nobody else can read them, and neither can we.").font(theme::UI).color(t.soft).grow(1.0).min_w(0.0).wrap()))
         .child(paper).child(who)
-        .child(line("Your letters", own.letters(&own), None))
+        .child(line("Your security code", own.letters(&own), None))
 }

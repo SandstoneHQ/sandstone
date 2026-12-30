@@ -165,7 +165,7 @@ fn it_says_what_is_missing() {
     d.p.click("tell-words");
     d.p.paste(&"a".repeat(5_001));
     d.p.click("tell-go");
-    assert!(d.says("5,000 letters are enough"));
+    assert!(d.says("The limit is 5,000 characters"));
     assert_eq!(site.many(), 0);
 }
 
@@ -237,7 +237,7 @@ fn a_picture_goes_along_small_and_without_what_nobody_sees() {
     d.p.rt.update(|s, _| sandstone::tell::add_file(s, &file));
     wait(&mut d, "it is there", |d| { if let Some(w) = &d.app().tell.wrong { panic!("{w}") } d.app().tell.picture.is_some() });
     d.p.frames(3);
-    assert!(d.says("This picture goes along"));
+    assert!(d.says("This picture is sent too"));
     d.p.click("tell-off");
     assert!(d.app().tell.picture.is_none());
 

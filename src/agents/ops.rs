@@ -438,7 +438,7 @@ pub fn turn_back(door: &Door, id: u64) -> Result<(), String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    Err("That could not be undone just now".into())
+    Err("That could not be undone. Try again in a moment".into())
 }
 
 // Keeping.

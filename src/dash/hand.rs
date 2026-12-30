@@ -216,7 +216,7 @@ pub fn heard(s: &mut App, body: &[u8], clock: f64, tx: &mut Tx) {
             let device = s.dash.hand.sent.take().map(|x| x.device).unwrap_or_default();
             s.dash.hand.asked = None;
             window::given(s, tx);
-            s.say(format!("{device} has it now"), None, tx);
+            s.say(format!("{device} has the key now"), None, tx);
         },
         _ => {}
     }

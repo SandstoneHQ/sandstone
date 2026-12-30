@@ -418,8 +418,9 @@ impl Asks {
                 self.was_pressed()?;
                 let words = str(m, "text").to_owned();
                 self.app(move |s, who, tx| {
-                    let (space, folder) = apps::tasks::mine(s).map_or((s.home(), None), |h| (h.space, h.folder));
-                    if s.level(who, space, folder) < Level::Change { return Err("The note My tasks can\u{2019}t be changed.".to_owned()) }
+                    let (space, folder) = apps::tasks::mine(s).map_or(apps::tasks::place(s).0, |h| (h.space, h.folder));
+                    if s.level(who, space, folder) < Level::Change { return Err("Tasks can\u{2019}t be added here.".to_owned()) }
+                    if !apps::tasks::mine(s).map_or_else(|| s.may_add(space, folder), |h| s.may_edit(h)) { return Err(crate::locks::SAYS.to_owned()) }
                     apps::tasks::add(s, &words, tx);
                     Ok(Value::Null)
                 })?

@@ -168,7 +168,7 @@ fn the_list_of_news() {
     assert!(!news::unread(a.app()));
     b.p.click("news");
     b.p.wait(0.3);
-    assert!(b.says("gave you") && b.says("Is it two?") && b.says("Changed since you looked"));
+    assert!(b.says("assigned you") && b.says("Is it two?") && b.says("Changed since your last visit"));
     until(&mut [&mut b, &mut c], "read on both", |d| d.iter().all(|d| !news::unread(d.app())));
     // To the thread it is about.
     let at = if b.p.rt.elements().iter().any(|e| e.key.as_deref() == Some("news0") && e.label.as_deref().is_some_and(|l| l.contains("gave"))) { "news1" } else { "news0" };

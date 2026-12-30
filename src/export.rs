@@ -46,7 +46,7 @@ struct All {
 /// Asks where, then writes.
 pub fn open(s: &mut App, tx: &mut Tx) {
     if s.exporting.is_some() {
-        s.say("An export is on its way already", None, tx);
+        s.say("An export is already running", None, tx);
         return;
     }
     if !s.notes.iter().any(|h| h.trashed.is_none()) {

@@ -76,7 +76,7 @@ fn only_who_is_let_in_knows_of_it() {
     // Bo has it without a question, in its place among the folders of Studio.
     lets_in(&mut a, x, "bo@example.com", Level::Edit);
     until(&mut [&mut a, &mut b, &mut c], "Bo has it", |d| has(d[1], "Revenue") && folder(d[1], "Ledger").is_some() && d[1].done());
-    assert!(share::asked(b.app()).next().is_none() && b.says("let you into Ledger"));
+    assert!(share::asked(b.app()).next().is_none() && b.says("added you to Ledger"));
     assert!(b.app().spaces.len() == 1 && b.app().around(Some(x)) == Some(id) && b.app().is_private(Some(x)));
     writes(&mut b, "Revenue", " okapi");
     until(&mut [&mut a, &mut b, &mut c], "Ana reads it", |d| reads(d[0], "okapi"));
@@ -584,7 +584,7 @@ fn in_and_out_of_a_private_folder() {
     assert!(p.rt.state.folder(2).unwrap().space == Some(id) && inside.iter().all(|n| place(&p, *n).0 == Some(id)) && toast(&p).contains("Everybody in Studio can see it now"), "{}", toast(&p));
     // It isn't taken apart, because its notes would be there for everybody then.
     p.rt.update(|s, tx| s.remove_folder(f, tx));
-    assert!(p.rt.state.folder(f).is_some() && toast(&p).contains("Open a private folder"));
+    assert!(p.rt.state.folder(f).is_some() && toast(&p).contains("This folder is private"));
     // To their own notes it goes as a folder like any other.
     p.rt.update(|s, tx| s.move_folder_to(f, None, None, None, tx));
     assert!(p.rt.state.folder(f).unwrap().space.is_none() && place(&p, n) == (None, Some(f)));

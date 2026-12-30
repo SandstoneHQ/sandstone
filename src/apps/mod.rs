@@ -57,7 +57,7 @@ pub struct Info {
 const NO_FILES: &str = "Never opens any";
 
 pub static ALL: [Info; 6] = [
-    Info { id: Id::Kanban, key: "kanban", name: "Kanban", about: "Move notes across a board.", logo: &logos::KANBAN,
+    Info { id: Id::Kanban, key: "kanban", name: "Board", about: "Move notes across a board.", logo: &logos::KANBAN,
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Kanban, opens: "kanban_read", first: true },
     Info { id: Id::Calendar, key: "calendar", name: "Calendar", about: "Every note and task with a day.", logo: &logos::CALENDAR,
         notes: "Read and change dates on your notes", files: NO_FILES, net: Some("Only to calendars you add by their link"), part: Part::Calendar, opens: "calendar_read", first: true },
@@ -469,6 +469,7 @@ fn bar(s: &App, t: Theme, page: Page, narrow: bool) -> El {
     let views = s.page_folder().filter(|_| !t.phone && VIEWS.iter().any(|v| v.0 == id)).and_then(|f| views(s, t, f, s.pane.get() < 780.0));
     bar.child(row().key("bar-lead").grow(1.0).min_w(0.0).items_center().child(head(info.logo, name)).children(folder.map(|f| row().key("bar-folder").min_w(0.0).shrink().items_center().child(f))).children(views.map(|v| el().key("bar-views").ml(10.0).child(v))))
         .children(kit.and_then(|n| crate::plug::view::tail(s, t, n)))
+        .children(if id == Id::Calendar { kit.and_then(|n| calendar::button(s, t, n)) } else { None })
         .children(calendar::more(s, t))
         .children(if id == Id::Canvas { crate::beside::faces(s, t, narrow) } else { None })
         .children(if id == Id::Canvas { crate::remarks::button(s, t) } else { None })

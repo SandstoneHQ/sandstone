@@ -102,7 +102,7 @@ Write a few lines, get a dashboard. Live from any web API or MCP server. Your ke
 
 ## Build the app we forgot
 
-Kanban, Calendar, Tasks, Table, Canvas and People are all made with the plugin kit, and you get the exact same one. Plugins run in a sealed box and only do what you allow. [Make your own](kit/GUIDE.md), or throw that page at your agent and go get coffee.
+Board, Calendar, Tasks, Table, Canvas and People are all made with the plugin kit, and you get the exact same one. Plugins run in a sealed box and only do what you allow. [Make your own](kit/GUIDE.md), or throw that page at your agent and go get coffee.
 
 ## Move in, burn the boat
 

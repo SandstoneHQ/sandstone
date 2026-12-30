@@ -53,8 +53,8 @@ impl App {
         let (going, stay): (Vec<Head>, Vec<Head>) = std::mem::take(&mut self.notes).into_iter().partition(goes);
         self.notes = stay;
         let words = match &going[..] {
-            [h] => format!("{} deleted for good", crate::library::title(h)),
-            all => format!("{} notes deleted for good", crate::side::thousands(all.len())),
+            [h] => format!("{} deleted forever", crate::library::title(h)),
+            all => format!("{} notes deleted forever", crate::side::thousands(all.len())),
         };
         self.going = going;
         self.relist();

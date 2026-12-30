@@ -1267,11 +1267,11 @@ fn one_file(api: &Api, hand: &Hand, t: &Todo) -> Result<(), Fail> {
         Todo::Get { file, sealed } => {
             let at = api.ask("GET", &format!("/files/{file}"), None)?;
             let boxed = at.get("boxes").and_then(|b| b.as_array()).is_some_and(|b| !b.is_empty());
-            if !boxed && *sealed { return Err(gone("The file came without its lock".into())) }
+            if !boxed && *sealed { return Err(gone("The file wasn\u{2019}t encrypted, so it was not opened".into())) }
             let k = if boxed { Some(file_key(hand, *file, &at).map_err(gone)?) } else { None };
             let mut bytes = api.get(&wire::text(&at, "url"), wire::num(&at, "size").clamp(1, 101 << 20) as u64 + 1)?;
             if hash(&bytes) != wire::text(&at, "hash") {
-                return Err(gone("The file didn\u{2019}t arrive whole".into()));
+                return Err(gone("The download was incomplete".into()));
             }
             if let Some(k) = k { bytes = k.open(&keys::a_file(*file), &bytes).ok_or_else(|| gone("The file can\u{2019}t be opened".into()))? }
             hand.write(Write::File(*file as u64, bytes.into()));

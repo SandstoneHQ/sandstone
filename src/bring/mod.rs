@@ -26,6 +26,7 @@ mod evernote;
 pub mod html;
 pub mod md;
 pub mod pages;
+pub mod vaults;
 pub mod view;
 pub mod zip;
 

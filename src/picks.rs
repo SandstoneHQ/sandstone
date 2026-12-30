@@ -255,7 +255,7 @@ pub fn bar(s: &App, t: Theme, list: bool) -> Option<El> {
         .children(list.then(|| tool("picks-every", &icons::CHECK, "Choose all", t).on_press(every)))
         .children((some && back).then(|| tool("picks-back", &icons::BACK, "Put back", t).on_press(put_back)))
         .children((some && !back && !p.notes.is_empty()).then(|| tool("picks-move", &icons::FOLDER, "Move to folder", t).on_press(|s: &mut App, tx: &mut Tx| move_menu(s, At::Key("picks-move".into()), tx))))
-        .children((some && p.notes.is_empty()).then(|| tool("picks-new", &icons::NEWF, "Put in a new folder", t).on_press(gather)))
+        .children((some && p.notes.is_empty()).then(|| tool("picks-new", &icons::NEWF, "Move to a new folder", t).on_press(gather)))
         .children((some && p.notes.is_empty()).then(|| tool("picks-keep", &icons::UP, "Remove, keep notes", t).on_press(keep)))
         .children((some && !back).then(|| tool("picks-delete", &icons::TRASH, if p.ids.is_empty() { "Move to Trash".into() } else { with(s, &p.ids) }, t).on_press(delete)))
         .child(tool("picks-done", &icons::X, "Done", t).on_press(|s: &mut App| { done(s); })))
@@ -271,7 +271,7 @@ pub fn all(s: &App, t: Theme, at: &At) -> El {
     let only = p.notes.is_empty();
     m.child(col().w_full()
         .children((!only).then(|| act("m-move", &icons::FOLDER, "Move to folder", t, move |s, tx| move_menu(s, at.clone(), tx))))
-        .children(only.then(|| act("m-gather", &icons::NEWF, "Put in a new folder", t, gather)))
+        .children(only.then(|| act("m-gather", &icons::NEWF, "Move to a new folder", t, gather)))
         .children(only.then(|| act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| {
             let ids = s.picks.ids.clone();
             popup::open(s, Menu::Sections { ids, at: at2.clone() }, tx);
