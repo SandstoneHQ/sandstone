@@ -74,3 +74,43 @@ jobs:
         with:
           name: pictures
           path: target/pictures
+  update:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/release
+            target/tools
+          key: windows-update-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            windows-update-${{ hashFiles('Cargo.lock') }}-
+            windows-setup-${{ hashFiles('Cargo.lock') }}-
+      - name: Two versions, signed with a key that is only for this test
+        shell: bash
+        run: |
+          rev="$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)"
+          [ -x target/tools/bin/rune-update-sign.exe ] || cargo install --git https://github.com/anomalyco/rune --rev "$rev" rune-update --features manifest-sign --bin rune-update-sign --root target/tools --locked
+          mkdir -p ~/.config/sandstone-release target/two
+          target/tools/bin/rune-update-sign.exe keygen --out "$(cygpath -w ~/.config/sandstone-release/seed)" | sed -n 's/^public_key_hex: //p' | python -c 'import sys; open("assets/update.key", "wb").write(bytes.fromhex(sys.stdin.read().strip()))'
+          [ "$(wc -c < assets/update.key)" = 32 ]
+          was="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          bin/pack-windows; mv target/release-files target/two/old
+          sed -i "0,/^version = \"$was\"/s//version = \"9.0.1\"/" Cargo.toml
+          cargo metadata --format-version 1 > /dev/null
+          bin/pack-windows; mv target/release-files target/two/new
+          echo "For the test" > docs/releases/9.0.1.md
+      - name: It changes over
+        shell: pwsh
+        run: tools/windows-update.ps1 -Old target/two/old -New target/two/new
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-pictures
+          path: target/pictures

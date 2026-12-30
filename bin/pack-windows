@@ -38,4 +38,5 @@ cp "$setup" "$out/Sandstone-windows-x86_64-setup.exe"
 folder="$(dirname "$(find "$pack/made" -name sandstone.exe | head -1)")"
 tar -C "$folder" --owner=0 --group=0 --numeric-owner -cf "$pack/files.tar" .
 zstd -q -19 "$pack/files.tar" -o "$out/Sandstone-windows-x86_64.tar.zst"
+echo "$version" > "$out/version.txt"
 ls -l "$out"

@@ -1089,6 +1089,16 @@ What the script plays:
 | WIN-11 | Taking it off removes the program, the Start menu and the list |
 | WIN-12 | The notes are still there afterwards |
 
+`tools/windows-update.ps1` plays what comes with a new version. It needs two versions that are signed with a key made for the test, which the job `update` on GitHub builds.
+
+| Code | Expected |
+|---|---|
+| WIN-13 | The install line puts it in place |
+| WIN-14 | What is typed is in the notes |
+| WIN-15 | A new version is fetched while it runs, and is in place after the window is closed |
+| WIN-16 | It opens again with every word, and can take the next version too |
+| WIN-17 | A list that somebody changed is refused |
+
 ## Feedback
 
 | Code | Scenario | Steps | Expected | Checked by |
