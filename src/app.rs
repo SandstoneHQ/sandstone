@@ -953,10 +953,15 @@ pub fn spec(init: fn() -> App) -> AppSpec<App> {
 pub fn whole(init: fn() -> App) -> rune::App<App> {
     crate::dash::keys::on_this_device();
     let app = rune::App::new(spec(init));
-    // Windows opens a window wherever it likes and as large as it is asked for, also when the screen is smaller. In the middle it stays
-    // on the screen.
+    // Windows opens a window wherever it likes and as large as it is asked for, also when the screen is smaller. It opens in the middle, and
+    // asking for its size once more makes it as small as the screen needs.
     #[cfg(windows)]
-    let app = app.centered();
+    let app = app.centered().on_window_geometry(|_, g, tx| {
+        static FITS: std::sync::Once = std::sync::Once::new();
+        let (w, h) = (g.physical_size.0 as f64 / g.scale_factor, g.physical_size.1 as f64 / g.scale_factor);
+        if !g.maximized && !g.full_screen && w > 0.0 { FITS.call_once(|| tx.resize_window_instant((w as f32, h as f32))) }
+        false
+    });
     app.on_close_request(|s, tx| s.close_soon(tx)).on_close(|s, _| s.close()).on_quit(|s, _| {
         s.close();
         if let Some(u) = &mut s.updates {
