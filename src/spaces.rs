@@ -413,5 +413,6 @@ pub fn carry_menu(s: &App, t: Theme, folder: u64) -> El {
 
 /// Tags of what is shown.
 pub(crate) fn count_tags(s: &App) -> Vec<(String, usize)> {
-    tags::count(s.notes.iter().filter(|h| s.shown().has(h.space)))
+    let aside = s.left_out(None);
+    tags::count(s.notes.iter().filter(|h| s.shown().has(h.space) && !aside.has(h)))
 }

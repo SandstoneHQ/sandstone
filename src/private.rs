@@ -73,7 +73,7 @@ impl App {
 
     /// With a lock where only some of those in the space can open it.
     pub fn folder_icon(&self, id: u64) -> &'static rune::Icon {
-        if self.folder(id).is_some_and(|f| self.is_private_folder(f)) { &icons::FOLDER_LOCK } else { &icons::FOLDER }
+        if self.folder(id).is_some_and(|f| f.templates) { &icons::TEMPLATE } else if self.folder(id).is_some_and(|f| self.is_private_folder(f)) { &icons::FOLDER_LOCK } else { &icons::FOLDER }
     }
 
     /// What a space or a private folder is called.

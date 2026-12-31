@@ -120,12 +120,12 @@ impl apps::Apps {
 
 impl App {
     pub fn is_project(&self, folder: u64) -> bool {
-        self.folder(folder).is_some_and(|f| f.project.is_some())
+        self.folder(folder).is_some_and(|f| f.project.is_some()) && !self.is_template(Some(folder))
     }
 
     /// Those of the space that is open.
     pub fn projects(&self) -> impl Iterator<Item = &Folder> {
-        self.folders.iter().filter(|f| f.project.is_some() && self.shown().has(f.space))
+        self.folders.iter().filter(|f| f.project.is_some() && self.shown().has(f.space) && !self.is_template(Some(f.id)))
     }
 
     /// The list of notes is shown, beside a note or beside the page of a project.
@@ -449,7 +449,9 @@ pub fn on(s: &App) -> Option<u64> {
 /// The button over all of them.
 pub fn new_button(s: &App, t: Theme) -> El {
     let space = s.home();
-    ui::outline(t, "new-project", "New project").h(t.tap(30.0)).on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::NewProject(space), At::Key("new-project".into()), tx))
+    let from = |s: &mut App, tx: &mut Tx| crate::templates::open(s, true, tx);
+    let from = if t.phone { crate::list::tool("project-template", &icons::TEMPLATE, "From a template", t).on_press(from) } else { ui::outline_with(t, "project-template", &icons::TEMPLATE, "From a template").h(t.tap(30.0)).on_press(from) };
+    row().gap(8.0).items_center().child(from).child(ui::outline(t, "new-project", "New project").h(t.tap(30.0)).on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::NewProject(space), At::Key("new-project".into()), tx)))
 }
 
 /// In the sidebar.

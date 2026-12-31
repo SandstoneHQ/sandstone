@@ -147,7 +147,7 @@ fn what_was_hidden_before_an_update_stays_hidden() {
     let open = || on(App::new(Box::new(Sqlite::open(&file).unwrap())));
     {
         let mut s = Sqlite::open(&file).unwrap();
-        for (id, name) in [(1, "Garden"), (2, "House")] { s.put_folder(&sandstone::store::Folder { id, name: name.into(), space: None, parent: None, pos: id as f64, color: None, columns: None, section: false, project: None, due: None }).unwrap() }
+        for (id, name) in [(1, "Garden"), (2, "House")] { s.put_folder(&sandstone::store::Folder { id, name: name.into(), space: None, parent: None, pos: id as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
         s.put_setting("calendar-off", "-/2 -/- tasks").unwrap();
     }
     let hidden = |p: &Page| { let (h, tasks) = sandstone::apps::calendar::hidden(&p.rt.state); (h.contains(&(None, Some(2))), h.contains(&(None, None)), h.len(), tasks) };

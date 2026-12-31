@@ -58,6 +58,8 @@ pub struct Tasks {
     pub asked: u64,
     turn: Option<u64>,
     asked_turn: u64,
+    /// Which notes were templates when they were read.
+    aside: u64,
     /// They stay where they are until the page is opened again, so that nothing jumps away under the pointer.
     held: HashMap<u64, Held>,
     /// The same for cards of a board: the column each was in, and its place there.
@@ -166,7 +168,7 @@ impl App {
     pub(crate) fn tasks_known(&mut self) -> Option<u64> {
         self.save_now();
         let turn = self.saver.turn();
-        (!self.apps.tasks.read || self.apps.tasks.turn != Some(turn)).then_some(turn)
+        (!self.apps.tasks.read || self.apps.tasks.turn != Some(turn) || self.apps.tasks.aside != self.left_out(None).sum(&self.notes)).then_some(turn)
     }
 
     /// They were read for a plugin. What was asked for before is older than this.
@@ -178,14 +180,20 @@ impl App {
 
     pub fn tasks_came(&mut self, n: u64, all: Vec<Tick>) -> bool {
         let now = self.wall();
-        let t = &mut self.apps.tasks;
-        if t.asked != n {
+        if self.apps.tasks.asked != n {
             return false;
         }
+        self.saver.known(all.iter().map(|t| t.data.id), all.iter().map(|t| t.note));
+        // Nobody has to do what is written in a template.
+        let aside = self.left_out(None);
+        let out = aside.notes(&self.notes);
+        let all: Vec<Tick> = if out.is_empty() { all } else { all.into_iter().filter(|t| !out.contains(&t.note)).collect() };
+        let sum = aside.sum(&self.notes);
+        let t = &mut self.apps.tasks;
+        t.aside = sum;
         t.at = all.iter().enumerate().map(|(i, x)| (x.data.id, i)).collect();
         (t.all, t.read, t.turn) = (all, true, Some(t.asked_turn));
         t.look(now);
-        self.saver.known(self.apps.tasks.all.iter().map(|t| t.data.id), self.apps.tasks.all.iter().map(|t| t.note));
         crate::remind::look(self);
         crate::news::tell(self);
         true
@@ -542,7 +550,8 @@ pub(crate) struct Card {
 }
 
 pub(crate) fn cards(s: &App, has: impl Fn(u64) -> bool, all: bool, here: bool) -> Vec<Card> {
-    s.notes.iter().filter(|h| h.trashed.is_none() && h.status.is_some() && has(h.id)).filter_map(|h| {
+    let aside = s.left_out(None);
+    s.notes.iter().filter(move |h| h.trashed.is_none() && h.status.is_some() && !aside.has(h) && has(h.id)).filter_map(|h| {
         let who = crate::given::on(s, h);
         if who.is_empty() && h.date.is_none() { return None }
         let done = s.column(h)?.stage == Stage::Done;

@@ -184,7 +184,7 @@ fn ana(s: &Server) -> Device {
     let who = s.pays("ana@example.com");
     let page = |t: &str, x: &str| vec![Data::new(Kind::Title, t), Data::new(Kind::Text, x)];
     let mut db = filled(Sqlite::in_memory().unwrap(), vec![page("Plan", "First we measure."), page("Diary", "Nobody reads this.")]);
-    db.put_folder(&Folder { id: 7001, name: "Work".into(), space: None, parent: None, pos: 1.0, color: None, columns: None, section: false, project: None, due: None }).unwrap();
+    db.put_folder(&Folder { id: 7001, name: "Work".into(), space: None, parent: None, pos: 1.0, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap();
     let mut d = Device::of(s, App::new(Box::new(db)));
     d.p.rt.update(|s, tx| {
         s.agents.home = None;

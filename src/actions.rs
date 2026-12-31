@@ -80,6 +80,7 @@ pub static ALL: &[Action] = &[
         let (at, space) = (At::Key(button(s).into()), s.home());
         yes(popup::name(s, Naming::NewProject(space), at, tx))
     }),
+    new(Folders, "projects_template", "New project from a template", "", "", Some(&icons::TEMPLATE), |s, tx| yes(crate::templates::open(s, true, tx))),
     new(Tasks, "task_create", "New task", "", "", Some(&icons::TASKS), |s, tx| {
         let (at, of) = (At::Key(button(s).into()), project::on(s));
         yes(popup::name(s, Naming::Task(of), at, tx))
@@ -110,6 +111,7 @@ pub static ALL: &[Action] = &[
     over(new(Notes, "notes_search", "Search", "mod+k", "/", None, |s, tx| yes(find::open(s, tx)))),
     new(Notes, "notes_read", "Open", "enter", "", None, write),
     over(new(Notes, "notes_create", "New note", "mod+n", "n", Some(&icons::NEW), |s, tx| yes(s.new_note(tx)))),
+    new(Notes, "notes_template", "New note from a template", "", "", Some(&icons::TEMPLATE), |s, tx| yes(crate::templates::open(s, false, tx))),
     new(Notes, "notes_write", "Write in the note", "i", "", None, write),
     new(Notes, "notes_seek", "Find in the note", "mod+f", "", Some(&icons::SEARCH), |s, tx| s.open.is_some() && s.in_notes() && {
         s.menu = None;

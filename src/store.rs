@@ -86,6 +86,8 @@ pub struct Folder {
     pub project: Option<Health>,
     /// The day that project has to be finished, in days since 1970.
     pub due: Option<i32>,
+    /// What is in it is there to start others from, see `templates`.
+    pub templates: bool,
 }
 
 /// Anything the app keeps. Writes happen in the order they were made.
@@ -572,10 +574,18 @@ impl Sqlite {
                  ALTER TABLE came ADD COLUMN bare INTEGER NOT NULL DEFAULT 0; UPDATE came SET bare = 1; PRAGMA user_version = 23; COMMIT;").map_err(why)?;
         }
         if version < 24 {
-            // The due date of a project, and notes that say how it goes.
-            db.execute_batch(&format!("BEGIN; ALTER TABLE folders ADD COLUMN due INTEGER; ALTER TABLE notes ADD COLUMN said TEXT; {} PRAGMA user_version = 24; COMMIT;", book::triggers(true))).map_err(why)?;
+            // The due date of a project, and notes that say how it goes. Another device that was updated earlier may have written some
+            // already, and this one kept them without knowing what they are.
+            db.execute_batch(&format!("BEGIN; ALTER TABLE folders ADD COLUMN due INTEGER; ALTER TABLE notes ADD COLUMN said TEXT; {}
+                 UPDATE folders SET due = (SELECT json_extract(k.data, '$.due') FROM known k WHERE k.item = folders.id) WHERE id IN (SELECT item FROM known WHERE json_extract(data, '$.due') IS NOT NULL);
+                 {} PRAGMA user_version = 24; COMMIT;", book::triggers(true), book::UNREAD)).map_err(why)?;
         }
-        if version > 24 {
+        if version < 25 {
+            db.execute_batch("BEGIN; ALTER TABLE folders ADD COLUMN templates INTEGER NOT NULL DEFAULT 0;
+                 UPDATE folders SET templates = 1 WHERE id IN (SELECT item FROM known WHERE json_extract(data, '$.templates'));
+                 CREATE TABLE IF NOT EXISTS unread (item INTEGER PRIMARY KEY) STRICT; PRAGMA user_version = 25; COMMIT;").map_err(why)?;
+        }
+        if version > 25 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
@@ -937,11 +947,11 @@ impl Store for Sqlite {
     }
 
     fn folders(&mut self) -> Result<Vec<Folder>> {
-        let mut q = self.db.prepare("SELECT id, name, parent, pos, color, columns, space, section, project, due FROM folders ORDER BY pos, id").map_err(why)?;
+        let mut q = self.db.prepare("SELECT id, name, parent, pos, color, columns, space, section, project, due, templates FROM folders ORDER BY pos, id").map_err(why)?;
         let rows = q.query_map([], |r| Ok(Folder {
             id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, parent: r.get::<_, Option<i64>>(2)?.map(|p| p as u64), pos: r.get(3)?, color: r.get(4)?,
             columns: r.get::<_, Option<String>>(5)?.map(|c| stage::read(&c)).filter(|c| !c.is_empty()),
-            space: r.get::<_, Option<i64>>(6)?.map(|x| x as u64), section: r.get(7)?, project: r.get::<_, Option<String>>(8)?.map(|x| Health::read(&x)), due: r.get(9)?,
+            space: r.get::<_, Option<i64>>(6)?.map(|x| x as u64), section: r.get(7)?, project: r.get::<_, Option<String>>(8)?.map(|x| Health::read(&x)), due: r.get(9)?, templates: r.get(10)?,
         })).map_err(why)?;
         rows.collect::<std::result::Result<_, _>>().map_err(why)
     }
@@ -1097,9 +1107,9 @@ pub(crate) fn put_head(db: &Connection, h: &Head) -> rusqlite::Result<()> {
 
 pub(crate) fn put_folder_in(db: &Connection, f: &Folder) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project, due) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-         ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9, due = ?10",
-    ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write), f.due])).map(|_| ())
+        "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project, due, templates) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9, due = ?10, templates = ?11",
+    ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write), f.due, f.templates])).map(|_| ())
 }
 
 /// How long somebody writes before what was there is kept, in seconds.

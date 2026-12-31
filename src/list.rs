@@ -72,7 +72,7 @@ pub fn view(s: &App, t: Theme, side_hidden: bool) -> El {
         .virtual_rows_version(s.rows_version)
         .virtual_row_estimates(height)
         .virtual_row_estimates_version(s.rows_version);
-    let views = if let Scope::Folder(id) = s.scope { crate::apps::views(s, t, id, false) } else { None }.map(|v| el().w_full().px(if t.phone { 20.0 } else { 18.0 }).pb(if t.phone { 12.0 } else { 10.0 }).child(v));
+    let views = if let Scope::Folder(id) = s.scope { if s.is_template(Some(id)) { crate::templates::list_button(s, t, id) } else { crate::apps::views(s, t, id, false) } } else { None }.map(|v| el().w_full().px(if t.phone { 20.0 } else { 18.0 }).pb(if t.phone { 12.0 } else { 10.0 }).child(v));
     // Everything over the notes stays, so the line that shows that they go on under it is below all of it.
     let line = if s.list_under && !s.rows.is_empty() { t.hair } else { rune::Color::TRANSPARENT };
     let top = col().key("list-top").w_full().child(head).children(views).children(crate::project::strip(s, t)).children(trash::note(s, t)).children(t.phone.then(|| picks::bar(s, t, true)).flatten())

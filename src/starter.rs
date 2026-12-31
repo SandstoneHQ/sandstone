@@ -18,24 +18,43 @@ use crate::theme::{self, Theme};
 use crate::{icons, links, ui, when};
 
 pub struct Starter {
-    folder: u64,
+    /// The old one, or what a ready-made template is as a folder.
+    pub(crate) old: Folder,
     pub name: TextEdit,
     pub day: TextEdit,
-    parts: Vec<Part>,
+    pub parts: Vec<Part>,
     /// The due date of the old one. Without one it is the last day in it, and what is on that.
-    last: Option<(i32, Option<String>)>,
-    trouble: Option<String>,
+    pub(crate) last: Option<(i32, Option<String>)>,
+    pub(crate) trouble: Option<String>,
+}
+
+/// What becomes of the days in it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Dates {
+    /// There is no due date, so nothing has one.
+    None,
+    Until(i32),
+    /// They stay, which is how a template knows how far each is from the end.
+    Same,
+}
+
+/// Where the copy goes.
+pub(crate) struct To {
+    pub name: String,
+    pub parent: Option<u64>,
+    pub space: crate::spaces::Id,
+    pub dates: Dates,
 }
 
 /// A folder in it, or a note with what it says.
-struct Part {
-    id: u64,
-    name: String,
+pub struct Part {
+    pub id: u64,
+    pub name: String,
     /// How far in, and the folders around it, the outermost first.
-    around: Vec<u64>,
+    pub around: Vec<u64>,
     /// None for a folder.
-    note: Option<(Head, Vec<(Data, f64)>)>,
-    on: bool,
+    pub note: Option<(Head, Vec<(Data, f64)>)>,
+    pub on: bool,
 }
 
 fn typed(s: &mut App) -> Option<&mut Starter> {
@@ -43,7 +62,7 @@ fn typed(s: &mut App) -> Option<&mut Starter> {
 }
 
 /// The days of a note that move with the project: its own, and those of tasks. One that repeats goes by its rule.
-fn days(h: &Head, blocks: &[(Data, f64)]) -> Vec<(i32, String)> {
+pub(crate) fn days(h: &Head, blocks: &[(Data, f64)]) -> Vec<(i32, String)> {
     let own = h.date.and_then(|d| Some((i32::try_from(d.day).ok()?, title(h).to_owned())));
     let tasks = blocks.iter().filter_map(|(d, _)| match d.kind {
         Kind::Todo { plan: Plan { day: Some(day), every: None, .. }, .. } => Some((day, d.text.trim().to_owned())),
@@ -53,9 +72,13 @@ fn days(h: &Head, blocks: &[(Data, f64)]) -> Vec<(i32, String)> {
 }
 
 pub fn open(s: &mut App, folder: u64, tx: &mut Tx) {
-    if s.folder(folder).is_none() {
-        return;
-    }
+    let Some(w) = read(s, folder) else { return };
+    over::open(s, Over::Starter(Box::new(w)), Some("start-name"), tx);
+}
+
+/// A folder with everything that can be copied from it.
+pub(crate) fn read(s: &mut App, folder: u64) -> Option<Starter> {
+    let old = s.folder(folder)?.clone();
     s.save_now();
     let hand = s.saver.hand();
     let mut parts = Vec::new();
@@ -67,7 +90,7 @@ pub fn open(s: &mut App, folder: u64, tx: &mut Tx) {
             parts.push(Part { id, name: s.folder_name(Some(id)).to_owned(), around: around.clone(), note: None, on: true });
         }
         let inside: Vec<u64> = around.iter().copied().chain((id != folder).then_some(id)).collect();
-        let mut notes: Vec<&Head> = s.notes.iter().filter(|h| h.folder == Some(id) && h.trashed.is_none() && h.card.is_none()).collect();
+        let mut notes: Vec<&Head> = s.notes.iter().filter(|h| h.folder == Some(id) && h.trashed.is_none() && h.card.is_none() && h.update.is_none()).collect();
         notes.sort_by_cached_key(|h| (h.date.map_or(i64::MAX, |d| d.day), crate::words::fold(title(h)), h.id));
         for h in notes {
             match hand.load(h.id) {
@@ -82,9 +105,8 @@ pub fn open(s: &mut App, folder: u64, tx: &mut Tx) {
     // What is in the calendar says more about when a project ends than a task does.
     let all = |own: bool| parts.iter().filter_map(|p| p.note.as_ref()).flat_map(|(h, b)| days(h, if own { &[] } else { b })).max_by_key(|d| d.0);
     let last = all(true).into_iter().chain(all(false)).max_by_key(|d| d.0).map(|(d, what)| (d, Some(what)));
-    let last = s.folder(folder).and_then(|f| f.due).map(|d| (d, None)).or(last);
-    let w = Starter { folder, name: ui::typing(""), day: TextEdit::new(""), parts, last, trouble };
-    over::open(s, Over::Starter(Box::new(w)), Some("start-name"), tx);
+    let last = old.due.map(|d| (d, None)).or(last);
+    Some(Starter { old, name: ui::typing(""), day: TextEdit::new(""), parts, last, trouble })
 }
 
 /// Where each day of the old project goes when its last one becomes `to`. What would be over by now is spread, in the
@@ -100,7 +122,7 @@ pub fn moved(old: &[i32], last: i32, to: i32, today: i32) -> HashMap<i32, i32> {
 }
 
 /// A task as it was before anybody did it.
-fn fresh(p: Plan, to: Option<&HashMap<i32, i32>>, by: i32, today: i32) -> Plan {
+pub(crate) fn fresh(p: Plan, to: Option<&HashMap<i32, i32>>, by: i32, today: i32) -> Plan {
     let mut n = Plan { every: p.every, ..Plan::NONE };
     let Some(day) = p.day else { return n };
     match (p.every, to) {
@@ -116,7 +138,7 @@ fn fresh(p: Plan, to: Option<&HashMap<i32, i32>>, by: i32, today: i32) -> Plan {
 }
 
 /// The day that is typed: none, one that can't be read, or that one.
-fn day(s: &App, w: &Starter) -> Result<Option<i32>, ()> {
+pub(crate) fn day(s: &App, w: &Starter) -> Result<Option<i32>, ()> {
     let said = w.day.text.trim();
     if said.is_empty() { return Ok(None) }
     when::read_day(said, when::today(s.offset)).and_then(|d| i32::try_from(d).ok()).map(Some).ok_or(())
@@ -129,27 +151,49 @@ fn is_on(w: &Starter, p: &Part) -> bool {
 pub fn start(s: &mut App, tx: &mut Tx) {
     let Some(Over::Starter(w)) = &s.over else { return };
     let Ok(to) = day(s, w) else { return };
-    let Some(old) = s.folder(w.folder).cloned() else { return over::close(s, tx) };
+    let Some(old) = s.folder(w.old.id).cloned() else { return over::close(s, tx) };
+    let Some(Over::Starter(w)) = s.over.take() else { return };
     let name = match w.name.text.trim() { "" => again(s, &old.name), n => n.to_owned() };
+    // Beside the old one, where they may.
+    // One like a private folder is as private, and for nobody else yet.
+    let space = if s.may_unhide(&old) { s.around(old.space).map(|x| s.add_hidden(&name, x)) } else { old.space };
+    let (made, count) = copy(s, &w, To { name: name.clone(), parent: old.parent, space, dates: to.map_or(Dates::None, Dates::Until) });
+    s.go(Scope::Folder(made));
+    s.say(format!("{name} is ready, with {}", crate::tags::many(count)), Some(Undo::Started(made)), tx);
+}
+
+/// The days of what is chosen, and where each goes when the due date is `to`.
+pub(crate) fn new_days(s: &App, w: &Starter, to: i32) -> HashMap<i32, i32> {
+    let all: Vec<i32> = w.parts.iter().filter(|p| is_on(w, p)).filter_map(|p| p.note.as_ref()).flat_map(|(h, b)| days(h, b)).map(|d| d.0).collect();
+    let today = s.wall().day();
+    moved(&all, w.last.as_ref().map_or(today, |l| l.0), to, today)
+}
+
+/// Makes the new one, and gives its folder and how many notes are in it.
+pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize) {
+    let (old, name) = (&w.old, &to.name);
     let today = s.wall().day();
     let parts: Vec<&Part> = w.parts.iter().filter(|p| is_on(w, p)).collect();
-    let all: Vec<i32> = parts.iter().filter_map(|p| p.note.as_ref()).flat_map(|(h, b)| days(h, b)).map(|d| d.0).collect();
     let last = w.last.as_ref().map_or(today, |l| l.0);
-    let map = to.map(|to| moved(&all, last, to, today));
-    let by = to.map_or(0, |to| to - last);
+    let map = match to.dates {
+        Dates::None => None,
+        Dates::Until(to) => Some(new_days(s, w, to)),
+        Dates::Same => Some(parts.iter().filter_map(|p| p.note.as_ref()).flat_map(|(h, b)| days(h, b)).map(|d| (d.0, d.0)).collect()),
+    };
+    let by = if let Dates::Until(to) = to.dates { to - last } else { 0 };
     // Everything in it gets a name of its own first, so that what points at something in it points at the copy.
     let mut ids: HashMap<u64, u64> = parts.iter().map(|p| (p.id, new_id())).collect();
     let root = new_id();
     ids.insert(old.id, root);
-    let column = s.columns(Some(old.id)).first().map(|c| c.id.clone());
+    let column = old.columns.as_ref().and_then(|c| c.first().cloned()).or_else(|| s.columns(Some(old.id)).first().cloned()).map(|c| c.id);
     let now = when::now();
-    let called = |t: &str| t.replace(&old.name, &name);
+    let called = |t: &str| t.replace(&old.name, name);
     let mut folders: Vec<Folder> = Vec::new();
     let mut notes: Vec<Save> = Vec::new();
     for p in &parts {
         let Some((h, blocks)) = &p.note else {
             if let Some(f) = s.folder(p.id) {
-                folders.push(Folder { id: ids[&p.id], parent: f.parent.map(|x| ids[&x]), name: called(&f.name), project: f.project.map(|_| Health::Unsaid), due: f.due.and_then(|d| map.as_ref().map(|_| d + by)), ..f.clone() });
+                folders.push(Folder { id: ids[&p.id], parent: f.parent.map(|x| ids[&x]), name: called(&f.name), project: f.project.map(|_| Health::Unsaid), due: f.due.and_then(|d| map.as_ref().map(|_| d + by)), templates: false, ..f.clone() });
             }
             continue;
         };
@@ -176,13 +220,10 @@ pub fn start(s: &mut App, tx: &mut Tx) {
         }).collect();
         notes.push(Save { head, changes: Changes { written, removed: Vec::new() } });
     }
-    s.over = None;
-    // Beside the old one, where they may.
-    // One like a private folder is as private, and for nobody else yet.
-    let space = if s.may_unhide(&old) { s.around(old.space).map(|x| s.add_hidden(&name, x)) } else { old.space };
-    let made = s.add_folder_as(root, &name, old.parent, space);
+    let made = s.add_folder_as(root, name, to.parent, to.space);
     let space = s.folder(made).and_then(|f| f.space);
-    s.change_folder(made, |f| (f.color, f.columns, f.project, f.due) = (old.color.clone(), old.columns.clone(), old.project.map(|_| Health::Unsaid), old.due.and(to)));
+    let due = match to.dates { Dates::None => None, Dates::Until(to) => old.due.and(Some(to)), Dates::Same => Some(last).filter(|_| w.last.is_some()) };
+    s.change_folder(made, |f| (f.color, f.columns, f.project, f.due) = (old.color.clone(), old.columns.clone(), old.project.map(|_| Health::Unsaid), due));
     for f in &mut folders {
         f.space = space;
         s.saver.write(Write::Folder(f.clone()));
@@ -194,19 +235,18 @@ pub fn start(s: &mut App, tx: &mut Tx) {
     s.saver.write(Write::Notes(notes));
     s.saver.index();
     s.relist();
-    s.go(Scope::Folder(made));
-    s.say(format!("{name} is ready, with {}", crate::tags::many(count)), Some(Undo::Started(made)), tx);
+    (made, count)
 }
 
 /// "Spring wedding 2", and 3 when that is there.
-fn again(s: &App, name: &str) -> String {
+pub(crate) fn again(s: &App, name: &str) -> String {
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
     let base = if base.is_empty() { name } else { base };
     (2..).map(|n| format!("{base} {n}")).find(|n| s.folders.iter().all(|f| f.name != *n)).unwrap_or_default()
 }
 
 pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
-    let old = s.folder_name(Some(w.folder)).to_owned();
+    let old = w.old.name.clone();
     let today = s.wall().day();
     let to = day(s, w);
     let on: Vec<bool> = w.parts.iter().map(|p| is_on(w, p)).collect();
@@ -226,9 +266,8 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
                 None => format!("The due date of {old} was {was}. Without a due date, the copy has no dates."),
             },
             Ok(Some(to)) => {
-                let all: Vec<i32> = w.parts.iter().zip(&on).filter(|x| *x.1).filter_map(|p| p.0.note.as_ref()).flat_map(|(h, b)| days(h, b)).map(|d| d.0).collect();
                 let by = to - last;
-                let map = moved(&all, *last, to, today);
+                let map = new_days(s, w, to);
                 let first = map.values().min().map(|d| when::day_words(i64::from(*d), i64::from(today)));
                 let late = map.iter().filter(|(a, b)| **a + by != **b).count();
                 let end = format!("{}. ", when::day_words(i64::from(to), i64::from(today)));
@@ -258,7 +297,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
     let ready = to.is_ok();
     let go = ui::primary(t, "start-go", &if n == 0 { "Start".to_owned() } else { format!("Start with {}", crate::tags::many(n)) });
     page = page.children(w.trouble.clone().map(|e| text(e).font(theme::UI_SMALL).color(t.red).w_full().wrap()))
-        .child(row().w_full().pt(10.0).justify_end().child(if ready { go.on_press(start) } else { go.opacity(0.5) }));
+        .child(row().w_full().pt(10.0).justify_end().child(if ready { go.on_press(start) } else { go.disabled(true).opacity(0.5) }));
     ui::window_around(t, win, 480.0, &format!("New from {old}"), page)
 }
 

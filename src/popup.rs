@@ -330,6 +330,9 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
         .children(seek)
         .children(web)
         .children(copy)
+        .child(if s.is_note_template(h) { act("m-from", &icons::TEMPLATE, "New note from this", t, move |s, tx| crate::templates::from_note(s, id, tx)) } else {
+            act("m-template", &icons::TEMPLATE, "Save as template", t, move |s, tx| crate::templates::save_note(s, id, tx))
+        })
         .child(line(t))
         .child(keyed("m-trash", &icons::TRASH, "Move to Trash", "notes_trash", s, t, move |s, tx| s.trash(id, tx)))
 }
@@ -350,9 +353,10 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         _ => None,
     };
     let shows = [(apps::Id::Kanban, "m-board", &icons::KANBAN, "Open as a board"), (apps::Id::Calendar, "m-cal", &icons::CALENDAR, "Show in the calendar"),
-        (apps::Id::Table, "m-table", &icons::TABLE, "Open as a table")].into_iter().filter(|x| s.has_app(x.0))
+        (apps::Id::Table, "m-table", &icons::TABLE, "Open as a table")].into_iter().filter(|x| s.has_app(x.0) && !s.is_template(Some(id)))
         .map(|(app, key, i, name)| act(key, i, name, t, move |s, tx| apps::show_in(s, app, id, tx))).collect::<Vec<_>>();
     let some = !shows.is_empty();
+    let aside = s.is_template(Some(id));
     let full = s.has_children(id) || s.notes.iter().any(|h| h.folder == Some(id) && h.trashed.is_none());
     Some(list(t, &f.name).children(shows).children(some.then(|| line(t)))
         .children(sharing)
@@ -360,8 +364,10 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         .children((private && s.may_unhide(f)).then(|| act("m-unhide", &icons::FOLDER, "Open to everybody", t, move |s, tx| if s.others_in(s.around(inside)) == 0 { s.open_private(id, tx) } else { open(s, Menu::Unhide { folder: id, at: e.clone() }, tx) })))
         .children(may.then(|| col().w_full()
         .child(act("m-inside", &icons::NEWF, "New folder inside", t, move |s, tx| name_folder(s, None, Some(id), a.clone(), tx)))
-        .child(crate::project::folder_row(s, t, id))
-        .children(full.then(|| act("m-starter", &icons::COPY, "Start a new one from this", t, move |s, tx| crate::starter::open(s, id, tx))))
+        .children((!aside).then(|| crate::project::folder_row(s, t, id)))
+        .children((aside && !f.templates).then(|| act("m-from", &icons::TEMPLATE, "New project from this", t, move |s, tx| crate::templates::from_folder(s, id, tx))))
+        .children((full && !aside).then(|| act("m-starter", &icons::COPY, "Start a new one from this", t, move |s, tx| crate::starter::open(s, id, tx))))
+        .children((full && !aside).then(|| act("m-template", &icons::TEMPLATE, "Save as template", t, move |s, tx| crate::templates::save_folder(s, id, tx))))
         .child(act("m-rename", &icons::PEN, "Rename", t, move |s, tx| name_folder(s, Some(id), None, b.clone(), tx)))
         .children(removes.then(|| act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| open(s, Menu::Sections { ids: vec![id], at: d.clone() }, tx))))
         .children(carry.filter(|_| removes))

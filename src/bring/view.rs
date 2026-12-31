@@ -46,7 +46,7 @@ pub struct Bringing {
 impl Bringing {
     /// One that stands still, for pictures.
     pub fn shown(done: usize, total: usize, files: usize) -> Bringing {
-        let root = Folder { id: 1, name: String::new(), space: None, parent: None, pos: 0.0, color: None, columns: None, section: false, project: None, due: None };
+        let root = Folder { id: 1, name: String::new(), space: None, parent: None, pos: 0.0, color: None, columns: None, section: false, project: None, due: None, templates: false };
         Bringing { source: Source::Evernote, total, heads: vec![Head::default(); done], folders: Vec::new(), canvases: Vec::new(), files, teams: Vec::new(), origin: 0, looked: if total == 0 { 2140 } else { 0 }, sweep: 0.4, root, steps: std::sync::mpsc::channel().1, stop: Arc::default() }
     }
 }
@@ -156,7 +156,7 @@ pub fn begin(s: &mut App, source: Source, from: Vec<PathBuf>, tx: &mut Tx) {
     let taken = |n: &str| s.folders.iter().any(|f| f.name == n);
     let name = if taken(base) { (2..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).expect("a free name") } else { base.to_owned() };
     let pos = s.folders.iter().map(|f| f.pos).fold(0.0, f64::max).floor() + 1.0;
-    let root = Folder { id: new_id(), name, space: s.home(), parent: None, pos, color: None, columns: None, section: false, project: None, due: None };
+    let root = Folder { id: new_id(), name, space: s.home(), parent: None, pos, color: None, columns: None, section: false, project: None, due: None, templates: false };
     s.saver.write(Write::Folder(root.clone()));
     let stop = Arc::new(AtomicBool::new(false));
     let steps = start(source, from, root.clone(), s.saver.hand(), s.offset, s.saver.waker(), stop.clone());

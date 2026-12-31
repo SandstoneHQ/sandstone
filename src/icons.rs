@@ -100,6 +100,12 @@ pub static NOTES: Icon = Icon {
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></g>"##,
 };
 
+pub static TEMPLATE: Icon = Icon {
+    name: "template",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="7" x="3" y="3" rx="1"/><rect width="9" height="7" x="3" y="14" rx="1"/><rect width="5" height="7" x="16" y="14" rx="1"/></g>"##,
+};
+
 pub static FOLDER: Icon = Icon {
     name: "folder",
     view: 24.0,

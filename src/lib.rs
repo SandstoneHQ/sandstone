@@ -72,6 +72,7 @@ pub mod spaces;
 pub mod stage;
 pub mod project;
 pub mod starter;
+pub mod templates;
 pub mod store;
 pub mod sync;
 pub mod tables;

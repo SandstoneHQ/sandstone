@@ -754,6 +754,59 @@ fn anything(seed: u64) {
     }
 }
 
+/// What a template is belongs to its folder, so it is one on every device.
+#[test]
+fn a_template_is_one_on_every_device() {
+    let Some(s) = Server::start("templates") else { return };
+    let mut a = Device::of(&s, with(vec![note("Weekly review", &["What went well"])]));
+    let mut b = Device::new(&s);
+    a.sign_in(&s.pays("ana@example.com"));
+    b.sign_in(&s.again("ana@example.com"));
+    let review = named(&a, "Weekly review");
+    let fair = a.p.rt.state.add_folder("Fair", None);
+    a.p.rt.update(move |s, tx| { s.new_note(tx); let id = s.open.as_ref().unwrap().id; s.move_note(id, Some(fair), tx) });
+    a.p.typed("Tents");
+    same(&mut [&mut a, &mut b]);
+    a.p.rt.update(move |s, tx| { sandstone::templates::save_note(s, review, tx); sandstone::templates::save_folder(s, fair, tx) });
+    same(&mut [&mut a, &mut b]);
+    for d in [&a, &b] {
+        let s = d.app();
+        let of: Vec<u64> = s.folders.iter().filter(|f| f.templates).map(|f| f.id).collect();
+        assert_eq!(of.len(), 1);
+        assert_eq!(s.notes.iter().filter(|h| s.is_note_template(h)).count(), 1);
+        assert!(s.folders.iter().any(|f| f.name == "Fair" && f.parent == Some(of[0]) && s.is_template(Some(f.id))));
+        assert_eq!(s.notes_in(None).count(), 2, "those that aren't templates");
+    }
+}
+
+/// Two devices put the same folder somewhere else at the same moment, and the slower one writes a new note in it before it hears of that. The
+/// server says no to its folder, and with that to the note and to its words. That isn't because somebody else wrote in the note.
+#[test]
+fn a_new_note_in_a_folder_that_another_device_just_moved() {
+    let Some(s) = Server::start("movedfirst") else { return };
+    let mut a = Device::new(&s);
+    a.sign_in(&s.pays("ana@example.com"));
+    let mut b = Device::at(&slow(&s.url, std::time::Duration::from_millis(700)), sandstone::app::App::new(Box::new(Sqlite::in_memory().unwrap())));
+    b.sign_in(&s.again("ana@example.com"));
+    let folder = a.p.rt.state.add_folder("Trips", None);
+    let (one, two) = (a.p.rt.state.add_folder("One", None), a.p.rt.state.add_folder("Two", None));
+    same(&mut [&mut a, &mut b]);
+    a.p.rt.update(move |s, tx| s.move_folder_to(folder, None, Some(one), None, tx));
+    // All of it goes out before the server said anything about the folder.
+    b.p.rt.update(move |s, tx| {
+        s.new_note(tx);
+        let note = s.open.as_ref().unwrap().id;
+        s.move_folder_to(folder, None, Some(two), None, tx);
+        s.move_note(note, Some(folder), tx);
+        s.save_now();
+    });
+    b.p.typed("Lisbon");
+    same(&mut [&mut a, &mut b]);
+    assert!(a.all().concat().contains("Lisbon"));
+    // Nothing was heard a second time for it.
+    assert!(a.app().sync.trouble.is_none() && b.app().sync.trouble.is_none());
+}
+
 /// One device makes a space every moment, and each time the server lets the other one come back. It is slow, so it never gets to hear all of it
 /// in between. It still comes back soon each time, and not later and later as when nobody answers.
 #[test]

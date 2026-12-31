@@ -702,7 +702,8 @@ impl Asks {
             let f = board_of(s, who, &folder)?;
             let inside = f.map(|f| s.inside(f));
             // An app of ours goes with the space that is open.
-            let has = |h: &&Head| h.trashed.is_none() && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
+            let aside = s.left_out(f);
+            let has = |h: &&Head| h.trashed.is_none() && !aside.has(h) && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
             let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
             let mut by: BTreeMap<(i64, apps::Place, bool), Vec<(bool, u64)>> = BTreeMap::new();
             for h in notes.values() {
@@ -780,7 +781,8 @@ impl Asks {
             let own = super::app_of(&id).is_some();
             let f = board_of(s, who, &folder)?;
             let inside = f.map(|f| s.inside(f));
-            let has = |h: &&Head| h.trashed.is_none() && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
+            let aside = s.left_out(f);
+            let has = |h: &&Head| h.trashed.is_none() && !aside.has(h) && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
             let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
             let here = s.plug_page() == Some(super::num(&id));
             let me = s.me().map_or(0, |m| m.id);

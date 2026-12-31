@@ -585,7 +585,7 @@ def two_spaces(w):
 def empty_the_trash(w):
     write_note(w, "Harbour", "First.")
     write_note(w, "Permit", "Second.")
-    w.do("wait .8", "click 1246 32", "wait .4", "click 1160 309", "wait .8")
+    w.do("wait .8", "click 1246 32", "wait .4", "click 1160 341", "wait .8")
     w.until(lambda: w.ask("SELECT title FROM notes WHERE trashed IS NOT NULL") == [("Permit",)], "Permit in the Trash")
     # Trash is under the apps.
     w.do("click 60 468", "wait .5")

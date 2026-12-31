@@ -260,7 +260,8 @@ fn any(s: &App) -> bool {
 }
 
 fn given(s: &App) -> impl Iterator<Item = (&Head, i64, i64)> {
-    s.notes.iter().filter(|h| !h.people.is_empty() && h.trashed.is_none()).filter_map(|h| {
+    let aside = s.left_out(None);
+    s.notes.iter().filter(move |h| !h.people.is_empty() && h.trashed.is_none() && !aside.has(h)).filter_map(|h| {
         let g = h.people.iter().find(|g| g.who != 0 && s.is_me(g.who) && g.by != 0 && !s.is_me(g.by))?;
         Some((h, g.by, g.at))
     })

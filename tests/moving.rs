@@ -837,8 +837,8 @@ fn everything_goes_out_and_comes_back_the_same() {
     let ids: Vec<u64> = p.rt.state.notes.iter().map(|h| h.id).collect();
     let (one, other) = (head(&p, "All / of: it?").id, head(&p, "Other").id);
     assert_eq!(ids.len(), 2);
-    let (f, g) = (Folder { id: 71, name: "Trips: 2026".into(), space: None, parent: None, pos: 1.0, color: None, columns: None, section: false, project: None, due: None },
-        Folder { id: 72, name: "Deep".into(), space: None, parent: Some(71), pos: 1.0, color: None, columns: None, section: false, project: None, due: None });
+    let (f, g) = (Folder { id: 71, name: "Trips: 2026".into(), space: None, parent: None, pos: 1.0, color: None, columns: None, section: false, project: None, due: None, templates: false },
+        Folder { id: 72, name: "Deep".into(), space: None, parent: Some(71), pos: 1.0, color: None, columns: None, section: false, project: None, due: None, templates: false });
     p.rt.state.folders.extend([f, g]);
     p.rt.state.place(one, |h| {
         h.folder = Some(72);

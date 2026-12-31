@@ -354,14 +354,28 @@ fn words(s: &App, t: Theme, n: usize, size: (f32, f32)) -> El {
         let Some(What::Shown(Shown::Words(all, pics))) = of(s).map(|w| &w.what) else { return el() };
         let Some(p) = all.get(i) else { return el() };
         let above = i.checked_sub(1).map_or(0.0, |a| t.gap(all[a].kind(), p.kind()));
-        row().w_full().pt(above).justify_center().child(match p {
-            Piece::Block(d, n) => block(s, t, d, *n, wide, pics),
-            Piece::Row(cells, head) => cells.iter().fold(row().w(wide).items_stretch().border_sides([if *head { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0], t.hair), |r, d| {
-                r.child(el().grow(1.0).flex_basis(0.0).min_w(0.0).py(9.0).pr(12.0).child(said(t, d, *head)))
-            }),
-        })
+        row().w_full().pt(above).justify_center().child(piece(s, t, p, wide, pics))
     });
     scroll(body.w_full().selection_group(true).pt(if t.phone { 20.0 } else { 36.0 }).pb(80.0))
+}
+
+/// A few of them at once, as part of something else.
+pub fn still(s: &App, t: Theme, shown: &Shown, wide: f32) -> El {
+    let Shown::Words(all, pics) = shown else { return el() };
+    let wide = wide.min(t.page_w());
+    col().w_full().children(all.iter().take(400).enumerate().map(|(i, p)| {
+        let above = i.checked_sub(1).map_or(0.0, |a| t.gap(all[a].kind(), p.kind()));
+        el().w_full().pt(above).child(piece(s, t, p, wide, pics))
+    }).collect::<Vec<_>>())
+}
+
+fn piece(s: &App, t: Theme, p: &Piece, wide: f32, pics: &office::Pics) -> El {
+    match p {
+        Piece::Block(d, n) => block(s, t, d, *n, wide, pics),
+        Piece::Row(cells, head) => cells.iter().fold(row().w(wide).items_stretch().border_sides([if *head { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0], t.hair), |r, d| {
+            r.child(el().grow(1.0).flex_basis(0.0).min_w(0.0).py(9.0).pr(12.0).child(said(t, d, *head)))
+        }),
+    }
 }
 
 fn block(s: &App, t: Theme, d: &Data, n: usize, wide: f32, pics: &office::Pics) -> El {

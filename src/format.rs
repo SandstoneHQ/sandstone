@@ -31,11 +31,13 @@ enum Puts {
     Words(&'static str),
     /// Opens the window where one is made.
     Dash,
+    /// Opens the window with templates.
+    Template,
     /// The block of a plugin, by its number.
     Plug(u64),
 }
 
-static ITEMS: [Item; 17] = [
+static ITEMS: [Item; 18] = [
     Item("Heading", &["h1", "h2", "title"], &icons::H2, Puts::Block(Kind::Heading)),
     Item("Small heading", &["h3", "subheading"], &icons::H3, Puts::Block(Kind::Subheading)),
     Item("Checklist", &["todo", "tasks", "checkbox"], &icons::TASKS, Puts::Block(Kind::Todo { level: 0, done: false, plan: Plan::NONE })),
@@ -51,6 +53,7 @@ static ITEMS: [Item; 17] = [
     Item("Calendar", &["month", "dates"], &logos::CALENDAR, Puts::Inset(Id::Calendar)),
     Item("Canvas", &["drawing", "diagram", "sketch", "whiteboard"], &logos::CANVAS, Puts::Inset(Id::Canvas)),
     Item("Dashboard", &["chart", "graph", "numbers", "api", "mcp", "statistics", "data"], &icons::CHART, Puts::Dash),
+    Item("Template", &["start", "ready-made", "example"], &icons::TEMPLATE, Puts::Template),
     Item("Link to a note", &["[["], &icons::LINK, Puts::Words("[[")),
     Item("Person", &["@", "people", "contact", "client", "name"], &icons::USER, Puts::Words("@")),
 ];
@@ -366,13 +369,14 @@ fn choose(s: &mut App, i: usize, tx: &mut Tx) {
             s.hang = None;
             return crate::plug::view::insert(s, m.at, m.len(), n, tx);
         }
-        Puts::Picture | Puts::File | Puts::Words(_) => {
+        Puts::Picture | Puts::File | Puts::Template | Puts::Words(_) => {
             let (id, at) = (m.at.id, m.at.at);
             s.doc.select(Sel { anchor: m.at, head: Pos { id, at: at + m.len() } }, false);
             let Puts::Words(w) = puts else {
                 s.doc.delete_selection(tx.clock());
                 s.hang = None;
                 editor::after(s, None, tx);
+                if matches!(puts, Puts::Template) { return crate::templates::open_here(s, tx) }
                 return crate::pictures::choose(matches!(puts, Puts::Picture), tx);
             };
             s.doc.type_text(w, tx.clock());

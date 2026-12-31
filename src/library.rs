@@ -92,6 +92,8 @@ pub enum Undo {
     Task { note: u64, block: u64, plan: crate::plan::Plan },
     /// A project that was made from an old one.
     Started(u64),
+    /// A note that was saved as a template.
+    Template(u64),
     /// People that came from a file.
     Met(Vec<u64>),
     /// A title over folders that was removed.
@@ -234,13 +236,16 @@ impl App {
         self.in_trash = self.notes.iter().filter(|h| within.has(h.space) && h.trashed.is_some()).count();
         self.tags = spaces::count_tags(self);
         let trash = self.scope == Scope::Trash;
+        // Those are in their folder, and would be beside the notes they were saved from.
+        let aside = self.left_out(None);
         let mut here: Vec<usize> = (0..self.notes.len()).filter(|&i| {
             let h = &self.notes[i];
             within.has(h.space) && h.trashed.is_some() == trash && match self.scope {
                 Scope::Inbox => h.folder.is_none() && !self.kept_by_people(h),
-                Scope::All | Scope::Trash => true,
+                Scope::All => !aside.has(h),
+                Scope::Trash => true,
                 Scope::Folder(_) => h.folder.is_some_and(|f| set.contains(&f)),
-                Scope::Tag(t) => h.tags.iter().any(|x| x == t),
+                Scope::Tag(t) => !aside.has(h) && h.tags.iter().any(|x| x == t),
             }
         }).collect();
         if trash {
@@ -446,6 +451,7 @@ impl App {
             Some(Undo::Wiped(w)) => self.unwipe(*w),
             Some(Undo::Task { note, block, plan }) => crate::apps::tasks::put_plan(self, note, block, plan, tx),
             Some(Undo::Started(id)) => self.remove_folders(&[id], true, tx),
+            Some(Undo::Template(id)) => self.trash(id, tx),
             Some(Undo::Section(x)) => {
                 self.restore_section(x);
                 self.relist();
@@ -747,7 +753,7 @@ impl App {
         let space = parent.and_then(|p| self.folder(p)).map_or(space, |p| p.space);
         let (parent, space) = if self.may_add(space, parent) { (parent, space) } else { (None, None) };
         let pos = self.folders.last().map_or(1.0, |f| f.pos + 1.0);
-        let f = Folder { id, name: name.trim().into(), space, parent, pos, color: None, columns: None, section: false, project: None, due: None };
+        let f = Folder { id, name: name.trim().into(), space, parent, pos, color: None, columns: None, section: false, project: None, due: None, templates: false };
         self.saver.write(Write::Folder(f.clone()));
         self.folders.push(f);
         if parent.is_none() && self.sections.iter().any(|x| x.space == space) {

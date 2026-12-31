@@ -41,7 +41,8 @@ fn goes(s: &App, space: crate::spaces::Id) -> bool {
 
 /// Every note with a day. A time is sent as the moment it is here, so nobody else has to know where that is.
 pub fn dates(s: &App) -> Value {
-    let mut all: Vec<&crate::store::Head> = s.notes.iter().filter(|h| h.trashed.is_none() && h.date.is_some() && goes(s, h.space)).collect();
+    let aside = s.left_out(None);
+    let mut all: Vec<&crate::store::Head> = s.notes.iter().filter(|h| h.trashed.is_none() && !aside.has(h) && h.date.is_some() && goes(s, h.space)).collect();
     all.sort_by_key(|h| (h.date, h.id));
     // The newest are what somebody looks for.
     let skip = all.len().saturating_sub(MOST);

@@ -221,7 +221,7 @@ fn a_folder_that_is_off_is_not_there_either() {
     assert_eq!(words(x, &known), words(y, &none));
     // One it may see inside one it may not, twice.
     let (space, off, other) = (a.space, a.id, b.id);
-    p.rt.update(move |s, _| for (id, up) in [(9001, off), (9002, other)] { s.folders.push(sandstone::store::Folder { id, name: "Twice".into(), space, parent: Some(up), pos: 1.0, color: None, columns: None, section: false, project: None, due: None }) });
+    p.rt.update(move |s, _| for (id, up) in [(9001, off), (9002, other)] { s.folders.push(sandstone::store::Folder { id, name: "Twice".into(), space, parent: Some(up), pos: 1.0, color: None, columns: None, section: false, project: None, due: None, templates: false }) });
     level(&mut p, Spot::Folder(9001), Level::Read);
     level(&mut p, Spot::Folder(9002), Level::Read);
     let e = no(&mut p, "notes_create", json!({ "title": "x", "folder": "Twice" }));

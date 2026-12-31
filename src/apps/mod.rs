@@ -329,7 +329,8 @@ impl App {
     /// The notes of a folder and those below it, or all that the open space shows.
     pub fn notes_in(&self, folder: Option<u64>) -> impl Iterator<Item = &Head> {
         let inside = folder.map(|f| self.inside(f));
-        self.notes.iter().filter(move |h| h.trashed.is_none() && match &inside {
+        let aside = self.left_out(folder);
+        self.notes.iter().filter(move |h| h.trashed.is_none() && !aside.has(h) && match &inside {
             Some(all) => h.folder.is_some_and(|f| all.contains(&f)),
             None => self.shown().has(h.space),
         })

@@ -565,6 +565,11 @@ fn within(s: &App, who: &str, h: &Head, at: Option<(Where, &HashSet<u64>)>) -> b
     }
 }
 
+/// Templates are nobody's work, unless an agent asks for the folder they are in.
+fn aside(s: &App, folder: Option<&str>) -> crate::templates::Aside {
+    if folder.is_some() { crate::templates::Aside::default() } else { s.left_out(None) }
+}
+
 /// Every note in the folder an agent named, or everywhere it can see.
 fn notes_in<'a>(s: &'a App, who: &str, folder: Option<&str>) -> Yes<Vec<&'a Head>> {
     let at = folder.map(|f| find_place(s, who, f, true)).transpose()?;
@@ -785,8 +790,9 @@ fn span(s: &App, a: &Args, days: i64) -> Yes<(i64, i64)> {
 }
 
 fn dates(s: &App, who: &str, a: &Args) -> Yes<Read> {
+    let aside = aside(s, a.str("folder"));
     let (from, to) = span(s, a, 30)?;
-    let mut all: Vec<(&Head, Date)> = notes_in(s, who, a.str("folder"))?.into_iter().filter_map(|h| Some((h, h.date?))).filter(|x| (from..=to).contains(&x.1.day)).collect();
+    let mut all: Vec<(&Head, Date)> = notes_in(s, who, a.str("folder"))?.into_iter().filter(|h| !aside.has(h)).filter_map(|h| Some((h, h.date?))).filter(|x| (from..=to).contains(&x.1.day)).collect();
     all.sort_by_key(|x| (x.1.day, x.1.minute));
     let mut says = format!("{} from {} to {}", some(all.len(), "note"), day_words(from), day_words(to));
     let mut last = None;
@@ -801,9 +807,10 @@ fn dates(s: &App, who: &str, a: &Args) -> Yes<Read> {
 fn free(s: &App, who: &str, a: &Args) -> Yes<Read> {
     let (from, to) = span(s, a, 7)?;
     if to - from > 92 { return Err("At most three months at a time".into()) }
+    let aside = aside(s, None);
     let mut says = String::from("From 9:00 to 18:00, with an hour for each note that has a time.");
     for day in from..=to {
-        let here: Vec<&Head> = s.notes.iter().filter(|h| within(s, who, h, None) && h.date.is_some_and(|d| d.day == day)).collect();
+        let here: Vec<&Head> = s.notes.iter().filter(|h| !aside.has(h) && within(s, who, h, None) && h.date.is_some_and(|d| d.day == day)).collect();
         let mut taken: Vec<u16> = here.iter().filter_map(|h| h.date?.minute).collect();
         taken.sort_unstable();
         let (mut at, mut gaps) = (9 * 60, Vec::new());
@@ -824,7 +831,8 @@ fn tasks(c: &Call) -> Yes<Read> {
     c.app(|s, _, _| { s.save_now(); Ok(()) })?;
     let ticks = c.door.hand.with(|db| db.ticks())?;
     c.app(move |s, who, a| {
-        let here: HashMap<u64, &Head> = notes_in(s, who, a.str("folder"))?.into_iter().map(|h| (h.id, h)).collect();
+        let aside = aside(s, a.str("folder"));
+        let here: HashMap<u64, &Head> = notes_in(s, who, a.str("folder"))?.into_iter().filter(|h| !aside.has(h)).map(|h| (h.id, h)).collect();
         let all = a.flag("done", false);
         let (mut says, mut last, mut n) = (String::new(), None, 0);
         let now = s.wall();
@@ -1199,7 +1207,7 @@ fn new_folder(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
     if let Some(f) = s.folders.iter().find(|f| f.space == space && f.parent == parent && f.name.to_lowercase() == name.to_lowercase()) {
         return Err(format!("There is a folder {name} already, {:x}", f.id).into());
     }
-    let folder = Folder { id: new_id(), name: name.clone(), space, parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: None, columns: None, section: false, project: None, due: None };
+    let folder = Folder { id: new_id(), name: name.clone(), space, parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: None, columns: None, section: false, project: None, due: None, templates: false };
     let inside = parent.map_or_else(|| s.space_name(space).to_owned(), |p| s.folder_name(Some(p)).to_owned());
     Ok(Plan { wants: format!("make a folder in {inside}"), did: format!("Made the folder {name}"), spots: vec![(space, parent)], show: vec![Line::Added(name)],
         says: format!("Done. The folder is {:x}", folder.id), ops: vec![Op::Folder { folder, on: true }], ..Plan::default() })

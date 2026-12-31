@@ -337,6 +337,26 @@ const HELD: usize = 6;
 
 // Reading what is here.
 
+/// What versions after the first one learned about a note. A device that was updated has it in the document of a note that somebody
+/// with a later version wrote, and not in its own list yet. Those are in `unread`, until they were looked at once.
+const LEARNED: [&str; 1] = ["update"];
+
+/// Notes that may say something which this version is the first to understand: everything in a project.
+pub const UNREAD: &str = "CREATE TABLE IF NOT EXISTS unread (item INTEGER PRIMARY KEY) STRICT;
+    WITH RECURSIVE p(id) AS (SELECT id FROM folders WHERE project IS NOT NULL UNION SELECT f.id FROM folders f JOIN p ON f.parent = p.id)
+      INSERT OR IGNORE INTO unread SELECT d.item FROM docs d JOIN notes n ON n.id = d.item WHERE n.folder IN (SELECT id FROM p);";
+
+fn is_unread(db: &Connection, id: i64) -> Result<bool> { db.prepare_cached("SELECT 1 FROM unread WHERE item = ?1").and_then(|mut q| q.exists([id])).map_err(why) }
+
+/// Takes what this version just learned from the document of a note. True when there was something.
+fn learn(now: &mut Note, doc: &Note) -> bool {
+    let mut some = false;
+    for (k, v) in doc.facts.iter().filter(|(k, _)| LEARNED.contains(&k.as_str())) {
+        if !now.facts.contains_key(k) { some = true; now.facts.insert(k.clone(), v.clone()); }
+    }
+    some
+}
+
 fn note_row(db: &Connection, id: i64) -> Result<Option<Note>> {
     let head = db.prepare_cached("SELECT created, edited, pinned, trashed, tags, day, minute, status, place, people, card, said FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| {
         let mut n = Note::default();
@@ -432,7 +452,7 @@ fn is_there(db: &Connection, table: &str, id: i64) -> Result<bool> {
 }
 
 /// All the details that this version has a place for, but for those of comments, which are kept as they are.
-const KNOWN: [&str; 13] = ["name", "look", WITHIN, "pos", "color", "columns", "section", "project", "due", "plugin", "key", "value", "at"];
+const KNOWN: [&str; 14] = ["name", "look", WITHIN, "pos", "color", "columns", "section", "project", "due", "templates", "plugin", "key", "value", "at"];
 
 /// An item as it is here, as the server would have it. `None` when it isn't here.
 pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Result<Option<Item>> {
@@ -447,7 +467,7 @@ pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Re
     let mut put = |k: &str, v: Option<String>| if let Some(v) = v { drop(i.data.insert(k.into(), v)) };
     let found: Option<(Option<i64>, Option<i64>)> = match kind {
         ItemKind::Note => db.prepare_cached("SELECT space, folder FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional(),
-        ItemKind::Folder => db.prepare_cached("SELECT space, parent, name, pos, color, columns, section, project, due FROM folders WHERE id = ?1").map_err(why)?.query_row([id], |r| {
+        ItemKind::Folder => db.prepare_cached("SELECT space, parent, name, pos, color, columns, section, project, due, templates FROM folders WHERE id = ?1").map_err(why)?.query_row([id], |r| {
             put("name", Some(quoted(r.get_ref(2)?.as_str()?)));
             put("pos", Some(number(r.get(3)?)));
             put("color", r.get::<_, Option<String>>(4)?.map(|s| quoted(&s)));
@@ -455,6 +475,7 @@ pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Re
             put("section", r.get::<_, bool>(6)?.then(|| "true".to_owned()));
             put("project", r.get::<_, Option<String>>(7)?.map(|s| quoted(&s)));
             put("due", r.get::<_, Option<i32>>(8)?.map(|d| d.to_string()));
+            put("templates", r.get::<_, bool>(9)?.then(|| "true".to_owned()));
             Ok((r.get(0)?, r.get(1)?))
         }).optional(),
         ItemKind::Canvas => db.prepare_cached("SELECT space, name, pos FROM canvases WHERE id = ?1").map_err(why)?.query_row([id], |r| {
@@ -830,6 +851,8 @@ impl State {
                 Held { item: id, doc, v, is }
             }
         };
+        let mut now = now;
+        if let (Is::Note(was), Is::Note(now)) = (&held.is, &mut now) && is_unread(db, id)? { learn(now, was); }
         let before = held.doc.oplog_vv();
         match (&held.is, &now) {
             (Is::Note(was), Is::Note(now)) => shape::fold(&held.doc, was, now)?,
@@ -851,6 +874,26 @@ impl State {
         Ok(Some((held, sent)))
     }
 
+    /// After an update: notes that say something which the version before didn't know are put together once more, so that it is shown.
+    fn read_again(&mut self, db: &mut Connection) -> Result<()> {
+        let all: Vec<i64> = db.prepare_cached("SELECT item FROM unread WHERE item NOT IN (SELECT item FROM came) AND item NOT IN (SELECT item FROM shut) LIMIT 200").map_err(why)?
+            .query_map([], |r| r.get(0)).and_then(Iterator::collect).map_err(why)?;
+        for id in all {
+            let doc: Option<Vec<u8>> = db.prepare_cached("SELECT data FROM docs WHERE item = ?1").and_then(|mut q| q.query_row([id], |r| r.get(0)).optional()).map_err(why)?;
+            let now = note_row(db, id)?;
+            let new = match (now, &doc) { (Some(mut now), Some(doc)) => learn(&mut now, &shape::note(&shape::doc(Some(doc), self.peer)?)), _ => false };
+            match known(db, id)?.filter(|_| new) {
+                Some(k) => {
+                    let n = came(db, id, &k.kind, &item_head(id, &k, k.seq, k.moves)?, &[])?;
+                    opened(db, n, &k.lock)?;
+                    self.lacks = true;
+                }
+                None => drop(db.prepare_cached("DELETE FROM unread WHERE item = ?1").and_then(|mut q| q.execute([id])).map_err(why)?),
+            }
+        }
+        Ok(())
+    }
+
     fn hold(&mut self, h: Held) {
         self.held.push(h);
         if self.held.len() > HELD {
@@ -864,6 +907,7 @@ impl State {
     /// `fresh` is whether this device has heard everything the server has. Before that, what it never sent may be
     /// there already, as after signing out and in again.
     pub fn pack(&mut self, db: &mut Connection, me: &Me, most: usize, online: bool, fresh: bool) -> Result<Vec<Out>> {
+        self.read_again(db)?;
         if online && fresh {
             // Asked before the connection went, and by now it is clear what became of it.
             db.execute("DELETE FROM asked WHERE item NOT IN (SELECT item FROM changed) AND item NOT IN (SELECT item FROM came) AND item NOT IN (SELECT item FROM shut)", []).map_err(why)?;
@@ -1348,12 +1392,9 @@ impl State {
 
     /// The server did not take it. True when this device has to hear everything of that space again.
     pub fn refused(&mut self, db: &mut Connection, o: &Out, code: &Why, seq: i64) -> Result<bool> {
-        if o.last {
-            self.away.remove(&o.item);
-            self.missed.remove(&o.item);
-        } else {
-            self.missed.insert(o.item);
-        }
+        // Whether its place was refused just before its words. The server says no to those too then, and that says nothing about them.
+        let astray = o.last && self.missed.remove(&o.item);
+        if o.last { self.away.remove(&o.item); } else { self.missed.insert(o.item); }
         if *code == Why::Gone && matches!(o.what, Send::Put { .. }) {
             // The server may have taken what was asked before this one, that it goes from where it was, and that answer never came here.
             db.execute("DELETE FROM asked WHERE item = ?1 AND data IS NOT NULL", [o.item]).map_err(why)?;
@@ -1364,7 +1405,7 @@ impl State {
         if *code == Why::Key {
             // They can be here already, and only not put in their place yet.
             let here = self.waits.contains_key(&o.item) || db.prepare_cached("SELECT 1 FROM came WHERE item = ?1 UNION ALL SELECT 1 FROM shut WHERE item = ?1").and_then(|mut q| q.exists([o.item])).map_err(why)?;
-            if here || !matches!(o.what, Send::Up { first: true, .. }) || !self.nothing_heard(db, o.item)? { return Ok(false) }
+            if here || astray || !matches!(o.what, Send::Up { first: true, .. }) || !self.nothing_heard(db, o.item)? { return Ok(false) }
             self.unheard.insert(o.item);
             if self.second.insert(o.item) { return Ok(false) }
             // They didn't come, although the server has them.
@@ -1932,6 +1973,7 @@ impl State {
                     section: to.data.get("section").is_some_and(|v| v == "true"),
                     project: says(&to.data, "project").map(|p| crate::project::Health::read(&p)),
                     due: to.data.get("due").and_then(|d| d.parse().ok()),
+                    templates: to.data.get("templates").is_some_and(|v| v == "true"),
                 };
                 let [folders, notes] = waiting(db, id, space, had)?;
                 came.push(Came::Folder(f, folders, notes));
@@ -2650,6 +2692,7 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
                 store::keep_if_due(t, id, h.edited, gone.len()).map_err(why)?;
             }
             store::put_head(t, h).map_err(why)?;
+            run("DELETE FROM unread WHERE item = ?1", &[&id])?;
             for b in &gone {
                 run("DELETE FROM blocks WHERE note = ?1 AND id = ?2", &[&id, b])?;
             }

@@ -163,7 +163,7 @@ pub fn fill(store: &mut dyn Store, notes: Vec<Vec<Data>>) {
 
 /// Some folders, with the sample notes in them.
 fn folders(store: &mut Sqlite) {
-    let f = |id, name: &str, parent, color: Option<&str>| Folder { id, name: named(name), space: None, parent, pos: id as f64, color: color.map(Into::into), columns: None, section: false, project: None, due: None };
+    let f = |id, name: &str, parent, color: Option<&str>| Folder { id, name: named(name), space: None, parent, pos: id as f64, color: color.map(Into::into), columns: None, section: false, project: None, due: None, templates: false };
     for f in [f(1, "Studio", None, None), f(2, "Harbour Tower", Some(1), Some("#3b74d1")), f(3, "Canal Houses", Some(1), None),
         f(4, "Home", None, None), f(5, "Travel", Some(4), None), f(6, "Recipes", Some(4), None), f(7, "Writing", None, Some("#c96a16"))] {
         store.put_folder(&f).expect("a store that takes folders");
@@ -591,6 +591,25 @@ fn starter(s: &mut App) {
         w.name = TextEdit::new("Mill Street");
         w.day = crate::ui::typing("in 3 months");
     }
+}
+
+/// Two notes and a project that were saved as templates.
+fn templated(s: &mut App) {
+    project(s);
+    let tx = &mut Tx::default();
+    let id = wedding(s);
+    crate::templates::save_folder(s, id, tx);
+    let some: Vec<u64> = s.notes.iter().filter(|h| h.trashed.is_none() && h.card.is_none() && h.date.is_none() && !s.is_template(h.folder)).map(|h| h.id).take(2).collect();
+    for n in some { crate::templates::save_note(s, n, tx) }
+    s.toast = None;
+}
+
+/// The window with templates, and the one called `key` picked.
+fn templates(s: &mut App, key: &'static str) {
+    let tx = &mut Tx::default();
+    let projects = crate::templates::READY.iter().any(|r| r.key == key && r.days.is_some());
+    crate::templates::open(s, projects, tx);
+    crate::templates::pick(s, crate::templates::Pick::Ready(key), tx);
 }
 
 /// Something in the hand of whoever looks.
@@ -1383,6 +1402,18 @@ pub const SCENES: &[Scene] = &[
     ("light-project-due", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::details::due(s, id, At::Key("project-due".into()), &mut Tx::default()) }),
     ("light-projects", |s| { light(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
     ("dark-projects", |s| { dark(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
+    ("light-templates", |s| { light(s); *s = { let look = s.prefs.clone(); let mut a = work(); a.set_prefs(|p, _| *p = look); a }; templates(s, "meeting") }),
+    ("dark-templates", |s| { dark(s); templated(s); templates(s, "decision") }),
+    ("light-templates-list", |s| { light(s); templated(s); crate::templates::open(s, false, &mut Tx::default()) }),
+    ("light-templates-own", |s| { light(s); templated(s); crate::templates::open(s, false, &mut Tx::default()); if let Some(Over::Templates(w)) = &mut s.over { w.page = true } }),
+    ("light-templates-project", |s| { light(s); project(s); templates(s, "website") }),
+    ("dark-templates-project", |s| { dark(s); project(s); templates(s, "event") }),
+    ("light-templates-wrong", |s| { light(s); project(s); templates(s, "move"); if let Some(Over::Templates(w)) = &mut s.over && let Some(x) = &mut w.starter { x.day = TextEdit::new("whenever") } }),
+    ("light-templates-saved", |s| { light(s); templated(s); crate::templates::open(s, true, &mut Tx::default()); if let Some(Over::Templates(w)) = &mut s.over { w.page = true } }),
+    ("light-template-offer", |s| { light(s); project(s); s.go(Scope::Inbox); s.new_note(&mut Tx::default()) }),
+    ("dark-template-offer", |s| { dark(s); project(s); s.go(Scope::Inbox); s.new_note(&mut Tx::default()) }),
+    ("light-template-open", |s| { light(s); templated(s); let f = s.folders.iter().find(|f| f.templates).map(|f| f.id).unwrap_or_default(); s.go(Scope::Folder(f)); if let Some(n) = s.notes.iter().find(|h| h.folder == Some(f)).map(|h| h.id) { s.read_note(n, &mut Tx::default()) } }),
+    ("dark-template-open", |s| { dark(s); templated(s); let f = s.folders.iter().find(|f| f.templates).map(|f| f.id).unwrap_or_default(); s.go(Scope::Folder(f)); if let Some(n) = s.notes.iter().find(|h| h.folder == Some(f)).map(|h| h.id) { s.read_note(n, &mut Tx::default()) } }),
     ("light-starter", |s| { light(s); starter(s) }),
     ("dark-starter", |s| { dark(s); starter(s) }),
     ("light-reminders", |s| { light(s); plans(s, false); s.remind.allowed = Some(rune_notify::Permission::Denied); s.menu = Some(Menu::About { app: Id::Tasks, at: At::Key("app-more".into()) }) }),

@@ -15,10 +15,9 @@ use crate::theme::{self, Theme};
 use crate::{icons, shortcuts, ui};
 
 /// Those that are on their way.
-static NEXT: [(&Icon, &str, &str); 3] = [
+static NEXT: [(&Icon, &str, &str); 2] = [
     (&logos::DAILY, "Daily notes", "A fresh page every morning."),
     (&logos::CLIPPER, "Web clipper", "Save a page from your browser."),
-    (&logos::TEMPLATES, "Templates", "Start a note from one you made."),
 ];
 
 pub fn offer(s: &mut App, id: Id, tx: &mut Tx) {

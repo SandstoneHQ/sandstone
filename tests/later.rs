@@ -248,3 +248,106 @@ fn boxes_of_a_later_kind_wait() {
     for w in ["from the phone", "from the laptop", "as ever"] { assert!(all.contains(w), "“{w}” is lost: {all}") }
     assert_eq!(b.app().folder(f).unwrap().name, "Phone ideas");
 }
+
+/// Writes something into the document of a note or a canvas as a later version does, and sends it.
+fn as_later(d: &mut Device, item: i64, f: impl FnOnce(&loro::LoroDoc) + Send + 'static) {
+    asks(d, move |db| {
+        let data: Vec<u8> = db.query_row("SELECT data FROM docs WHERE item = ?1", [item], |r| r.get(0)).unwrap();
+        let doc = sandstone::sync::shape::doc(Some(&data), sandstone::doc::new_id()).unwrap();
+        f(&doc);
+        doc.commit();
+        db.execute("UPDATE docs SET v = v + 1, data = ?2 WHERE item = ?1", params![item, doc.export(loro::ExportMode::snapshot()).unwrap()]).unwrap();
+        db.execute("UPDATE sync SET turn = turn + 1", []).unwrap();
+        db.execute("INSERT OR REPLACE INTO changed (item, kind, n) SELECT item, kind, (SELECT turn FROM sync) FROM known WHERE item = ?1", [item]).unwrap();
+    });
+    poke(d);
+}
+
+/// What the document of something says on this device.
+fn says(d: &Device, item: i64) -> String {
+    asks(d, move |db| {
+        let data: Vec<u8> = db.query_row("SELECT data FROM docs WHERE item = ?1", [item], |r| r.get(0)).unwrap();
+        format!("{:?}", sandstone::sync::shape::doc(Some(&data), 1).unwrap().get_deep_value())
+    })
+}
+
+/// A later version writes how long an event takes into its note, and how far a card on a canvas is turned. This version knows neither. It
+/// writes in the note, pins it and moves the card, and both are still there.
+#[test]
+fn what_a_later_version_says_about_a_note_stays() {
+    use sandstone::apps::canvas::{Thing, What};
+    let Some((_s, mut a, mut b, [_, note, map])) = hers("facts") else { return };
+    let one = sandstone::doc::new_id();
+    let card = move |x: f32| Thing { id: one, pos: 1.0, what: What::Card { at: [x, 0.0], wide: 200.0, tall: Some(90.0), words: "Lisbon".into(), hue: sandstone::apps::canvas::Hue::Yellow } };
+    a.p.rt.state.saver.write(sandstone::store::Write::Things { canvas: map as u64, put: vec![card(0.0)], gone: vec![] });
+    poke(&mut a);
+    same(&mut [&mut a, &mut b]);
+    until(&mut [&mut a, &mut b], "the card is there", |d| d.iter().all(|d| says(d, map).contains("Lisbon")));
+    as_later(&mut a, note, |doc| doc.get_map("facts").insert("later", "l=60").unwrap());
+    as_later(&mut a, map, move |doc| doc.get_map("things").ensure_mergeable_map(&format!("{one:x}")).unwrap().insert(".turned", "30").unwrap());
+    until(&mut [&mut a, &mut b], "both came", |d| d.iter().all(|d| d.done()) && says(d[1], note).contains("l=60") && says(d[1], map).contains(".turned"));
+    // The older one is at work, also after it was closed and has nothing in its hand any more.
+    asks(&b, |_| ());
+    writes(&mut b, "Diary", " and more");
+    let n = note as u64;
+    b.p.rt.state.pin(n);
+    // Without a height, which it does know, so that this goes.
+    b.p.rt.state.saver.write(sandstone::store::Write::Things { canvas: map as u64, put: vec![Thing { what: What::Card { at: [40.0, 0.0], wide: 200.0, tall: None, words: "Lisbon".into(), hue: sandstone::apps::canvas::Hue::Yellow }, ..card(40.0) }], gone: vec![] });
+    poke(&mut b);
+    same(&mut [&mut a, &mut b]);
+    until(&mut [&mut a, &mut b], "the card moved", |d| d.iter().all(|d| d.done() && says(d, map).contains("40")));
+    for d in [&a, &b] {
+        assert!(says(d, note).contains("l=60"), "what a later version said about the note is lost");
+        assert!(says(d, map).contains(".turned") && !says(d, map).contains("\".h\""), "{}", says(d, map));
+        assert!(d.app().note(n).unwrap().pinned && d.all().concat().contains("and more"));
+    }
+}
+
+/// One device was updated first, and gave a project a due date, an update and a template. The other one heard all of that while it didn't know
+/// what it is. Updated, it shows it, and nothing of it goes when it changes something.
+#[test]
+fn what_came_before_the_update_is_there_after_it() {
+    let Some((s, mut a, mut b, [folder, note, _])) = hers("learned") else { return };
+    let (f, n) = (folder as u64, note as u64);
+    let kept = a.p.rt.state.add_folder("Templates", None);
+    a.p.rt.update(move |s, _| {
+        s.change_folder(f, |x| (x.project, x.due) = (Some(sandstone::project::Health::Unsaid), Some(30_000)));
+        s.change_folder(kept, |x| x.templates = true);
+    });
+    a.p.rt.update(move |s, tx| sandstone::updates::open(s, f, tx));
+    a.p.frames(3);
+    a.p.click("say-stuck");
+    a.p.click("update-words");
+    a.p.typed("The texts are missing");
+    a.p.click("update-go");
+    let there = |d: &Device| d.app().folder(f).is_some_and(|x| x.due == Some(30_000)) && d.app().folder(kept).is_some_and(|x| x.templates) && sandstone::updates::of(d.app(), f).len() == 1;
+    until(&mut [&mut a, &mut b], "both have it", |d| d.iter().all(|d| d.done() && there(d)));
+    let said = sandstone::updates::of(a.app(), f)[0].0.id;
+    // The file of the other one as 1.1.3 left it.
+    let file = s.dir.join("b.notes");
+    let was = Device::of(&s, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap())));
+    let secret = std::mem::replace(&mut b, was).secret;
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('notes', 'folders')").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    for t in all { db.execute_batch(&format!("DROP TRIGGER {t}")).unwrap() }
+    db.execute_batch("ALTER TABLE folders DROP COLUMN due; ALTER TABLE folders DROP COLUMN templates; ALTER TABLE notes DROP COLUMN said; DROP TABLE unread; PRAGMA user_version = 23").unwrap();
+    drop(db);
+    // It is updated, and somebody renames the project and writes in the update right away.
+    b = Device::of(&s, App::at(&file));
+    b.secret = secret;
+    assert!(there_folders(&b, f, kept), "the due date and the template are there at once");
+    b.p.rt.update(move |s, _| s.change_folder(f, |x| x.name = "Better ideas".into()));
+    b.p.rt.state.pin(said);
+    writes(&mut b, "Diary", " and more");
+    until(&mut [&mut a, &mut b], "it is all there", |d| d.iter().all(|d| d.done() && there(d) && d.app().folder(f).unwrap().name == "Better ideas"));
+    same(&mut [&mut a, &mut b]);
+    go_on(&mut [&mut a, &mut b], 1.0);
+    for d in [&a, &b] {
+        assert!(there(d));
+        assert_eq!(sandstone::updates::of(d.app(), f)[0].1.health, sandstone::project::Health::Stuck);
+        assert!(d.app().note(said).unwrap().pinned && d.app().note(n).is_some());
+    }
+    assert_eq!(asks(&b, |db| db.query_row("SELECT count(*) FROM unread", [], |r| r.get::<_, i64>(0)).unwrap()), 0);
+}
+
+fn there_folders(d: &Device, f: u64, kept: u64) -> bool { d.app().folder(f).is_some_and(|x| x.due == Some(30_000)) && d.app().folder(kept).is_some_and(|x| x.templates) }

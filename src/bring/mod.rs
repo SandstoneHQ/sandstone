@@ -207,7 +207,7 @@ impl Into {
         let name = path[path.len() - 1].trim();
         let f = Folder {
             id: new_id(), name: if name.is_empty() { "Untitled".into() } else { name.into() }, space: self.space, parent: Some(parent),
-            pos: self.root.pos + (self.folders.len() + 1) as f64 / 1000.0, color: None, columns: self.columns.get(path).cloned(), section: false, project: None, due: None,
+            pos: self.root.pos + (self.folders.len() + 1) as f64 / 1000.0, color: None, columns: self.columns.get(path).cloned(), section: false, project: None, due: None, templates: false,
         };
         self.folders.insert(path.to_vec(), f.id);
         self.new_folders.push(f.clone());

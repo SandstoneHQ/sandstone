@@ -95,7 +95,7 @@ impl App {
             return None;
         }
         let pos = self.tops(space).last().map_or(1.0, |x| x.pos + 1.0);
-        let x = Folder { id: new_id(), name: name.trim().into(), space, parent: None, pos, color: None, columns: None, section: true, project: None, due: None };
+        let x = Folder { id: new_id(), name: name.trim().into(), space, parent: None, pos, color: None, columns: None, section: true, project: None, due: None, templates: false };
         let id = x.id;
         self.saver.write(Write::Folder(x.clone()));
         self.sections.push(x);

@@ -138,14 +138,14 @@ fn a_task_planned_on_both() {
 #[test]
 fn details_and_tags_of_both() {
     let (mut a, mut b) = pair(&[(1, row(1.0, "title", "T", ""))]);
-    a.note.facts.insert("day".into(), Fact::N(20_500));
+    a.note.facts.insert("date".into(), Fact::N(20_500));
     a.note.tags.insert("work".into());
     b.note.facts.insert("status".into(), Fact::Word("doing".into()));
     b.note.facts.insert("pinned".into(), Fact::Is(true));
     b.note.tags.insert("tower".into());
     meet(&mut a, &mut b);
     assert_eq!((a.note.facts.len(), a.note.tags.len()), (3, 2));
-    a.note.facts.remove("day");
+    a.note.facts.remove("date");
     a.note.tags.remove("tower");
     meet(&mut a, &mut b);
     assert_eq!((b.note.facts.len(), b.note.tags.len()), (2, 1));

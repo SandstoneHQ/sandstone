@@ -235,7 +235,7 @@ fn page(s: &App, t: Theme) -> El {
             after(s, None, tx);
         }
     });
-    page.children(trouble).child(col().w_full().items_center().pt(if t.phone || s.peek.is_some() { 8.0 } else { 28.0 }).child(body).children(links::mentioned(s, t)).child(tail))
+    page.children(trouble).children(crate::templates::bar(s, t)).child(col().w_full().items_center().pt(if t.phone || s.peek.is_some() { 8.0 } else { 28.0 }).child(body).children(crate::templates::offer(s, t)).children(links::mentioned(s, t)).child(tail))
 }
 
 /// The title and the words under it.
