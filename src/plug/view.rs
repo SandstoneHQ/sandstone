@@ -89,6 +89,10 @@ impl Ear {
         s.apps.tasks.place(id).filter(|i| self.may_read(s, s.apps.tasks.all[*i].note)).map_or_else(el, |i| tasks::one(s, t, i, level, from, !self.deaf))
     }
 
+    fn a_card(&self, s: &App, t: Theme, note: u64, from: bool) -> El {
+        s.note(note).filter(|h| self.may_read(s, h.id)).map_or_else(el, |h| tasks::card(s, t, h, from, !self.deaf))
+    }
+
     fn a_name(&self, s: &App, t: Theme, note: u64) -> El {
         if self.may_read(s, note) { tasks::name(s, t, note, !self.deaf) } else { el() }
     }
@@ -96,6 +100,7 @@ impl Ear {
     fn a_row(&self, s: &App, t: Theme, r: &Rows, i: usize, w: f32) -> El {
         match r.all.get(i) {
             Some(Row::Task { id, level, from }) => self.a_task(s, t, *id, *level, *from),
+            Some(Row::Todo { note, from }) => self.a_card(s, t, *note, *from),
             Some(Row::Name(id, above)) => col().w_full().pt(*above).child(self.a_name(s, t, *id)),
             Some(Row::Own(n)) => draw::view(s, t, &r.own[*n], w, self),
             None => el(),
@@ -185,6 +190,7 @@ impl Ears for Ear {
     fn task(&self, s: &App, t: Theme, p: &Piece) -> El {
         match p.is {
             Is::Task { id, level, from } => self.a_task(s, t, id, level, from),
+            Is::Todo { note, from } => self.a_card(s, t, note, from),
             Is::Name(id) => self.a_name(s, t, id),
             _ => el(),
         }
@@ -203,6 +209,7 @@ impl Ears for Ear {
         col().key(Ears::key(self, &p.key)).w_full().growth(rune::GrowthSpec { spring: rune::Spring::NONE, ..rune::GrowthSpec::default() })
             .scroll_anchor_off_top().virtual_rows(rows.all.len(), tick, move |_: &App, i| match a.all.get(i) {
                 Some(Row::Task { id, .. }) => format!("tk{id:x}").into(),
+                Some(Row::Todo { note, .. }) => format!("tc{note:x}").into(),
                 Some(Row::Name(id, _)) => format!("n{id:x}").into(),
                 Some(Row::Own(n)) => { let k = &a.own[*n].key; if k.is_empty() { format!("{place}:row{i}").into() } else { format!("{place}:{k}").into() } }
                 None => String::new().into(),

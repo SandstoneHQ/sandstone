@@ -150,6 +150,8 @@ pub struct App {
     /// Whether the window has the keyboard, as last drawn.
     pub focused: Cell<bool>,
     pub toast: Option<Toast>,
+    /// When it last looked, for `now`.
+    pub(crate) looked: f64,
     /// Somebody tried to change what they may only read.
     pub(crate) refused: bool,
     pub find: Option<Find>,
@@ -371,6 +373,7 @@ impl App {
             sync,
             focused: Cell::new(true),
             toast: None,
+            looked: 0.0,
             refused: false,
             find: None,
             quick: quick::Quick::default(),
@@ -722,7 +725,13 @@ impl App {
         }
     }
 
+    /// The time that everything waits by. A finger that lets go says 0, and what begins then would be over at once.
+    pub fn now(&self, tx: &Tx) -> f64 {
+        tx.clock().max(self.looked)
+    }
+
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        self.looked = clock;
         let mut shown = false;
         if let Some(at) = self.closing {
             if clock + 1e-4 >= at { tx.close_window() } else { tx.wake_at(at) }
@@ -833,7 +842,7 @@ impl App {
     /// Somebody closed the window. Letters typed in the same instant are still on their way here, so it goes a moment later.
     pub fn close_soon(&mut self, tx: &mut Tx) -> CloseResponse {
         if self.closing.is_none() { crate::plug::closes(self, tx.clock()) }
-        let at = *self.closing.get_or_insert(tx.clock() + 0.06);
+        let at = *self.closing.get_or_insert(tx.clock().max(self.looked) + 0.06);
         tx.wake_at(at);
         CloseResponse::Defer
     }

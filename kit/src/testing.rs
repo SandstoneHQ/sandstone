@@ -100,6 +100,7 @@ pub fn ask(m: Json) -> Json {
                     .with("edited", n.edited).with("created", n.created).with("begins", &n.begins)).collect()));
             }
             "read" => return p.notes.iter().find(|n| n.0.id == note).map_or_else(|| no("That note is gone."), |n| ok(&n.1)),
+            "sign_groups" => return ok(Json::List(vec![Json::from("Systems"), Json::from("Logos")])),
             "signs" => return ok(Json::List(["database", "server", "redis"].iter().filter(|s| s.contains(m.get("words").str())).map(|s| Json::List(vec![Json::from(*s), Json::from(*s)])).collect())),
             "canvases" => return ok(Json::List(p.canvases.iter().map(|(c, _)| Json::map().with("id", &c.id).with("name", &c.name).with("space", &c.space).with("reads", c.reads)).collect())),
             "new_canvas" => {
@@ -164,6 +165,13 @@ pub fn ask(m: Json) -> Json {
             "tasks" => {
                 let (words, all) = (m.get("text").is(), m.get("text").is() || m.get("done").is());
                 let open = |id: &str| p.tasks.iter().any(|t| t.id == id && !t.done);
+                if m.get("cards").is() {
+                    let or = |s: String| if s.is_empty() { "-".to_owned() } else { s };
+                    return ok(Json::List(p.tasks.iter().filter(|t| all || !t.done || t.just_ticked || open(&t.part_of)).map(|t| {
+                        let is: String = [('c', t.card), ('d', t.done), ('j', t.just_ticked), ('l', t.late), ('t', !t.mine), ('g', t.given)].iter().filter(|x| x.1).map(|x| x.0).collect();
+                        Json::Str(format!("{} {} {} {} {} {} {} {} {}", t.id, t.note, t.level, or(is), or(t.day.map(|d| d.0.to_string()).unwrap_or_default()), or(t.minute.map(|m| m.to_string()).unwrap_or_default()), or(t.part_of.clone()), or(t.people.join(",")), or(t.place.clone())))
+                    }).collect()));
+                }
                 return ok(Json::List(p.tasks.iter().filter(|t| all || !t.done || t.just_ticked || open(&t.part_of)).map(|t| {
                     let x = Json::map().with("id", &t.id).with("note", &t.note).with("done", t.done).with("day", t.day).with("time", t.minute.map(|m| format!("{:02}:{:02}", m / 60, m % 60))).with("level", t.level as f32)
                         .with("part_of", &t.part_of).with("theirs", !t.mine).with("given", t.given).with("late", t.late).with("ticked", t.just_ticked);
@@ -480,11 +488,17 @@ impl<P: Plugin> Test<P> {
         self.tell(Json::map().with("is", "chosen").with("list", keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()));
     }
 
-    /// Makes something on a stage larger or smaller.
+    /// Pulls something on a stage at its right lower corner until it is this large.
     pub fn sizes(&mut self, key: &str, w: f32, h: f32) {
         let d = self.draw();
-        assert!(all(&d).iter().any(|p| p.get("key").str() == key && p.get("sizes").is()), "nothing called {key:?} can get another size");
-        self.tell(Json::map().with("is", "sized").with("what", key).with("w", w).with("h", h));
+        assert!(all(&d).iter().any(|p| p.get("key").str() == key && (p.get("sizes").is() || p.get("sizes").list().len() == 2)), "nothing called {key:?} can get another size");
+        let at = all(&d).iter().find(|p| p.get("key").str() == key).map(|p| p.get("at").clone()).unwrap_or(Json::Null);
+        self.tell(Json::map().with("is", "sized").with("list", Json::List(vec![Json::map().with("key", key).with("x", at.at(0).num()).with("y", at.at(1).num()).with("w", w).with("h", h)])));
+    }
+
+    /// Presses twice on a side of these, for their usual size.
+    pub fn usual(&mut self, keys: &[&str]) {
+        self.tell(Json::map().with("is", "usual").with("list", keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()));
     }
 
     /// Draws a line by hand on a stage with `.pen()`.

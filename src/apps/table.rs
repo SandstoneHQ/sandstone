@@ -263,7 +263,8 @@ fn line(s: &App, t: Theme, h: &Head, c: &Wide, on: On) -> El {
         .child(row().w(c.status).px(4.0).child(stat)).child(row().w(c.date).px(4.0).child(date)).children(folder)
         .children((c.edited > 0.0).then(|| row().w(c.edited).px(11.0).child(text(when::short(h.edited, when::now(), s.offset)).font(theme::UI).color(t.soft))));
     if live {
-        r.hover_group().hover_fill(t.wash).on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
+        // All of the row lights up, so all of it opens the note, but for its status and its date.
+        r.role("presentation").cursor(rune::Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx)).hover_group().hover_fill(t.wash).on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
     } else { r }
 }
 

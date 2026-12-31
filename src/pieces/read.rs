@@ -196,6 +196,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         left.pieces -= 1;
         return match short(s)? {
             Row::Task { id, level, from } => Some(Piece::new(Is::Task { id, level, from })),
+            Row::Todo { note, from } => Some(Piece::new(Is::Todo { note, from })),
             Row::Name(id, above) => { let mut p = Piece::new(Is::Name(id)); p.pad[0] = above; Some(p) }
             Row::Own(_) => None,
         };
@@ -215,7 +216,9 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         "lane" => Is::Lane { name: left.letters(word(v, "text")).chars().take(120).collect(), stage: Stage::read(&word(v, "stage")), cards: Vec::new() },
         "card" => Is::Card(id(v, "note")?),
         "task" => Is::Task { id: id(v, "task")?, level: num(v, "level", 0.0, 12.0).unwrap_or(0.0) as u8, from: flag(v, "from") },
+        "todo" => Is::Todo { note: id(v, "note")?, from: flag(v, "from") },
         "name" => Is::Name(id(v, "note")?),
+        "place" => { let p = place(&word(v, "place"))?; Is::Place(p.0, p.1) }
         "list" => Is::List(Default::default()),
         "person" => Is::Person(word(v, "who").parse().ok()?),
         "wire" => Is::Wire { from: word(v, "from"), to: word(v, "to"), words: left.letters(word(v, "text")).chars().take(200).collect(), dash: flag(v, "dash"), both: flag(v, "both") },
@@ -272,7 +275,11 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
     };
     (p.fill, p.border, p.color) = (tint(v, "fill"), tint(v, "border"), tint(v, "color"));
     (p.mono, p.wrap, p.scroll) = (flag(v, "mono"), flag(v, "wrap"), flag(v, "scroll"));
-    (p.moves, p.behind, p.sizes) = (flag(v, "moves"), flag(v, "behind"), flag(v, "sizes"));
+    (p.moves, p.behind) = (flag(v, "moves"), flag(v, "behind"));
+    p.sizes = match v.get("sizes").and_then(|x| x.as_array()) {
+        Some(l) => Some([0, 1].map(|i| l.get(i).and_then(Value::as_f64).map_or(30.0, |n| (n as f32).clamp(8.0, 4000.0)))),
+        None => flag(v, "sizes").then_some([40.0, 30.0]),
+    };
     p.align = align(v, "align").unwrap_or_default();
     p.across = align(v, "across");
     if lane {
@@ -381,6 +388,7 @@ fn short(s: &str) -> Option<Row> {
     let mut w = s.split(' ');
     match w.next()? {
         "n" => Some(Row::Name(hex(w.next()?)?, w.next().and_then(|a| a.parse().ok()).filter(|a: &f32| a.is_finite()).unwrap_or(0.0).clamp(0.0, 200.0))),
+        "k" => Some(Row::Todo { note: hex(w.next()?)?, from: w.next().is_some() }),
         id => Some(Row::Task { id: hex(id)?, level: w.next()?.parse().unwrap_or(0).min(12), from: w.next().is_some() }),
     }
 }
@@ -395,12 +403,13 @@ fn list(v: &Value, deep: usize, left: &mut Left) -> Rows {
             if left.pieces == 0 { left.cut = true; break }
             one(k, deep + 1, left).map(|k| match k.is {
                 Is::Task { id, level, from } => Row::Task { id, level, from },
+                Is::Todo { note, from } => Row::Todo { note, from },
                 Is::Name(id) => Row::Name(id, k.pad[0]),
                 _ => { r.own.push(k); Row::Own(r.own.len() - 1) }
             })
         };
         // Each is there once.
-        let Some(new) = new.filter(|n| match n { Row::Task { id, .. } => there.insert((0, *id)), Row::Name(id, _) => there.insert((1, *id)), Row::Own(_) => true }) else { continue };
+        let Some(new) = new.filter(|n| match n { Row::Task { id, .. } => there.insert((0, *id)), Row::Name(id, _) => there.insert((1, *id)), Row::Todo { note, .. } => there.insert((2, *note)), Row::Own(_) => true }) else { continue };
         left.rows -= 1;
         r.all.push(new);
     }

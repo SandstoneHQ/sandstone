@@ -212,7 +212,7 @@ fn two_apps_can_have_the_same_key_and_an_app_and_the_notes_too() {
     assert!(p.rt.state.keys.give("kanban_add", "x").is_none(), "that is Tick in Tasks");
     assert!(p.rt.state.keys.give("kanban_add", "m").is_none(), "that is Move in the notes");
     let lost = p.rt.state.keys.give("kanban_up", "shift+l").expect("both are in Kanban");
-    assert_eq!(lost.name, "Move card to the next column");
+    assert_eq!(lost.name, "Move card to the next status");
     let lost = p.rt.state.keys.give("kanban_read", "g i").expect("both work everywhere");
     assert_eq!(lost.name, "Go to Inbox");
 }
@@ -716,14 +716,15 @@ fn what_was_just_ticked_goes_when_something_else_is_shown() {
     let mut p = tasks();
     let a = block(&p, "Charge the laser");
     let key = format!("tick{a:x}");
-    let open = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.contains(" open in ")).unwrap().split(' ').next().unwrap().parse::<usize>().unwrap();
+    let open = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.ends_with(" open")).unwrap().split(' ').next().unwrap().parse::<usize>().unwrap();
     let n = open(&p);
     p.click(&key);
     assert!(on_screen(&p, &key) && open(&p) == n - 1, "it says so at once");
     p.press(Key::Text("d".into()), rune::Mods { shift: true, ..rune::Mods::NONE });
     assert!(on_screen(&p, &key), "with what is done");
-    p.click(&tk("done"));
-    p.frames(3);
+    // The button is above what is in sight now.
+    p.press(Key::Text("d".into()), rune::Mods { shift: true, ..rune::Mods::NONE });
+    settle(&mut p);
     assert!(!on_screen(&p, &key), "and not without");
 }
 
@@ -759,6 +760,70 @@ fn only_the_box_ticks_a_task_and_its_words_open_it() {
     assert!(done(&p) && p.rt.state.peek.is_none());
 }
 
+/// A card with a due date is something to do, so it is among the tasks, and its box is the Done column of its board.
+#[test]
+fn a_card_that_is_to_do_is_among_the_tasks() {
+    let mut p = open();
+    let (n, today) = (id(&p, "Kitchens"), when::today(p.rt.state.offset));
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = None); });
+    p.click("side-tasks");
+    settle(&mut p);
+    let (card, done) = (format!("card{n:x}"), format!("done{n:x}"));
+    assert!(!on_screen(&p, &card), "without a day and without anybody it is only on its board");
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today - 2, minute: None })); });
+    // Pages hear of changes made elsewhere within a second.
+    p.frames(2);
+    p.wait(0.8);
+    settle(&mut p);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && !e.exiting);
+    let column = p.rt.state.column(p.rt.state.note(n).unwrap()).unwrap().name.clone();
+    assert!(on_screen(&p, &card) && says(&p, "Late") && says(&p, "2 days late") && says(&p, &column) && says(&p, "Canal Houses"));
+    // Its words open it over the page.
+    p.click(&card);
+    settle(&mut p);
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.open.as_ref().is_some_and(|h| h.id == n));
+    p.click("peek-close");
+    settle(&mut p);
+    // Its box puts it in Done, where it was a moment ago it stays until the page is opened again, and a second press takes that back.
+    let place = |p: &Page| { let h = p.rt.state.note(n).unwrap(); (p.rt.state.column(h).unwrap().stage, h.status.clone(), h.place) };
+    let was = place(&p);
+    p.click(&done);
+    settle(&mut p);
+    assert_eq!(place(&p).0, sandstone::stage::Stage::Done);
+    assert!(on_screen(&p, &card));
+    p.click(&done);
+    settle(&mut p);
+    assert_eq!(place(&p), was);
+    p.click(&done);
+    settle(&mut p);
+    p.click("side-kanban");
+    settle(&mut p);
+    p.click("side-tasks");
+    settle(&mut p);
+    assert!(!on_screen(&p, &card), "it is done");
+    p.click(&tk("done"));
+    settle(&mut p);
+    assert!(on_screen(&p, &card));
+}
+
+#[test]
+fn work_is_by_day_or_by_folder() {
+    let mut p = open();
+    let (n, today) = (id(&p, "Kitchens"), when::today(p.rt.state.offset));
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today + 1, minute: None })); });
+    p.click("side-tasks");
+    settle(&mut p);
+    let a = block(&p, "Charge the laser");
+    let y = |p: &Page, w: &str| p.rt.elements().iter().filter(|e| e.text.as_deref() == Some(w) && !e.exiting && e.path.contains("list")).map(|e| e.rect[1]).fold(f32::MAX, f32::min);
+    assert!(y(&p, "Next 7 days") < rect(&p, &format!("card{n:x}"))[1]);
+    p.click(&tk("by folder"));
+    settle(&mut p);
+    // Both are in Canal Houses, the card first because it has a day.
+    let (head, card, task) = (y(&p, "Canal Houses"), rect(&p, &format!("card{n:x}"))[1], rect(&p, &format!("task{a:x}"))[1]);
+    assert!(head < card && card < task && y(&p, "Next 7 days") == f32::MAX, "{head} {card} {task}");
+}
+
 /// A press on the picture, on the name or beside it opens an app, and the three dots at its end only their menu.
 #[test]
 fn all_of_an_apps_box_opens_it() {
@@ -781,6 +846,26 @@ fn all_of_an_apps_box_opens_it() {
     p.click("about-tasks");
     p.frames(3);
     assert!(p.rt.state.apps.page == At::Apps && p.rt.state.menu.is_some());
+}
+
+#[test]
+fn all_of_a_row_in_the_table_opens_its_note() {
+    let mut p = table();
+    let n = id(&p, "Kitchens");
+    let (row, name) = (rect(&p, &format!("n{n:x}")), rect(&p, &format!("tt{n:x}")));
+    // At its right end, where it says when the note was edited.
+    let (x, y) = (row[0] + row[2] - 30.0, row[1] + row[3] / 2.0);
+    assert!(x > name[0] + name[2] + 100.0);
+    p.rt.pointer_move(x, y);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.open.as_ref().is_some_and(|h| h.id == n));
+    p.click("peek-close");
+    settle(&mut p);
+    p.click(&format!("ts{n:x}"));
+    p.frames(2);
+    assert!(p.rt.state.peek.is_none() && p.rt.state.menu.is_some(), "its status is changed right there");
 }
 
 /// A note made to be filled in has checkboxes without words, which are nothing to do yet.
@@ -1112,7 +1197,7 @@ fn task_speed(notes: u64, each: u64) -> [std::time::Duration; 4] {
     let mut p = Page::new(sandstone::app::App::new(Box::new(store)));
     settle(&mut p);
     let first = |p: &Page| p.rt.elements().iter().filter_map(|e| e.key.as_deref()).find(|k| k.starts_with("tick")).map(str::to_owned);
-    let said = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.contains(" open in ")).map(str::to_owned);
+    let said = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.ends_with(" open")).map(str::to_owned);
     let t = Instant::now();
     p.rt.update(|s, tx| s.visit(At::One(Id::Tasks), tx));
     while first(&p).is_none() { assert!(t.elapsed().as_secs() < 20); p.rt.invalidate(); p.rt.frame(1.0 / 60.0); std::thread::sleep(std::time::Duration::from_micros(200)); }
@@ -1321,10 +1406,13 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
     fast.sort();
     for _ in 0..12 { std::thread::sleep(std::time::Duration::from_millis(30)); p.frames(2); }
     p.wait(1.0);
-    // The first note in the week of the 8th, to the week of the 22nd.
-    let (from, to) = (first(m) + 8, first(m) + 20);
-    let c = rect(&p, &format!("cell{from}"));
-    let k = p.rt.elements().into_iter().filter(|e| e.rect[0] >= c[0] && e.rect[0] < c[0] + c[2] && e.rect[1] >= c[1] && e.rect[1] < c[1] + c[3]).find_map(|e| e.key.clone().filter(|k| k.starts_with('n') && u64::from_str_radix(&k[1..], 16).is_ok())).unwrap();
+    // The first note from the 9th on, to the week of the 22nd. Some days have tasks only.
+    let to = first(m) + 20;
+    let all = p.rt.elements();
+    let (from, k) = (first(m) + 8..first(m) + 14).find_map(|d| {
+        let c = rect(&p, &format!("cell{d}"));
+        all.iter().filter(|e| e.rect[0] >= c[0] && e.rect[0] < c[0] + c[2] && e.rect[1] >= c[1] && e.rect[1] < c[1] + c[3]).find_map(|e| e.key.as_ref().map(|k| k.to_string()).filter(|k| k.starts_with('n') && u64::from_str_radix(&k[1..], 16).is_ok())).map(|k| (d, k))
+    }).unwrap();
     let id = u64::from_str_radix(&k[1..], 16).unwrap();
     let (r, b) = (rect(&p, &k), rect(&p, &format!("cell{to}")));
     let (a, b) = ((r[0] + 40.0, r[1] + 11.0), (b[0] + 60.0, b[1] + 60.0));

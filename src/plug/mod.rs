@@ -1117,7 +1117,7 @@ pub fn first_task(s: &App) -> Option<u64> {
     fn first(p: &Piece) -> Option<u64> {
         match &p.is {
             pieces::Is::Task { id, .. } => Some(*id),
-            pieces::Is::List(r) => r.all.iter().find_map(|x| match x { pieces::Row::Task { id, .. } => Some(*id), pieces::Row::Own(i) => first(&r.own[*i]), pieces::Row::Name(..) => None }),
+            pieces::Is::List(r) => r.all.iter().find_map(|x| match x { pieces::Row::Task { id, .. } => Some(*id), pieces::Row::Own(i) => first(&r.own[*i]), pieces::Row::Name(..) | pieces::Row::Todo { .. } => None }),
             _ => p.kids.iter().find_map(first),
         }
     }

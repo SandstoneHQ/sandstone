@@ -673,7 +673,7 @@ fn two_work_together_on_a_canvas() {
     let c = 4_000_001;
     let new = sandstone::apps::canvas::Canvas { id: c, name: "Plan".into(), space: Some(studio), pos: 1.0 };
     a.p.rt.update(move |s, _| { s.saver.write(sandstone::store::Write::Canvas(new.clone())); s.apps.canvas.all.push(new) });
-    let card = |id: u64, x: f32| Thing { id, pos: id as f64, what: What::Card { at: [x, 0.0], wide: 220.0, words: format!("Card {id}"), hue: Hue::Yellow } };
+    let card = |id: u64, x: f32| Thing { id, pos: id as f64, what: What::Card { at: [x, 0.0], wide: 220.0, tall: None, words: format!("Card {id}"), hue: Hue::Yellow } };
     let all = vec![card(1, 0.0), card(2, 400.0), Thing { id: 3, pos: 3.0, what: What::Arrow { from: 1, to: 2, words: String::new(), dash: false, both: false } }];
     a.p.rt.update(move |s, tx| { sandstone::agents::ops::apply(s, &[sandstone::agents::ops::Op::Things { canvas: c, was: vec![], now: all }], Default::default(), true, tx).ok().unwrap(); });
     until(&mut [&mut a, &mut b], "Bo has the canvas", |d| d[1].app().apps.canvas.all.iter().any(|x| x.id == c) && d.iter().all(|d| d.done()));
@@ -789,7 +789,7 @@ fn three_on_one_canvas_with_one_far_away() {
     let new = Canvas { id: plan, name: "Plan".into(), space: Some(studio), pos: 1.0 };
     a.p.rt.state.enter(sandstone::spaces::Within::Only(Some(studio)));
     a.p.rt.update(move |s, _| { s.saver.write(sandstone::store::Write::Canvas(new.clone())); s.apps.canvas.all.push(new) });
-    let card = |id: u64, y: f32| Thing { id, pos: id as f64, what: What::Card { at: [0.0, y], wide: 220.0, words: format!("Card {id}"), hue: Hue::Yellow } };
+    let card = |id: u64, y: f32| Thing { id, pos: id as f64, what: What::Card { at: [0.0, y], wide: 220.0, tall: None, words: format!("Card {id}"), hue: Hue::Yellow } };
     let all = vec![card(1, 0.0), card(2, 200.0), card(3, 400.0), card(4, 600.0), Thing { id: 9, pos: 9.0, what: What::Arrow { from: 3, to: 4, words: String::new(), dash: false, both: false } }];
     a.p.rt.update(move |s, tx| { sandstone::agents::ops::apply(s, &[sandstone::agents::ops::Op::Things { canvas: plan, was: vec![], now: all }], Default::default(), true, tx).ok().unwrap(); });
     let of = |d: &Device, id: u64| d.p.rt.state.saver.hand().things(plan).unwrap().iter().find(|t| t.id == id).and_then(Thing::at);

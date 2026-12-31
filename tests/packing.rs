@@ -9,6 +9,7 @@ fn every_library_has_a_licence_we_allow() {
     let _ = std::fs::remove_file(&out);
     assert!(went.status.success(), "{}", String::from_utf8_lossy(&went.stderr));
     assert!(text.contains("loro ") && text.contains("Figtree (OFL-1.1)"));
+    assert!(text.contains("Paweł Kuna") && text.contains("Lucide Contributors"), "the icons too");
     assert!(!text.contains("sandstone-android"), "our own parts are not somebody else's");
 }
 

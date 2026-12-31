@@ -441,7 +441,8 @@ impl Asks {
                 }).collect::<Vec<_>>()))
             }
             // Nothing of anybody's is in there.
-            "signs" => Ok(Value::from(apps::canvas::find_shapes(str(m, "words")).into_iter().take(200).map(|s| Value::from(vec![Value::from(s.key), Value::from(s.name)])).collect::<Vec<_>>())),
+            "signs" => Ok(Value::from(apps::canvas::find_shapes(str(m, "words"), str(m, "group")).into_iter().take(240).map(|s| Value::from(vec![Value::from(s.key), Value::from(s.name)])).collect::<Vec<_>>())),
+            "sign_groups" => Ok(Value::from(apps::canvas::groups().into_iter().map(Value::from).collect::<Vec<_>>())),
             "things" => {
                 let (n, _) = self.canvas(m, Level::Read)?;
                 let all = self.door.hand.things(n)?;
@@ -622,7 +623,7 @@ impl Asks {
                     let id = str(c, "id");
                     let id = if id.is_empty() || id.len() > 40 || id.contains(char::is_whitespace) || !seen.insert(id.to_owned()) { format!("c{:x}", new_id()) } else { id.to_owned() };
                     let name: String = write::line(str(c, "name")).chars().take(120).collect();
-                    Column { id, name: if name.is_empty() { "New column".into() } else { name }, stage: Stage::read(str(c, "stage")).unwrap_or_default() }
+                    Column { id, name: if name.is_empty() { "New status".into() } else { name }, stage: Stage::read(str(c, "stage")).unwrap_or_default() }
                 }).collect();
                 if new.is_empty() { return Err("A board needs a column.".into()) }
                 self.app(move |s, who, tx| {
@@ -728,6 +729,7 @@ impl Asks {
         self.reads()?;
         let (folder, flag) = (str(m, "folder").to_owned(), |k: &str| m.get(k).and_then(|x| x.as_bool()).unwrap_or(false));
         let (words, all) = (flag("text"), flag("text") || flag("done"));
+        if flag("cards") { return self.work(folder, all) }
         let id = self.id.clone();
         let (told, notes) = self.with_tasks(move |s, who| {
             if let Some(p) = s.plugs.of(&id) { p.tasks = true }
@@ -767,6 +769,43 @@ impl Asks {
             for (k, on) in [("done", t.done), ("ticked", t.held), ("late", t.late), ("theirs", t.theirs), ("given", t.given)] { if on { put(k, Value::from(true)) } }
             Value::Object(o)
         }).collect::<Vec<_>>()))
+    }
+
+    /// Tasks and those cards of boards that are something to do, folder by folder as in the sidebar. A line has the id, the note, how far in it
+    /// is, what is so, the day, the minute, what it is a part of, whom it is for with oneself first, and its folder.
+    fn work(&self, folder: String, all: bool) -> Yes {
+        let id = self.id.clone();
+        self.with_tasks(move |s, who| {
+            if let Some(p) = s.plugs.of(&id) { p.tasks = true }
+            let own = super::app_of(&id).is_some();
+            let f = board_of(s, who, &folder)?;
+            let inside = f.map(|f| s.inside(f));
+            let has = |h: &&Head| h.trashed.is_none() && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
+            let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
+            let here = s.plug_page() == Some(super::num(&id));
+            let me = s.me().map_or(0, |m| m.id);
+            let people = |mut p: Vec<i64>| { p.sort_by_key(|x| (*x != me, *x)); if p.is_empty() { "-".to_owned() } else { p.iter().map(i64::to_string).collect::<Vec<_>>().join(",") } };
+            let say = |n: Option<String>| n.unwrap_or_else(|| "-".into());
+            let line = |id: u64, note: u64, level: u8, is: String, day: Option<i32>, minute: Option<u16>, of: Option<u64>, who: Vec<i64>| {
+                let h = notes[&note];
+                format!("{id:x} {note:x} {level} {} {} {} {} {} {}", if is.is_empty() { "-" } else { &is }, say(day.map(|d| d.to_string())), say(minute.map(|m| m.to_string())), say(of.map(|o| format!("{o:x}"))), people(who), apps::calendar::place_id((h.space, h.folder)))
+            };
+            let signs = |x: [(char, bool); 6]| x.into_iter().filter(|x| x.1).map(|x| x.0).collect::<String>();
+            let mut by: HashMap<u64, Vec<String>> = HashMap::new();
+            // The card is before what is in it.
+            for c in apps::tasks::cards(s, |n| notes.contains_key(&n), all, here) {
+                let is = signs([('c', true), ('d', c.done), ('j', c.held), ('l', c.late), ('t', !c.who.is_empty() && !c.who.contains(&me)), ('g', !c.who.is_empty())]);
+                by.entry(c.id).or_default().push(line(c.id, c.id, 0, is, c.day, c.minute, None, c.who));
+            }
+            for t in apps::tasks::told(s, |n| notes.contains_key(&n), all, false, here) {
+                let is = signs([('c', false), ('d', t.done), ('j', t.held), ('l', t.late), ('t', t.theirs), ('g', t.given)]);
+                by.entry(t.note).or_default().push(line(t.id, t.note, t.level, is, t.day, t.minute, t.of, t.who));
+            }
+            let order: HashMap<apps::Place, usize> = apps::calendar::order(s).into_iter().enumerate().map(|(i, p)| (p, i)).collect();
+            let mut by: Vec<((usize, String, u64), Vec<String>)> = by.into_iter().map(|(n, l)| { let h = notes[&n]; ((order.get(&(h.space, h.folder)).copied().unwrap_or(usize::MAX), crate::words::fold(title(h)), n), l) }).collect();
+            by.sort();
+            Ok(Value::from(by.into_iter().flat_map(|b| b.1).take(TASKS).map(Value::from).collect::<Vec<_>>()))
+        })?
     }
 
     fn notes(&self, m: &Value) -> Yes {

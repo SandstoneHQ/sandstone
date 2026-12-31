@@ -61,7 +61,7 @@ pub static ALL: [Info; 6] = [
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Kanban, opens: "kanban_read", first: true },
     Info { id: Id::Calendar, key: "calendar", name: "Calendar", about: "Every note and task with a day.", logo: &logos::CALENDAR,
         notes: "Read and change dates on your notes", files: NO_FILES, net: Some("Only to calendars you add by their link"), part: Part::Calendar, opens: "calendar_read", first: true },
-    Info { id: Id::Tasks, key: "tasks", name: "Tasks", about: "All your checkboxes in one list.", logo: &logos::TASKS,
+    Info { id: Id::Tasks, key: "tasks", name: "Tasks", about: "Checkboxes and cards that are to do, in one list.", logo: &logos::TASKS,
         notes: "Read and tick checklists in your notes", files: NO_FILES, net: None, part: Part::Tasks, opens: "tasks_read", first: true },
     Info { id: Id::Table, key: "table", name: "Table", about: "Sort notes as rows.", logo: &logos::TABLE,
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Table, opens: "table_read", first: false },

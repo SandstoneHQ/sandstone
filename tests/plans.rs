@@ -184,7 +184,7 @@ fn y(p: &Page, key: &str) -> f32 {
 #[test]
 fn the_page_goes_by_days() {
     let mut p = list();
-    let all: Vec<f32> = ["hLate", "hToday", "hNext 7 days", "hLater", "hNo day"].iter().map(|h| y(&p, &tk(&h[1..]))).collect();
+    let all: Vec<f32> = ["hLate", "hToday", "hNext 7 days", "hLater", "hNo date"].iter().map(|h| y(&p, &tk(&h[1..]))).collect();
     assert!(all.is_sorted(), "{all:?}");
     let at = |p: &Page, w: &str| y(p, &format!("tick{:x}", id(p, w)));
     assert!(at(&p, "Pay the rent") < all[1] && at(&p, "Bins") > all[1]);
@@ -251,7 +251,7 @@ fn a_task_is_dragged_to_another_day() {
     assert_eq!((of(&p, "Bins").day, of(&p, "Bins").every), (Some(t + 3), was.every));
     drag(&mut p, "Call Ana", "drop-day-none");
     assert_eq!((of(&p, "Call Ana").day, of(&p, "Call Ana").minute), (None, None));
-    assert!(y(&p, &format!("tick{:x}", id(&p, "Call Ana"))) > y(&p, &tk("No day")));
+    assert!(y(&p, &format!("tick{:x}", id(&p, "Call Ana"))) > y(&p, &tk("No date")));
     // One without a day gets one, also with its note open.
     drag(&mut p, "Try the blue one", "drop-day0");
     assert_eq!(of(&p, "Try the blue one").stands(p.rt.state.wall()), Stands::Today);
@@ -389,7 +389,7 @@ fn a_task_is_given_to_somebody() {
 }
 
 #[test]
-fn the_page_can_show_only_mine() {
+fn the_page_can_show_the_work_of_one_person() {
     let mut p = studio();
     p.typed("For Vesna @vesna");
     p.key(Key::Enter);
@@ -400,9 +400,15 @@ fn the_page_can_show_only_mine() {
     settle(&mut p);
     let there = |p: &Page, w: &str| p.rt.state.apps.tasks.all.iter().any(|t| t.data.text == w) && on_screen(p, &format!("tick{:x}", id(p, w)));
     assert!(there(&p, "For Vesna") && there(&p, "For me"));
-    p.click(&tk("mine"));
+    p.click(&tk("only 1"));
     p.frames(3);
-    assert!(!there(&p, "For Vesna") && there(&p, "For me") && there(&p, "For nobody"), "what is for nobody is for everybody");
+    assert!(!there(&p, "For Vesna") && there(&p, "For me") && !there(&p, "For nobody"));
+    p.click(&tk("only 2"));
+    p.frames(3);
+    assert!(there(&p, "For Vesna") && !there(&p, "For me"));
+    p.click(&tk("only 2"));
+    p.frames(3);
+    assert!(there(&p, "For Vesna") && there(&p, "For me") && there(&p, "For nobody"), "a second press shows all of it");
 }
 
 #[test]

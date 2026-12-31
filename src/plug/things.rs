@@ -35,6 +35,8 @@ pub fn out(s: &App, who: &str, all: &[Thing]) -> Value {
             What::Arrow { from, to, words, dash, both } => ("arrow", words.clone(), String::new(), String::new(), vec![("from", Value::from(id(*from))), ("to", Value::from(id(*to))), ("dash", Value::from(*dash)), ("both", Value::from(*both))]),
         };
         let mut v = json!({ "id": id(t.id), "is": is, "words": words, "more": more, "hue": color, "x": f64::from(r[0]), "y": f64::from(r[1]), "w": f64::from(r[2]), "h": f64::from(r[3]) });
+        // With the size that it has because of it, which is never less than its words need.
+        if t.own().is_some() && let Value::Object(o) = &mut v { o.push(("own".to_owned(), Value::from(vec![Value::from(f64::from(r[2])), Value::from(f64::from(r[3]))]))) }
         if let Value::Object(o) = &mut v { o.extend(rest.into_iter().map(|(k, x)| (k.to_owned(), x))) }
         Some(v)
     }).collect::<Vec<_>>())
@@ -58,12 +60,17 @@ pub fn read(all: &[Value], there: &[Thing]) -> Result<Vec<Thing>, String> {
         let old = id("id").and_then(|i| there.iter().find(|t| t.id == i));
         let at: P = [n("x").unwrap_or(0.0), n("y").unwrap_or(0.0)];
         let h = Hue::ALL.iter().find(|x| x.1.eq_ignore_ascii_case(&s("hue"))).map_or(Hue::Grey, |x| x.0);
+        // Its own size, as `[w, h]`. A plugin from before there was one doesn't know it, and doesn't take it away.
+        let room = match v.get("own") {
+            Some(o) => o.as_array().and_then(|o| Some([0, 1].map(|i| o.get(i).and_then(Value::as_f64).map(|n| (n as f32).clamp(8.0, 4000.0)))).and_then(|[w, h]| Some([w?, h?]))),
+            None => old.and_then(Thing::own).filter(|_| s("is") != "card"),
+        };
         let what = match s("is").as_str() {
-            "shape" => What::Shape { at, key: s("sign"), name: s("words"), sub: s("more") },
-            "card" => What::Card { at, wide: n("w").filter(|w| *w > 0.0).unwrap_or(220.0).clamp(140.0, 640.0), words: s("words"), hue: h },
+            "shape" => What::Shape { at, key: s("sign"), name: s("words"), sub: s("more"), room },
+            "card" => What::Card { at, wide: room.map_or_else(|| n("w").filter(|w| *w > 0.0).unwrap_or(220.0).max(140.0), |r| r[0]).clamp(80.0, 4000.0), tall: room.map(|r| r[1]).filter(|h| (h - crate::apps::canvas::words_tall(&s("words"), room.map_or(220.0, |r| r[0])).max(84.0)).abs() > 1.0), words: s("words"), hue: h },
             "area" => What::Area { at, size: [n("w").unwrap_or(420.0).max(160.0), n("h").unwrap_or(280.0).max(110.0)], name: s("words"), hue: h },
             // Which note it is stays as it was, when the plugin may not know.
-            "note" => What::Note { at, note: id("note").or(match old.map(|t| &t.what) { Some(What::Note { note, .. }) => Some(*note), _ => None }).ok_or("That note isn\u{2019}t there.")? },
+            "note" => What::Note { at, note: id("note").or(match old.map(|t| &t.what) { Some(What::Note { note, .. }) => Some(*note), _ => None }).ok_or("That note isn\u{2019}t there.")?, room },
             "pen" => {
                 let line: Vec<P> = v.get("line").and_then(|l| l.as_array()).unwrap_or_default().iter().take(LONG).filter_map(|p| { let p = p.as_array()?; Some([p.first()?.as_f64()? as f32, p.get(1)?.as_f64()? as f32]) }).filter(|p| p[0].is_finite() && p[1].is_finite()).collect();
                 if line.len() < 2 { return Err("A line has at least two points.".to_owned()) }

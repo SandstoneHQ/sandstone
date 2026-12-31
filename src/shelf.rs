@@ -152,8 +152,9 @@ pub fn linger(s: &mut App, tx: &mut Tx) {
         _ => return s.lingers = None,
     };
     if s.lingers.is_none_or(|l| l.0 != to) {
-        s.lingers = Some((to, tx.clock() + OPENS));
-        tx.wake_at(tx.clock() + OPENS);
+        let at = s.now(tx) + OPENS;
+        s.lingers = Some((to, at));
+        tx.wake_at(at);
     }
 }
 

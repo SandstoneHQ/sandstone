@@ -168,8 +168,12 @@ pub enum Is {
     Card(u64),
     /// A checkbox of a note, `level` steps in. `from` says which note it is of.
     Task { id: u64, level: u8, from: bool },
+    /// A card of a board in a line, among tasks. `from` says which folder it is of.
+    Todo { note: u64, from: bool },
     /// The name of a note over its tasks, with its folder.
     Name(u64),
+    /// The name of a folder with its colour, over what is in it.
+    Place(crate::spaces::Id, Option<u64>),
     /// Things under each other of which only those are made that can be seen. The plugin's own are in there too, and not among `kids`.
     List(std::sync::Arc<Rows>),
     /// The face of somebody a space is shared with.
@@ -293,6 +297,7 @@ pub struct Rows {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     Task { id: u64, level: u8, from: bool },
+    Todo { note: u64, from: bool },
     /// The name of a note, with so much room above it.
     Name(u64, f32),
     /// Which of the plugin's own it is.
@@ -377,7 +382,8 @@ pub struct Piece {
     /// On a stage: it can be moved by hand.
     pub moves: bool,
     /// On a stage: it can be made larger and smaller at its corner.
-    pub sizes: bool,
+    /// It can be made larger and smaller, and this is the least.
+    pub sizes: Option<[f32; 2]>,
     /// On a stage: it lies under everything, arrows don't go around it, and what is in it moves with it.
     pub behind: bool,
     pub kids: Vec<Piece>,

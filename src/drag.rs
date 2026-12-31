@@ -275,6 +275,7 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         },
         What::Plug(n) => crate::plug::view::dropped(s, n, tx),
         What::Section(id) => if let Some(g) = s.gap { s.move_section(id, g.after) },
+        What::Note(id) if s.drop_day.is_some() => if let Some(day) = s.drop_day { tray::put_card_day(s, id, day, tx) },
         What::Note(id) if s.apps.drop.is_some() => match s.apps.drop.take() {
             Some(Drop::Lane(i, before)) => lanes::put(s, s.apps.over, id, i, before, tx),
             Some(Drop::Day(d)) => calendar::dropped(s, id, d, tx),

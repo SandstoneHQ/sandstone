@@ -141,7 +141,11 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
         Is::Stage { .. } => ears.stage(s, t, p, inner),
         Is::Board { .. } => ears.board(s, t, p, inner),
         Is::Card(n) => ears.card(s, t, *n, inner),
-        Is::Task { .. } | Is::Name(_) => ears.task(s, t, p),
+        Is::Task { .. } | Is::Todo { .. } | Is::Name(_) => ears.task(s, t, p),
+        Is::Place(space, folder) => match ears.place(s, t, (*space, *folder)) {
+            Some((c, name)) => row().min_w(0.0).shrink().gap(8.0).items_center().child(crate::apps::dot(c, 8.0)).child(text(name).font(crate::theme::UI_STRONG).color(t.ink).min_w(0.0).truncate()),
+            None => el(),
+        },
         Is::List(_) => ears.list(s, t, p, inner),
         Is::Person(who) => {
             let size = if p.size > 0.0 { p.size } else { 22.0 };
@@ -315,9 +319,9 @@ pub fn tall(p: &Piece, w: f32) -> f32 {
         Is::Stage { .. } => STAGE,
         Is::Board { .. } => 340.0,
         Is::Card(_) => 84.0,
-        Is::Task { .. } => 38.0,
-        Is::Name(_) => 32.0,
-        Is::List(r) => r.all.iter().take(LISTED).map(|x| match x { Row::Task { .. } => 38.0, Row::Name(_, above) => 32.0 + above, Row::Own(i) => tall(&r.own[*i], w) }).sum::<f32>(),
+        Is::Task { .. } | Is::Todo { .. } => 38.0,
+        Is::Name(_) | Is::Place(..) => 32.0,
+        Is::List(r) => r.all.iter().take(LISTED).map(|x| match x { Row::Task { .. } | Row::Todo { .. } => 38.0, Row::Name(_, above) => 32.0 + above, Row::Own(i) => tall(&r.own[*i], w) }).sum::<f32>(),
         Is::Person(_) => 30.0,
         Is::Wire { .. } | Is::Float(_) | Is::Bar | Is::Lane { .. } | Is::Dates(_) | Is::Entry { .. } => 0.0,
         Is::Month { .. } => crate::apps::calendar::TALL,

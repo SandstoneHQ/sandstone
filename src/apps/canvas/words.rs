@@ -147,7 +147,7 @@ pub fn read(text: &str) -> Vec<Thing> {
         for (r, col) in &cols {
             for (i, n) in col.iter().enumerate() {
                 shapes.push(Thing { id: n.id, pos: 0.0, what: What::Shape {
-                    at: [60.0 + *r as f32 * STEP[0], (top + (h - tall(col.len())) / 2.0 + i as f32 * STEP[1]).round()], key: Some(guess(&n.name)).filter(|s| s.key != "service").unwrap_or_else(|| guess(&n.sub)).key.into(), name: n.name.clone(), sub: n.sub.clone(),
+                    at: [60.0 + *r as f32 * STEP[0], (top + (h - tall(col.len())) / 2.0 + i as f32 * STEP[1]).round()], key: Some(guess(&n.name)).filter(|s| s.key != "service").unwrap_or_else(|| guess(&n.sub)).key.into(), name: n.name.clone(), sub: n.sub.clone(), room: None,
                 } });
             }
         }
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn two_with_the_same_name_stay_two() {
-        let one = |id, x| Thing { id, pos: id as f64, what: What::Shape { at: [x, 0.0], key: "server".into(), name: "Server".into(), sub: String::new() } };
+        let one = |id, x| Thing { id, pos: id as f64, what: What::Shape { at: [x, 0.0], key: "server".into(), name: "Server".into(), sub: String::new(), room: None } };
         let all = [one(1, 0.0), one(2, 300.0), Thing { id: 3, pos: 3.0, what: What::Arrow { from: 1, to: 2, words: String::new(), dash: false, both: false } }];
         assert_eq!(write(&all, |_| None), "Server\nServer 2\n\nServer -> Server 2");
     }

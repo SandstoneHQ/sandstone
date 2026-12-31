@@ -292,7 +292,7 @@ fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> 
         // A finger can't point at a card to see it.
         let (x, y, size, seen) = if wide { (w - 60.0, 0.0, 42.0, 1.0) } else { (w - 47.0, 7.0, 24.0, 0.0) };
         el().absolute(x, y).size(size, size).radius(6.0).center().fill(if seen > 0.0 { Color::TRANSPARENT } else { t.lift }).hover_fill(t.chosen).group_opacity(seen, 1.0)
-            .key(at.key(format_args!("mv{n:x}"))).role("button").label(format!("Move {name} to the next column")).help("Move to the next column")
+            .key(at.key(format_args!("mv{n:x}"))).role("button").label(format!("Move {name} to the next status")).help("Move to the next status")
             .on_press(move |s: &mut App, tx: &mut Tx| put(s, at.block, n, lane + 1, None, tx))
             .child(icon(&icons::RIGHT, if size > 40.0 { 18.0 } else { 15.0 }).color(t.soft))
     });
@@ -307,7 +307,7 @@ fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> 
             .children(foot(s, t, h)),
         Card::Own(_, p) => {
             let Some(ear) = b.ear else { return e };
-            // The way to the next column lies over its corner.
+            // The way to the next status lies over its corner.
             e.child(col().w_full().gap(p.gap).pr(if wide { 28.0 } else { 0.0 }).children(p.kids.iter().map(|k| draw::view(s, t, k, w - 42.0, ear))))
         }
     };

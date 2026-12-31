@@ -131,26 +131,30 @@ pub fn read(text: &str, file: &mut dyn FnMut(&str) -> Shows, words: &dyn Fn(&str
         let at: P = [x, y];
         let (w, h) = (num(&o, "width").unwrap_or(CARD), num(&o, "height").unwrap_or(0.0));
         let hue = str_of(&o, "color").map_or(Hue::Grey, |c| hue(&c));
-        let card = |words: String| What::Card { at, wide: w.clamp(140.0, 900.0), words, hue };
+        let card = |words: String| What::Card { at, wide: w.clamp(80.0, 4000.0), tall: None, words, hue };
         let text = str_of(&o, "text").unwrap_or_default();
         let what = match str_of(&o, "type").as_deref() {
             Some("group") => What::Area { at, size: [w.max(AREA_LEAST[0]), h.max(AREA_LEAST[1])], name: str_of(&o, "label").unwrap_or_default(), hue },
             Some("file") => match file(&str_of(&o, "file").unwrap_or_default()) {
-                Shows::Note(note) => What::Note { at, note },
+                Shows::Note(note) => What::Note { at, note, room: None },
                 Shows::Words(w) => card(w),
             },
             Some("link") => card(str_of(&o, "url").unwrap_or_default()),
             Some("text") => match str_of(&o, "shape") {
                 Some(key) => {
                     let (name, sub) = text.split_once('\n').unwrap_or((&text, ""));
-                    What::Shape { at, key, name: name.into(), sub: sub.into() }
+                    What::Shape { at, key, name: name.into(), sub: sub.into(), room: None }
                 }
                 None => card(if plain { text } else { words(&text) }),
             },
             _ => continue,
         };
         let area = matches!(what, What::Area { .. });
-        let id = add(what);
+        // Drawn larger or smaller than usual, it stays that way. A note is taller with a picture, which isn't known here.
+        let mut t = Thing { id: 0, pos: 0.0, what };
+        let near = |of: P| (of[0] - w).abs() <= 1.0 && (of[1] - h).abs() <= 1.0;
+        if h > 0.0 && !near(t.size(&|_| false)) && !near(t.size(&|_| true)) { t.give(Some([w, h])) }
+        let id = add(t.what);
         if area { areas.insert(id); }
         ids.insert(name, id);
     }
@@ -187,9 +191,9 @@ mod tests {
     fn a_canvas_goes_out_and_comes_back_the_same() {
         let all: Vec<Thing> = [
             What::Area { at: [0.0, 0.0], size: [420.0, 260.0], name: "Ours".into(), hue: Hue::Blue },
-            What::Shape { at: [10.0, -4.0], key: "redis".into(), name: "Redis".into(), sub: "sessions".into() },
-            What::Card { at: [0.0, 300.0], wide: 220.0, words: "**two**\nlines".into(), hue: Hue::Violet },
-            What::Note { at: [1.0, 2.0], note: 77 },
+            What::Shape { at: [10.0, -4.0], key: "redis".into(), name: "Redis".into(), sub: "sessions".into(), room: None },
+            What::Card { at: [0.0, 300.0], wide: 220.0, tall: None, words: "**two**\nlines".into(), hue: Hue::Violet },
+            What::Note { at: [1.0, 2.0], note: 77, room: None },
             What::Arrow { from: 2, to: 3, words: "saves".into(), dash: true, both: false },
             What::Arrow { from: 3, to: 4, words: String::new(), dash: false, both: true },
             What::Pen { line: vec![[1.0, 2.0], [3.0, 4.5]] },
@@ -220,9 +224,10 @@ mod tests {
         let what: Vec<What> = all.into_iter().map(|t| t.what).collect();
         assert_eq!(what, [
             What::Area { at: [-20.0, -40.0], size: [900.0, 500.0], name: "Plan".into(), hue: Hue::Blue },
-            What::Card { at: [0.0, 0.0], wide: 250.0, words: "Buy seeds".into(), hue: Hue::Yellow },
-            What::Note { at: [400.0, 0.0], note: 5 },
-            What::Card { at: [0.0, 200.0], wide: 400.0, words: "https://example.com".into(), hue: Hue::Grey },
+            What::Card { at: [0.0, 0.0], wide: 250.0, tall: Some(60.0), words: "Buy seeds".into(), hue: Hue::Yellow },
+            // As large as it was drawn there.
+            What::Note { at: [400.0, 0.0], note: 5, room: Some([400.0, 400.0]) },
+            What::Card { at: [0.0, 200.0], wide: 400.0, tall: Some(400.0), words: "https://example.com".into(), hue: Hue::Grey },
             What::Arrow { from: 2, to: 3, words: "in".into(), dash: false, both: false },
             What::Arrow { from: 4, to: 3, words: String::new(), dash: false, both: false },
         ]);

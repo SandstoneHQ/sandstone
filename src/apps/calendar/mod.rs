@@ -280,6 +280,13 @@ fn next<'a>(s: &'a App, p: &'a Piece, ear: &'a Ear, most: usize) -> Vec<(i64, It
     out
 }
 
+/// The Inbox and the folders of the open space, as the sidebar has them.
+pub(crate) fn order(s: &App) -> Vec<Place> {
+    s.shown_spaces().into_iter().flat_map(|space| {
+        std::iter::once((space, None)).chain(s.tree_in(space, true).into_iter().map(move |(f, _)| (s.kept_in(Some(f), space), Some(f))))
+    }).collect()
+}
+
 /// The folders and Inboxes of the open space that have notes with a day, or tasks with one, as the sidebar has them.
 pub fn places(s: &App, may: impl Fn(Place) -> bool) -> Vec<(Place, bool, bool)> {
     let to_do: HashSet<u64> = s.apps.tasks.all.iter().filter(|t| tasks::plan_in(t.data.kind).day.is_some()).map(|t| t.note).collect();
@@ -288,9 +295,7 @@ pub fn places(s: &App, may: impl Fn(Place) -> bool) -> Vec<(Place, bool, bool)> 
         let (a, b) = (h.date.is_some(), to_do.contains(&h.id));
         if a || b { let x = have.entry((h.space, h.folder)).or_default(); *x = (x.0 || a, x.1 || b) }
     }
-    s.shown_spaces().into_iter().flat_map(|space| {
-        std::iter::once((space, None)).chain(s.tree_in(space, true).into_iter().map(move |(f, _)| (s.kept_in(Some(f), space), Some(f))))
-    }).filter_map(|p| have.get(&p).filter(|_| may(p)).map(|x| (p, x.0, x.1))).collect()
+    order(s).into_iter().filter_map(|p| have.get(&p).filter(|_| may(p)).map(|x| (p, x.0, x.1))).collect()
 }
 
 /// Gives a dragged note another day, at the same time.

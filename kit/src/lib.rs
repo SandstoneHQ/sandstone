@@ -48,12 +48,12 @@ pub mod testing;
 pub use day::Day;
 pub use json::Json;
 pub use keep::keep;
-pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon, ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, ring, row, rule, shape, sign, small, space, stage, table, task, text, title, tool, wire};
+pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon, ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape, sign, small, space, stage, table, task, text, title, todo, tool, wire};
 
 /// What something that can be refused gives. The words say why, for the person.
 pub type Answer<T> = Result<T, String>;
 
-pub trait Plugin: Sized + 'static {
+pub trait Plugin: std::marker::Sized + 'static {
     /// When Sandstone opens, or when somebody added the plugin.
     fn start(app: &mut App) -> Self;
 
@@ -82,8 +82,10 @@ pub enum Event<'a> {
     Pulled { from: &'a str, x: f32, y: f32 },
     /// A double press on an empty place of a stage.
     Place { x: f32, y: f32 },
-    /// Something on a stage has another size now.
-    Sized { key: &'a str, w: f32, h: f32 },
+    /// Things on a stage have another size now. Pulled at the left or the top they are somewhere else too.
+    Sized(&'a [Sized]),
+    /// A double press on a side of these on a stage: they should have their usual size again.
+    Usual(&'a [String]),
     /// A line was drawn by hand on a stage with [`Piece::pen`].
     Drawn(&'a [(f32, f32)]),
     /// A double press on this thing on a stage, or Return on it. The usual answer is a [`field`] in it.
@@ -152,6 +154,16 @@ pub struct Moved {
     pub key: String,
     pub x: f32,
     pub y: f32,
+}
+
+/// Something on a stage with another size, and where its upper left corner is now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sized {
+    pub key: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
 }
 
 /// Sandstone, as a plugin sees it.
@@ -297,6 +309,24 @@ pub struct Task {
     /// It was ticked a moment ago on the page that is open. Leave it where it is until the page is opened again, so that nothing jumps
     /// away under the pointer.
     pub just_ticked: bool,
+    /// Only from [`App::work_in`]: it is a card of a board, and its id is that of its note. Draw it with [`todo`].
+    pub card: bool,
+    /// Only from [`App::work_in`]: whom it is for, by the ids for [`person`]. Whoever looks at it comes first.
+    pub people: Vec<String>,
+    /// Only from [`App::work_in`]: the id of the folder or Inbox of its note, for [`place`].
+    pub place: String,
+}
+
+/// A line of [`App::work_in`]. What isn't there is a dash.
+fn read_work(t: &Json) -> Task {
+    let mut w = t.str().split(' ');
+    let mut next = || w.next().filter(|x| *x != "-").unwrap_or_default();
+    let (id, note, level, is) = (next().to_owned(), next().to_owned(), next().parse().unwrap_or(0), next());
+    let is = |c: char| is.contains(c);
+    Task {
+        id, note, level, card: is('c'), done: is('d'), just_ticked: is('j'), late: is('l'), mine: !is('t'), given: is('g'), day: next().parse().ok().map(Day), minute: next().parse().ok(), part_of: next().into(),
+        people: next().split(',').filter(|p| !p.is_empty()).map(str::to_owned).collect(), place: next().into(), ..Task::default()
+    }
 }
 
 fn read_task(t: &Json) -> Task {
@@ -312,7 +342,7 @@ fn read_task(t: &Json) -> Task {
     let s = |k: &str| t.get(k).str().to_owned();
     Task {
         id: s("id"), note: s("note"), note_title: s("note_title"), text: s("text"), done: t.get("done").is(), day: Day::parse(t.get("day").str()), minute: minute(t.get("time")),
-        level: t.get("level").num() as u32, part_of: s("part_of"), mine: !t.get("theirs").is(), given: t.get("given").is(), late: t.get("late").is(), just_ticked: t.get("ticked").is(),
+        level: t.get("level").num() as u32, part_of: s("part_of"), mine: !t.get("theirs").is(), given: t.get("given").is(), late: t.get("late").is(), just_ticked: t.get("ticked").is(), ..Task::default()
     }
 }
 
@@ -406,9 +436,12 @@ pub struct Thing {
     pub hue: String,
     pub x: f32,
     pub y: f32,
-    /// Cards have a width and areas a size of their own. The others are as large as what is in them.
+    /// How large it is now. For an area this is its size. For the others see `own`.
     pub w: f32,
     pub h: f32,
+    /// The width and height that somebody gave it. Without them a shape, a card and a note are as large as what is in them
+    /// needs, and `w` and `h` say how large that is.
+    pub own: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -433,7 +466,8 @@ impl std::hash::Hash for Thing {
 
 impl Thing {
     fn json(&self) -> Json {
-        let j = Json::map().with("id", &self.id).with("words", &self.words).with("more", &self.more).with("hue", &self.hue).with("x", self.x).with("y", self.y).with("w", self.w).with("h", self.h);
+        let j = Json::map().with("id", &self.id).with("words", &self.words).with("more", &self.more).with("hue", &self.hue).with("x", self.x).with("y", self.y).with("w", self.w).with("h", self.h)
+            .with("own", self.own.map_or_else(|| Json::List(Vec::new()), |(w, h)| Json::from(vec![w, h])));
         match &self.is {
             Kind::Card => j.with("is", "card"),
             Kind::Shape(s) => j.with("is", "shape").with("sign", s),
@@ -454,7 +488,8 @@ impl Thing {
             "arrow" => Kind::Arrow { from: s("from"), to: s("to"), dash: j.get("dash").is(), both: j.get("both").is() },
             _ => Kind::Card,
         };
-        Thing { id: s("id"), is, words: s("words"), more: s("more"), hue: s("hue"), x: n("x"), y: n("y"), w: n("w"), h: n("h"), gone: j.get("gone").is(), picture: j.get("picture").is() }
+        Thing { id: s("id"), is, words: s("words"), more: s("more"), hue: s("hue"), x: n("x"), y: n("y"), w: n("w"), h: n("h"), gone: j.get("gone").is(), picture: j.get("picture").is(),
+            own: Some(j.get("own").list()).filter(|l| l.len() == 2).map(|l| (l[0].num() as f32, l[1].num() as f32)) }
     }
 
     /// Moves it there. A line drawn by hand goes with all of its points.
@@ -551,7 +586,17 @@ impl App {
 
     /// Signs and logos whose names have these words, for [`sign`]: what to call them, and their names.
     pub fn signs(&self, words: &str) -> Vec<(String, String)> {
-        self.ask("signs", Json::map().with("words", words)).map(|l| l.list().iter().map(|s| (s.at(0).str().to_owned(), s.at(1).str().to_owned())).collect()).unwrap_or_default()
+        self.signs_in("", words)
+    }
+
+    /// The names of the groups they are in, such as `Logos`.
+    pub fn sign_groups(&self) -> Vec<String> {
+        self.ask("sign_groups", Json::map()).map(|l| l.list().iter().map(|s| s.str().to_owned()).collect()).unwrap_or_default()
+    }
+
+    /// Those of one group, up to 240 of them.
+    pub fn signs_in(&self, group: &str, words: &str) -> Vec<(String, String)> {
+        self.ask("signs", Json::map().with("words", words).with("group", group)).map(|l| l.list().iter().map(|s| (s.at(0).str().to_owned(), s.at(1).str().to_owned())).collect()).unwrap_or_default()
     }
 
     fn list<T: Clone + 'static>(&self, what: &str, with: Json, read: impl Fn(&Json) -> T) -> Answer<Vec<T>> {
@@ -747,6 +792,12 @@ impl App {
     /// the parts of something that is still open and what was [ticked just now](Task::just_ticked).
     pub fn tasks_in(&self, folder: &str, done: bool) -> Answer<Rc<Vec<Task>>> {
         self.shared("tasks", Json::map().with("folder", folder).with("done", done), read_task)
+    }
+
+    /// The same with the cards of boards that are something to do: somebody has them, or they have a due date. They come folder by folder as
+    /// in the sidebar, and each says [whom it is for](Task::people) and [where it is](Task::place).
+    pub fn work_in(&self, folder: &str, done: bool) -> Answer<Rc<Vec<Task>>> {
+        self.shared("tasks", Json::map().with("folder", folder).with("done", done).with("cards", true), read_work)
     }
 
     /// Notes and tasks that have a day, on these days, for a [`month`] of [`dates`]. Of a folder and what is in it, or of all when
@@ -947,6 +998,7 @@ pub fn heard<P: Plugin>(it: &mut Option<P>, m: &Json) -> Json {
     let keys = ids(m.get("list"));
     let line = if m.get("is").str() == "drawn" { pairs(m.get("list")) } else { Vec::new() };
     let moved: Vec<Moved> = m.get("list").list().iter().map(|x| Moved { key: x.get("key").str().into(), x: x.get("x").num() as f32, y: x.get("y").num() as f32 }).collect();
+    let sized: Vec<Sized> = if m.get("is").str() == "sized" { m.get("list").list().iter().map(|x| { let n = |k: &str| x.get(k).num() as f32; Sized { key: x.get("key").str().into(), x: n("x"), y: n("y"), w: n("w"), h: n("h") } }).collect() } else { Vec::new() };
     let e = match m.get("is").str() {
         "draw" => {
             keep::begins(&app.place, app.now.get("day"), m.get("again").is());
@@ -967,7 +1019,8 @@ pub fn heard<P: Plugin>(it: &mut Option<P>, m: &Json) -> Json {
         "place" => Event::Place { x: m.get("x").num() as f32, y: m.get("y").num() as f32 },
         "chosen" => Event::Chosen(&keys),
         "remove" => Event::Remove(&keys),
-        "sized" => Event::Sized { key: what, w: m.get("w").num() as f32, h: m.get("h").num() as f32 },
+        "sized" => Event::Sized(&sized),
+        "usual" => Event::Usual(&keys),
         "drawn" => Event::Drawn(&line),
         "enter" => Event::Enter(what),
         "copy" => Event::Copy(&keys),

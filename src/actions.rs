@@ -172,8 +172,8 @@ pub static ALL: &[Action] = &[
     }),
     new(Kanban, "kanban_read", "Open Board", "g k", "", Some(&icons::KANBAN), |s, tx| yes(s.open_app(Id::Kanban, tx))),
     new(Kanban, "kanban_add", "New card", "n", "", None, lanes::add_here),
-    new(Kanban, "kanban_move", "Move card to the next column", "shift+l", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::shift(s, id, 1, tx))),
-    new(Kanban, "kanban_back", "Move card to the column before", "shift+h", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::shift(s, id, -1, tx))),
+    new(Kanban, "kanban_move", "Move card to the next status", "shift+l", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::shift(s, id, 1, tx))),
+    new(Kanban, "kanban_back", "Move card to the status before", "shift+h", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::shift(s, id, -1, tx))),
     new(Kanban, "kanban_up", "Move card up", "shift+k", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::order(s, id, -1, tx))),
     new(Kanban, "kanban_down", "Move card down", "shift+j", "", None, |s, tx| card(s, tx).is_some_and(|id| lanes::order(s, id, 1, tx))),
     new(Calendar, "calendar_read", "Open Calendar", "g c", "", Some(&icons::CALENDAR), |s, tx| yes(s.open_app(Id::Calendar, tx))),
@@ -422,7 +422,7 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if open || keys::free(&k) || !s.keys.leads(&k) {
             return false;
         }
-        let until = tx.clock() + WAIT;
+        let until = s.now(tx) + WAIT;
         s.seq = Some(Seq { keys: k, shown: false, until });
         tx.wake_at(until);
         return true;

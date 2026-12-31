@@ -252,18 +252,18 @@ fn canvases(store: &mut Sqlite) {
 /// The ground floor can stand somewhere else, for a picture of a phone.
 fn drawn([x, y]: [f32; 2]) -> Vec<crate::apps::canvas::Thing> {
     use crate::apps::canvas::{Hue, Thing, What};
-    let card = |x, y, wide, words: &str, hue| What::Card { at: [x, y], wide, words: words.into(), hue };
+    let card = |x, y, wide, words: &str, hue| What::Card { at: [x, y], wide, tall: None, words: words.into(), hue };
     let arrow = |from, to, words: &str, dash| What::Arrow { from, to, words: words.into(), dash, both: false };
     let tower = [
         What::Area { at: [40.0, 40.0], size: [620.0, 430.0], name: "Outside".into(), hue: Hue::Blue },
         What::Area { at: [760.0 + x, 40.0 + y], size: [330.0, 430.0], name: "Ground floor".into(), hue: Hue::Green },
-        What::Note { at: [70.0, 104.0], note: 100 },
-        What::Note { at: [70.0, 330.0], note: 101 },
+        What::Note { at: [70.0, 104.0], note: 100, room: None },
+        What::Note { at: [70.0, 330.0], note: 101, room: None },
         card(400.0, 108.0, 220.0, "The darker bronze. It keeps its colour in the rain.", Hue::Yellow),
         card(400.0, 334.0, 220.0, "45 mm frame, or the line of the old windows goes", Hue::Red),
-        What::Note { at: [800.0 + x, 104.0 + y], note: 103 },
+        What::Note { at: [800.0 + x, 104.0 + y], note: 103, room: None },
         card(800.0 + x, 334.0 + y, 220.0, "Who draws the extract duct?", Hue::Violet),
-        What::Shape { at: [1200.0 + x, 118.0 + y], key: "approve".into(), name: "City planner".into(), sub: "Before the 10th".into() },
+        What::Shape { at: [1200.0 + x, 118.0 + y], key: "approve".into(), name: "City planner".into(), sub: "Before the 10th".into(), room: None },
         arrow(3, 5, "", false),
         arrow(4, 6, "", false),
         arrow(7, 8, "", true),
@@ -991,6 +991,27 @@ fn canvas_does(s: &mut App, id: u64, does: &str) {
     });
 }
 
+/// Things that somebody made larger and smaller, on the first canvas instead of what is there, with one of them chosen.
+fn sized(s: &mut App, one: &str) {
+    canvas(s, 900, |_| {});
+    use crate::apps::canvas::{Hue, Thing, What};
+    let shape = |x, y, key: &str, name: &str, sub: &str, room| What::Shape { at: [x, y], key: key.into(), name: name.into(), sub: sub.into(), room };
+    let all = [
+        shape(60.0, 60.0, "bun", "Bun", "", Some([336.0, 190.0])),
+        What::Card { at: [480.0, 60.0], wide: 336.0, tall: Some(190.0), words: "Emit the result\nSave the suggestions and post the event. It is pinned to the message that ended the interview.".into(), hue: Hue::Violet },
+        shape(60.0, 330.0, "icon-rocket", "Launch", "On Thursday", None),
+        shape(320.0, 330.0, "logo-notion", "Notion", "", Some([110.0, 48.0])),
+        shape(480.0, 330.0, "icon-coffee", "A longer name that needs more than one line", "And a line under it", Some([200.0, 220.0])),
+        What::Note { at: [720.0, 330.0], note: 100, room: Some([200.0, 280.0]) },
+        What::Note { at: [60.0, 440.0], note: 101, room: Some([360.0, 90.0]) },
+        What::Arrow { from: 40, to: 41, words: String::new(), dash: false, both: false },
+    ].into_iter().enumerate().map(|(i, what)| Thing { id: 40 + i as u64, pos: i as f64, what }).collect::<Vec<_>>();
+    s.saver.settle(std::time::Duration::from_secs(5));
+    let was = s.saver.hand().things(900).expect("the canvas of the building");
+    crate::apps::canvas::from_agent(s, 900, &was, &all);
+    plug::tell_all(s, plug::of_app(Id::Canvas).unwrap_or_default(), None, "chosen", vec![("list".into(), rune_json::Value::from(vec![rune_json::Value::from(one)]))], 0.0);
+}
+
 /// Canvases that were asked for.
 fn came(s: &mut App) {
     s.saver.settle(std::time::Duration::from_secs(5));
@@ -1323,6 +1344,9 @@ pub const SCENES: &[Scene] = &[
     ("light-calendar-new", |s| { light(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("dark-calendar-new", |s| { dark(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("light-calendar-shown", |s| { light(s); page(s, Page::One(Id::Calendar)); s.menu = Some(Menu::Shown { of: plug::num("calendar.sandstone"), at: At::Key("folders-shown".into()) }) }),
+    ("light-tasks-team", |s| { light(s); plans(s, false) }),
+    ("dark-tasks-team", |s| { dark(s); plans(s, false) }),
+    ("light-tasks-folder", |s| { light(s); plans(s, false); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "by folder")], 0.0) }),
     ("light-tasks", |s| { light(s); page(s, Page::One(Id::Tasks)) }),
     ("dark-tasks", |s| { dark(s); page(s, Page::One(Id::Tasks)); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "done")], 0.0) }),
     ("light-plans", |s| { light(s); plans(s, false) }),
@@ -1367,6 +1391,10 @@ pub const SCENES: &[Scene] = &[
     ("dark-canvas-tower", |s| { dark(s); canvas_does(s, 900, "choose 9") }),
     ("light-canvas-shapes", |s| { light(s); canvas_does(s, 901, "shape") }),
     ("dark-canvas-shapes", |s| { dark(s); canvas_does(s, 901, "shape") }),
+    ("light-canvas-sizes", |s| { light(s); sized(s, "28") }),
+    ("dark-canvas-sizes", |s| { dark(s); sized(s, "28") }),
+    ("light-canvas-sizes-small", |s| { light(s); sized(s, "2c") }),
+    ("light-canvas-icons", |s| { light(s); canvas_does(s, 900, "shape"); plug::tell(s, plug::of_app(Id::Canvas).unwrap_or_default(), None, "press", &[("what", "group Nature and food")], 0.0) }),
     ("light-canvas-arrow", |s| { light(s); canvas_does(s, 900, "choose d") }),
     ("light-canvas-area", |s| { light(s); canvas_does(s, 900, "choose 2") }),
     ("light-canvas-link", |s| { light(s); canvas_does(s, 900, "choose 9"); plug::command(s, plug::num("canvas.sandstone"), "link", &mut Tx::default()) }),

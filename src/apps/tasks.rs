@@ -8,6 +8,7 @@ use rune::{El, Tx, col, el, icon, row, text};
 use crate::app::App;
 use crate::doc::{Changes, Data, Kind, new_id};
 use crate::library::title;
+use crate::stage::Stage;
 use crate::plan::{self, Now, Plan, Stands, Who};
 use crate::popup::At;
 use crate::store::{Head, Save, Write};
@@ -59,6 +60,8 @@ pub struct Tasks {
     asked_turn: u64,
     /// They stay where they are until the page is opened again, so that nothing jumps away under the pointer.
     held: HashMap<u64, Held>,
+    /// The same for cards of a board: the column each was in, and its place there.
+    cards: HashMap<u64, (Option<String>, f64)>,
     presses: u64,
 }
 
@@ -319,6 +322,8 @@ pub(crate) struct Told {
     pub late: bool,
     pub theirs: bool,
     pub given: bool,
+    /// Whom it is for.
+    pub who: Vec<i64>,
     pub text: String,
 }
 
@@ -343,6 +348,7 @@ pub(crate) fn told(s: &App, has: impl Fn(u64) -> bool, all: bool, words: bool, h
         Some(Told {
             id: t.data.id, note: t.note, of: x.root.filter(|r| *r != i).map(|r| k.all[r].data.id), day: p.due(now.day()), minute: p.minute.filter(|_| own), level: x.level,
             done, held, late: own && !done && matches!(p.stands(now), Stands::Late(_)), theirs: x.who != Who::default() && !x.who.contains(&me), given: x.who != Who::default(),
+            who: x.who.iter().copied().filter(|p| *p != 0).collect(),
             text: if words { t.data.text.clone() } else { String::new() },
         })
     }).collect()
@@ -515,6 +521,7 @@ pub fn plan_here(s: &mut App, tx: &mut Tx) -> bool {
 
 /// Forgets what was ticked a moment ago.
 pub fn opened(s: &mut App) {
+    s.apps.tasks.cards.clear();
     if s.apps.tasks.held.is_empty() { return }
     s.apps.tasks.held.clear();
     let now = s.wall();
@@ -522,6 +529,50 @@ pub fn opened(s: &mut App) {
 }
 
 // Drawing.
+
+/// A card of a board that is something to do: somebody has it, or it has a due date. The rest of a board is only on it.
+pub(crate) struct Card {
+    pub id: u64,
+    pub day: Option<i32>,
+    pub minute: Option<u16>,
+    pub done: bool,
+    pub held: bool,
+    pub late: bool,
+    pub who: Vec<i64>,
+}
+
+pub(crate) fn cards(s: &App, has: impl Fn(u64) -> bool, all: bool, here: bool) -> Vec<Card> {
+    s.notes.iter().filter(|h| h.trashed.is_none() && h.status.is_some() && has(h.id)).filter_map(|h| {
+        let who = crate::given::on(s, h);
+        if who.is_empty() && h.date.is_none() { return None }
+        let done = s.column(h)?.stage == Stage::Done;
+        let held = here && s.apps.tasks.cards.contains_key(&h.id);
+        if done && !all && !held { return None }
+        Some(Card { id: h.id, day: h.date.and_then(|d| i32::try_from(d.day).ok()), minute: h.date.and_then(|d| d.minute), done, held, late: crate::details::late(s, h), who })
+    }).collect()
+}
+
+/// Puts a card in the Done column of its board. A second press puts it back where it was.
+pub fn tick_card(s: &mut App, id: u64, tx: &mut Tx) {
+    if s.note(id).is_some_and(|h| !s.may_edit(h)) { return s.refuse() }
+    if let Some((status, place)) = s.apps.tasks.cards.remove(&id) {
+        s.place(id, |h| (h.status, h.place) = (status.clone(), place));
+        return s.relist();
+    }
+    let Some(h) = s.note(id) else { return };
+    let all = s.columns(h.folder);
+    let done = s.column(h).is_some_and(|c| c.stage == Stage::Done);
+    // One that is done already goes back to the start.
+    let to = if done { all.iter().find(|c| c.stage != Stage::Done) } else { all.iter().rfind(|c| c.stage == Stage::Done) };
+    let Some(to) = to.map(|c| c.id.clone()) else {
+        let words = format!("The board of {} has no status that counts as done", s.folder_name(h.folder));
+        return s.say(words, None, tx);
+    };
+    let (was, place) = ((h.status.clone(), h.place), super::kanban::last_place(s, h.folder, &to));
+    s.place(id, |h| (h.status, h.place) = (Some(to.clone()), place));
+    s.apps.tasks.cards.insert(id, was);
+    s.relist();
+}
 
 /// The name of the note over what is in it.
 pub(crate) fn head_h(t: Theme) -> f32 {
@@ -593,9 +644,44 @@ pub(crate) fn one(s: &App, t: Theme, i: usize, level: u8, named: bool, live: boo
     let whole = if under {
         col().w_full().pl(pad).child(r.w_full().pb(0.0).min_h(0.0)).child(beside.pl(22.0).pb(6.0).children(end).children(place))
     } else {
-        row().w_full().pl(pad).gap(8.0).items_start().child(r).child(beside.h(t.tall(ROW)).children(place).children(end))
+        row().w_full().pl(pad).gap(8.0).items_start().child(r).child(if p.planned() { beside.h(t.tall(ROW)).children(place).children(end) } else { beside.h(t.tall(ROW)).children(end).children(place) })
     };
     col().w_full().hover_group_pointer().opacity(if crate::tray::holds(s, id) { 0.4 } else { 1.0 }).child(whole).child(ui::hair(t))
+}
+
+/// A card among the tasks: a box, its title, its column, its day and its people. `named` says which folder it is of.
+pub(crate) fn card(s: &App, t: Theme, h: &Head, named: bool, live: bool) -> El {
+    let (id, Some(c)) = (h.id, s.column(h)) else { return el() };
+    let (on, late, words) = (c.stage == Stage::Done, crate::details::late(s, h), title(h).to_owned());
+    let b = el().size(17.0, 17.0).radius(6.0).center();
+    let b = if on { b.fill(t.ink).child(icon(&icons::CHECK, 12.0).color(t.paper)) } else { b.border(1.5, t.soft) };
+    let b = if live {
+        let reach = if t.phone { 14.0 } else { 6.0 };
+        el().size(17.0, 17.0).child(b).child(el().key(format!("done{id:x}")).absolute(-reach, -reach).size(17.0 + 2.0 * reach, 17.0 + 2.0 * reach).radius(8.0).hover_fill(t.ink.alpha(0.05))
+            .cursor(rune::Cursor::Pointer).role("checkbox").label(words.clone()).checked(on).focusable(true).focus_ring(2.0, -2.0, t.ink).preserve_focus_on_press(true)
+            .on_press(move |s: &mut App, tx: &mut Tx| tick_card(s, id, tx)))
+    } else { b };
+    let r = row().key(format!("card{id:x}")).grow(1.0).min_w(0.0).min_h(t.tall(ROW)).py(if t.phone { 11.0 } else { 8.0 }).gap(11.0).items_start()
+        .child(el().pt(3.0).child(b)).child(text(words.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap().grow(1.0));
+    let r = if live {
+        r.radius(4.0).cursor(rune::Cursor::Pointer).hover_fill(t.wash).role("button").label(format!("Open {words}")).focusable(true).focus_ring(2.0, -1.0, t.ink)
+            .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
+    } else { r };
+    let r = if live && s.may_edit(h) { crate::drag::source(t, r, crate::drag::What::Note(id), move |_| words.clone()) } else { r };
+    let place = named.then(|| text(s.folder_name(h.folder).to_owned()).font(theme::UI_SMALL).color(t.soft).max_w(160.0).truncate());
+    let column = row().h(24.0).shrink_by(0.0).px(8.0).gap(6.0).items_center().radius(6.0).fill(t.wash).child(crate::stage::ring(c.stage, 12.0, t))
+        .child(text(c.name.clone()).font(theme::UI_SMALL).color(t.ink).max_w(120.0).truncate()).help(format!("Status {}", c.name));
+    let date = h.date.map(|d| if late { text(crate::details::late_words(s, d)).font(theme::UI_SMALL).color(t.red) }
+        else { text(crate::when::date_words(d, crate::when::today(s.offset))).font(theme::UI_SMALL).color(t.soft) }.shrink_by(0.0).help("Due date"));
+    let who = crate::given::on(s, h);
+    let faces = (!who.is_empty()).then(|| crate::given::faces(s, t, t.paper, &who, 20.0, 3).shrink_by(0.0).help(who.iter().map(|p| s.called(*p)).collect::<Vec<_>>().join(", ")));
+    let beside = row().gap(10.0).items_center().min_w(0.0);
+    let whole = if t.phone {
+        col().w_full().child(r.w_full().pb(0.0).min_h(0.0)).child(beside.w_full().flex_wrap().pl(28.0).pt(5.0).pb(11.0).child(column).children(date).children(place).children(faces))
+    } else {
+        row().w_full().gap(10.0).items_start().child(r).child(beside.h(t.tall(ROW)).pr(6.0).children(place).child(column).children(date).children(faces))
+    };
+    col().w_full().opacity(if s.hand.as_ref().is_some_and(|h| !h.still && h.what == crate::drag::What::Note(id)) { 0.4 } else { 1.0 }).child(whole).child(ui::hair(t))
 }
 
 /// A task that is still to do, or that was ticked here a moment ago.

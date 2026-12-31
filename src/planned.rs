@@ -164,8 +164,8 @@ pub fn beside(s: &App, t: Theme, block: u64, p: &Plan, on: bool, long: bool) -> 
         let when = when::short(at, now.at, now.offset);
         let said = if who == 0 || s.is_me(who) { when.clone() } else { format!("{}, {when}", s.called(who)) };
         // A long name leaves the room to the task.
-        let name = (who != 0 && !s.is_me(who)).then(|| ui::small(t, s.called(who)).truncate().shrink_by(0.0).max_w(if t.phone { 90.0 } else { 160.0 }));
-        return Some(row().key(format!("did{block:x}")).h(t.tall(26.0)).items_center().shrink_by(0.0).label(said).gap(5.0).children(name).child(ui::small(t, when)));
+        let name = (who != 0 && !s.is_me(who)).then(|| ui::small(t, s.called(who)).truncate().shrink_by(0.0).max_w(if t.phone { 90.0 } else { 130.0 }));
+        return Some(row().key(format!("did{block:x}")).h(t.tall(26.0)).px(6.0).items_center().shrink_by(0.0).label(said).gap(5.0).children(name).child(ui::small(t, when)));
     }
     if !p.planned() {
         return None;

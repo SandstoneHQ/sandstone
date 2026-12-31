@@ -173,7 +173,6 @@ fn show(p: &mut Page, name: &str, bytes: &[u8]) {
     p.rt.invalidate();
     p.frames(2);
     p.click(&format!("pic{id:x}"));
-    p.click("file-open");
     settle(p);
 }
 
@@ -295,7 +294,6 @@ fn a_file_that_is_not_here_says_so() {
     let mut p = window();
     let id = p.rt.state.doc.blocks()[2].id;
     p.click(&format!("pic{id:x}"));
-    p.click("file-open");
     settle(&mut p);
     assert!(on_screen(&p, "is not on this device"), "{:?}", p.rt.elements().iter().filter_map(|e| e.text.clone()).collect::<Vec<_>>());
     assert!(p.rt.find("see-open").is_none());

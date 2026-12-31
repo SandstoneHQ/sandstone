@@ -87,7 +87,7 @@ pub fn put(s: &mut App, folder: Option<u64>, id: u64, lane: usize, before: Optio
     let b = board(s, folder);
     let (Some(h), Some(l)) = (s.note(id), b.lanes.get(lane)) else { return };
     let Some(to) = stands_for(s, h, &l.column) else {
-        let words = format!("{} has no column for {}", s.folder_name(h.folder), l.column.name);
+        let words = format!("{} has no status for {}", s.folder_name(h.folder), l.column.name);
         return s.say(words, None, tx);
     };
     let was = b.lanes.iter().position(|l| l.cards.iter().any(|c| c.id == id));
@@ -164,7 +164,7 @@ pub fn set_columns(s: &mut App, folder: u64, now: Vec<Column>, tx: &mut Tx) {
     let Some(first) = old.iter().find(|c| gone.contains_key(&c.id)) else { return };
     let notes = s.place_many(|h| cards.contains_key(&h.id), |h| h.status = cards.get(&h.id).cloned());
     s.relist();
-    let (name, to) = (if gone.len() == 1 { first.name.clone() } else { format!("{} columns", gone.len()) }, &gone[&first.id].name);
+    let (name, to) = (if gone.len() == 1 { first.name.clone() } else { format!("{} statuses", gone.len()) }, &gone[&first.id].name);
     let words = match notes.len() {
         0 => format!("{name} removed"),
         1 => format!("{name} removed. Its card is in {to}"),

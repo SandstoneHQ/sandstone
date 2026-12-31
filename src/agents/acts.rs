@@ -79,15 +79,15 @@ pub static ALL: &[Tool] = &[
         tells: "Every space and folder you may see, how many notes are in each, and what you may do there. A good first call.", takes: "", needs: &[] },
     Tool { id: "folders_create", name: "New folder", line: "Make a folder inside another", app: None, changes: true,
         tells: "Make a folder, in another folder or at the top of a space.", takes: r#""name":{"type":"string"},"in":{"type":"string","description":"The folder or space it goes in. Personal if you leave it out"}"#, needs: &["name"] },
-    Tool { id: "kanban_read", name: "Look at Board", line: "The columns of a folder and the cards in them", app: Some(Id::Kanban), changes: false,
+    Tool { id: "kanban_read", name: "Look at Board", line: "The statuses of a folder and the cards in them", app: Some(Id::Kanban), changes: false,
         tells: "The board of a folder: its columns in order, and the notes that are cards in them.", takes: r#""folder":{"type":"string"}"#, needs: &["folder"] },
-    Tool { id: "kanban_add", name: "New card", line: "Make a card in a column", app: Some(Id::Kanban), changes: true,
+    Tool { id: "kanban_add", name: "New card", line: "Make a card with a status", app: Some(Id::Kanban), changes: true,
         tells: "Make a note that is a card on the board of a folder. It goes last in its column.",
         takes: r#""folder":{"type":"string"},"column":{"type":"string","description":"The first one if you leave it out"},"title":{"type":"string"},"text":{"type":"string","description":"Markdown"}"#, needs: &["folder", "title"] },
-    Tool { id: "kanban_move", name: "Move a card", line: "Put cards in another column, or in another place in it", app: Some(Id::Kanban), changes: true,
+    Tool { id: "kanban_move", name: "Move a card", line: "Give cards another status, or another place under it", app: Some(Id::Kanban), changes: true,
         tells: "Put notes in a column of the board of the folder they are in. They go last there, or above the card `before`.",
         takes: r#"$notes,"column":{"type":"string"},"before":{"type":"string","description":"The id of a card in that column"}"#, needs: &["notes", "column"] },
-    Tool { id: "kanban_columns", name: "Change columns", line: "Add, rename, reorder or remove a column. No card is lost", app: Some(Id::Kanban), changes: true,
+    Tool { id: "kanban_columns", name: "Change statuses", line: "Add, rename, reorder or remove a status. No card is lost", app: Some(Id::Kanban), changes: true,
         tells: "Set the columns of a folder's board: all their names, in order. A name that is missing removes that column, and its cards go to the one beside it. Give new names of columns that stay in `rename`, as old name to new name.",
         takes: r#""folder":{"type":"string"},"columns":{"type":"array","items":{"type":"string"}},"rename":{"type":"object","additionalProperties":{"type":"string"}}"#, needs: &["folder", "columns"] },
     Tool { id: "calendar_read", name: "Look at Calendar", line: "Notes with a date, between two days", app: Some(Id::Calendar), changes: false,
@@ -1304,8 +1304,8 @@ fn set_columns(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
     for p in places(s, &ids) { if !spots.contains(&p) { spots.push(p) } }
     let mut ops = vec![Op::Columns { folder: f, was: folder.columns.clone(), now: Some(new) }];
     ops.extend(cards.into_iter().map(|(id, was, now)| Op::Head { id, was, now }));
-    let did = format!("Changed the columns of {}", folder.name);
-    Ok(Plan { wants: format!("change the columns of {}", folder.name), says: format!("Done. {did}"), did, spots, show: few(show), ops, ..Plan::default() })
+    let did = format!("Changed the statuses of {}", folder.name);
+    Ok(Plan { wants: format!("change the statuses of {}", folder.name), says: format!("Done. {did}"), did, spots, show: few(show), ops, ..Plan::default() })
 }
 
 fn set_values(s: &mut App, who: &str, a: &Args, _from: &str) -> Yes<Plan> {

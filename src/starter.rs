@@ -213,7 +213,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
     let name = ui::input(&w.name, "start-name", &again(s, &old), t).on_edit_opt(|s: &mut App| typed(s).map(|w| &mut w.name)).on_submit(start);
     let mut page = col().w_full().px(26.0).pt(26.0).pb(22.0).gap(8.0)
         .child(text(format!("New from {old}")).font(theme::UI_PAGE).color(t.ink).w_full().pr(34.0).wrap().max_lines(3))
-        .child(text("Makes a copy with every box unticked and every card in the first column. People, sharing and comments are not copied.").font(theme::UI).color(t.soft).w_full().wrap())
+        .child(text("Makes a copy with every box unticked and every card on the first status. People, sharing and comments are not copied.").font(theme::UI).color(t.soft).w_full().wrap())
         .child(label("Name").pt(10.0)).child(ui::boxed(t, None, w.name.focused, name));
     if let Some((last, what)) = &w.last {
         let field = ui::input(&w.day, "start-day", "14 Nov, in 3 months", t).on_edit_opt(|s: &mut App| typed(s).map(|w| &mut w.day)).on_submit(start);

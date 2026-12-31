@@ -77,6 +77,17 @@ pub fn name(note: &str) -> Piece {
     Piece(Json::Str(format!("n {note}")))
 }
 
+/// A card of a board in a line, among [`task`]s: a box that puts it in the Done column, its title, its column, its day and its people. Take the
+/// ids from [`App::work_in`](crate::App::work_in). With [`Piece::from`] it says which folder it is of. A press opens it.
+pub fn todo(note: &str) -> Piece {
+    Piece(Json::Str(format!("k {note}")))
+}
+
+/// The name of a folder or an Inbox with its colour, by the id of a [`Place`](crate::Place) or a [`Task::place`](crate::Task::place).
+pub fn place(id: &str) -> Piece {
+    new("place").set("place", id)
+}
+
 /// A task and the name of a note are only a few letters, because there can be thousands. This says the same in full, for whoever wants
 /// to say more about one.
 pub(crate) fn whole(j: Json) -> Json {
@@ -84,6 +95,7 @@ pub(crate) fn whole(j: Json) -> Json {
     let w: Vec<&str> = s.split(' ').collect();
     match w[..] {
         ["n", note, ref above @ ..] => Json::map().with("is", "name").with("note", note).with("pad", vec![above.first().and_then(|a| a.parse().ok()).unwrap_or(0.0_f32), 0.0, 0.0, 0.0]),
+        ["k", note, ref from @ ..] => Json::map().with("is", "todo").with("note", note).with("from", !from.is_empty()),
         [task, level, ref from @ ..] => Json::map().with("is", "task").with("task", task).with("level", level.parse().unwrap_or(0.0_f32)).with("from", !from.is_empty()),
         _ => Json::Null,
     }
@@ -507,7 +519,7 @@ impl Piece {
         self.set("head", true)
     }
 
-    /// Of a [`task`]: it says which note it is from.
+    /// Of a [`task`]: it says which note it is from. Of a [`todo`]: it says which folder.
     pub fn from(mut self) -> Piece {
         if let Json::Str(s) = &mut self.0 {
             if !s.ends_with(" f") { s.push_str(" f") }
@@ -585,9 +597,14 @@ impl Piece {
         self.set("behind", true)
     }
 
-    /// On a stage: people can make it larger and smaller, see [`Event::Sized`](crate::Event::Sized).
+    /// On a stage: people can make it larger and smaller at any side or corner, see [`Event::Sized`](crate::Event::Sized).
     pub fn sizes(self) -> Piece {
         self.set("sizes", true)
+    }
+
+    /// The same, but never smaller than this.
+    pub fn sizes_from(self, w: f32, h: f32) -> Piece {
+        self.set("sizes", vec![w, h])
     }
 
     /// For a stage: a drag on an empty place draws a line, see [`Event::Drawn`](crate::Event::Drawn).

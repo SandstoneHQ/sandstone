@@ -355,7 +355,7 @@ impl App {
     }
 
     pub(crate) fn say_for(&mut self, words: impl Into<String>, undo: Option<Undo>, seconds: f64, tx: &mut Tx) {
-        let until = tx.clock() + seconds;
+        let until = self.now(tx) + seconds;
         let (words, undo) = if std::mem::take(&mut self.refused) { (crate::locks::SAYS.into(), None) } else { (words.into(), undo) };
         self.toast = Some(Toast { words, undo, until });
         tx.wake_at(until);

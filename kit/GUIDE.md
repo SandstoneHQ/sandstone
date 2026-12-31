@@ -170,10 +170,11 @@ never fails. `j.there()` says whether it is.
     let folders = app.folders()?;                                 // with the columns of their boards
     let tasks = app.tasks()?;                                     // the checkboxes in those notes
     let some = app.tasks_in(app.folder(), false)?;                // for a list: where and when, without the words, and quick
+    let work = app.work_in(app.folder(), false)?;                 // the same with the cards of boards that are to do
 
 A `Note` has `id title folder folder_name tags day minute column column_name pinned edited created begins`. A `Folder` has
 `id name inside space columns`. A `Task` has
-`id note note_title text done day minute level part_of mine given late just_ticked`. `tasks_in` leaves `text` and `note_title` empty, and its
+`id note note_title text done day minute level part_of mine given late just_ticked card people place`. `tasks_in` leaves `text` and `note_title` empty, and its
 second part says whether the done ones come too.
 
 With `"notes": "change"`:
@@ -257,7 +258,7 @@ room there is. A phone has about 350, so put things under each other below 600.
 | `board([…])`, `lane("id", "Name", […])` | Columns with cards that people drag. See below |
 | `notes_in(folder)`, `notes(ids)` | Notes as rows that people sort by a column. See below |
 | `people_in(folder)`, `people(ids)` | People with how to reach them. See below |
-| `list("key", […])`, `task(id, level)`, `name(note)` | Thousands of things under each other. See below |
+| `list("key", […])`, `task(id, level)`, `todo(note)`, `name(note)`, `place(id)` | Thousands of things under each other. See below |
 | `stage("key", […])`, `wire("key", "from", "to")` | A page without edges with things on it, and arrows between them. See below |
 
 What you can add to each:
@@ -378,6 +379,10 @@ and gives it another day, and it is dragged to one, so you do nothing for that. 
 note over its tasks. Everything else in a list needs a `.key("…")` and a `.height(n)`. `.above(n)` is room over it, which is part of that height, and
 `.heading()` says to somebody who listens to the page that a part begins.
 
+`todo(note)` is a card of a board as a line among them, and `place(id)` the name of a folder with its colour. Both come with
+`app.work_in(folder, done)`, which gives tasks and also the cards that somebody has or that have a due date. Those have `card`, all have the ids
+of their `people`, oneself first, and the `place` they are in.
+
 Ask for them with `app.tasks_in(folder, done)`, at the start and on `Event::Changed`. What was ticked a moment before still comes, with `just_ticked`, so that nothing
 jumps away under the hand. `app.settle_ticks()` ends that, for when somebody chose to see something else.
 
@@ -431,11 +436,13 @@ came of it: `Event::Moved(list)` with the new `x` and `y` of each, `Event::Joine
 people pull arrows. A `wire` can have `.says("words")`, `.dash()` and `.both()`. `app.height()` is how much of the page can be seen
 at once.
 
-`.sizes()` gives a thing a corner to pull, and you hear `Event::Sized { key, w, h }`. With `.pen()` on the stage a drag on an empty
+`.sizes()` lets people pull a thing at any side or corner, and you hear `Event::Sized(list)` with the new `x`, `y`, `w` and `h` of each.
+With `.sizes_from(w, h)` it never gets smaller than that. Two presses on a side are `Event::Usual(keys)`: give them their usual size
+again. A `sign` without a `.size(n)` grows with its box. With `.pen()` on the stage a drag on an empty
 place draws a line: `Event::Drawn(points)`, which you draw again with `ink(points)`. `Event::Enter(key)` is a double press on a
 thing or Return on it. Put a `field` with `.focus()` in it then, and people write on it where it lies. `.chosen(&keys)` on the stage chooses
 what you just made. `sign("postgres")` is a logo
-or a sign, and `app.signs("post")` finds them. The usual shortcuts come as `Event::Copy(keys)`, `Cut(keys)`, `Double(keys)`,
+or a sign, and `app.signs("post")` finds them. `app.signs_in("Logos", "")` has those of one of the `app.sign_groups()`. The usual shortcuts come as `Event::Copy(keys)`, `Cut(keys)`, `Double(keys)`,
 `Paste(words)`, `Undo` and `Redo`.
 
 **A stage that is all of your page** gets all of the room, up to the edges. What belongs to it floats over it:

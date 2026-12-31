@@ -786,7 +786,7 @@ fn a_plugin_changes_columns_only_after_a_press() {
     assert!(ask(&mut p, BOARD_ID, true, json!({ "do": "columns", "folder": format!("{tower:x}"), "list": [] })).get("no").is_some());
     assert_eq!(ask(&mut p, BOARD_ID, true, m(tower)).get("ok").unwrap().as_array().unwrap().len(), 3);
     let c = p.rt.state.columns(Some(tower));
-    assert_eq!(c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Leads", "New column", "Won now"]);
+    assert_eq!(c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Leads", "New status", "Won now"]);
     assert!(c.iter().all(|c| !c.id.contains(char::is_whitespace)) && c[2].stage == sandstone::stage::Stage::Done);
 }
 
@@ -1553,7 +1553,7 @@ fn a_canvas_made_with_the_kit_works_by_hand() {
     assert_ne!(on(&p, c)[0].at(), all[0].at());
     // An arrow is pulled from its edge to the other.
     let (r1, r2) = (part(&p, &one), part(&p, &two));
-    pull(&mut p, (r1[0] + r1[2], r1[1] + r1[3] / 2.0), middle(r2));
+    pull(&mut p, (r1[0] + r1[2] + 20.0, r1[1] + r1[3] / 2.0), middle(r2));
     rest(&mut p);
     assert!(on(&p, c).iter().any(|t| matches!(t.what, What::Arrow { from, to, .. } if from == all[0].id && to == all[1].id)));
     // Wider at its corner.
@@ -1598,7 +1598,7 @@ fn a_plugin_draws_on_the_same_canvas_as_everybody() {
     let solid = had.iter().filter(|t| t.solid()).count();
     assert!(solid > 3 && had.iter().filter(|t| t.solid()).all(|t| there(&p, &format!("{DRAWN} {}", on_page(t)))));
     // Somebody else draws.
-    let new = apps::canvas::Thing { id: 77_001, pos: 900.0, what: What::Card { at: [0.0, 0.0], wide: 220.0, words: "From an agent".into(), hue: apps::canvas::Hue::Yellow } };
+    let new = apps::canvas::Thing { id: 77_001, pos: 900.0, what: What::Card { at: [0.0, 0.0], wide: 220.0, tall: None, words: "From an agent".into(), hue: apps::canvas::Hue::Yellow } };
     let n = new.clone();
     p.rt.update(move |s, tx| { sandstone::agents::ops::apply(s, &[sandstone::agents::ops::Op::Things { canvas: 900, was: vec![], now: vec![n] }], Default::default(), true, tx).ok().unwrap(); });
     p.wait(1.0);
@@ -1664,7 +1664,7 @@ fn a_plugin_only_sees_the_canvases_somebody_chose() {
     let n = had.iter().find(|t| matches!(t.what, What::Note { .. })).unwrap().clone();
     let What::Note { note, .. } = n.what else { unreachable!() };
     ask(&mut p, id, true, json!({ "do": "draw", "canvas": "384", "put": [{ "id": format!("{:x}", n.id), "is": "note", "x": 5.0, "y": 6.0 }] })).get("ok").unwrap();
-    assert!(on(&p, 900).iter().any(|t| t.id == n.id && t.what == What::Note { at: [5.0, 6.0], note }));
+    assert!(on(&p, 900).iter().any(|t| t.id == n.id && t.what == What::Note { at: [5.0, 6.0], note, room: None }));
     // Without a press, somebody is told what it did.
     ask(&mut p, id, false, card);
     assert!(p.rt.state.toast.as_ref().is_some_and(|t| t.words.contains("hanged")), "{:?}", p.rt.state.toast.as_ref().map(|t| t.words.clone()));

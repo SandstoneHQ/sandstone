@@ -47,6 +47,9 @@ struct Page {
     typed: String,
     notes: Vec<Note>,
     signs: Vec<(String, String)>,
+    /// Only those of this group, or of all of them when it is empty.
+    group: String,
+    groups: Vec<String>,
     /// Why it can't show anything.
     no: String,
 }
@@ -59,28 +62,47 @@ fn words(t: &Thing, hint: &str) -> Piece {
     if t.words.is_empty() { text(hint).color("soft") } else { text(&t.words) }
 }
 
+/// The thing with the size that a hand gave it. A line drawn by hand is drawn as much larger.
+fn sized(t: &Thing, s: &sandstone::Sized) -> Thing {
+    let mut t = Thing { w: s.w, h: s.h, own: (!matches!(t.is, Kind::Area | Kind::Pen(_))).then_some((s.w, s.h)), ..t.clone() };
+    if let Kind::Pen(l) = &mut t.is {
+        let end = |f: fn(f32, f32) -> f32, k: fn(&(f32, f32)) -> f32, of: &[(f32, f32)]| of.iter().map(k).reduce(f).unwrap_or_default();
+        let (x, y, x2, y2) = (end(f32::min, |p| p.0, l), end(f32::min, |p| p.1, l), end(f32::max, |p| p.0, l), end(f32::max, |p| p.1, l));
+        let k = (s.w / (x2 - x).max(1.0), s.h / (y2 - y).max(1.0));
+        for p in l { *p = (s.x + (p.0 - x) * k.0, s.y + (p.1 - y) * k.1) }
+    }
+    (t.x, t.y) = (s.x, s.y);
+    t
+}
+
 /// One thing as it lies on the page. `writes` says that it is being written on, and in which line.
 fn draw(t: &Thing, writes: Option<bool>, alone: bool) -> Piece {
     let first = |hint: &str| field(&format!("words {}", t.id), hint).value(&t.words).live().focus().plain();
     let p = match &t.is {
         Kind::Card => {
             let c = if writes.is_some() { first("Write something").lines(99).size(16.0) } else { words(t, "Write something").size(16.0).wrap() };
-            let c = column([c]).pads(12.0, 14.0).radius(10.0).lifted().sizes();
+            let c = column([c]).pads(12.0, 14.0).radius(10.0).lifted().sizes_from(80.0, 44.0);
             if t.hue == "grey" || t.hue.is_empty() { c.fill("paper").border("line") } else { c.fill(&format!("{} 22%", t.hue)) }
         }
         Kind::Shape(s) => {
+            // A taller box has room for more of its name, and all of it stands in the middle.
+            let lines = (((t.h - if t.more.is_empty() { 16.0 } else { 36.0 }) / 21.0) as u32).clamp(1, 12);
             let second = |on: bool| if on { Some(field(&format!("more {}", t.id), "Add a line").value(&t.more).live().focus().plain().size(13.0).on("write end")) } else if t.more.is_empty() { alone.then(|| small("Add a line")) } else { Some(small(&t.more).lines(1)) };
-            let name = if writes == Some(false) { first("Name").tabs().size(15.0).weight(600).on("write end") } else { words(t, "Name").size(15.0).weight(600).lines(1) };
-            row([sign(s), column([name].into_iter().chain(second(writes == Some(true)))).grow(1.0)]).gap(13.0).across("center").pads(4.0, 14.0).radius(12.0).fill("paper").border("line").lifted()
+            let name = if writes == Some(false) { first("Name").tabs().size(15.0).weight(600).on("write end") } else { words(t, "Name").size(15.0).weight(600).lines(lines) };
+            row([sign(s), column([name].into_iter().chain(second(writes == Some(true)))).grow(1.0)]).gap(13.0).across("center").pads(4.0, 14.0).radius(12.0).fill("paper").border("line").lifted().sizes_from(96.0, if t.more.is_empty() { 44.0 } else { 56.0 })
         }
-        Kind::Area => column([if writes.is_some() { first("Area name").weight(600).on("write end").width(240.0) } else { words(t, "Area").weight(600).lines(1) }]).pads(12.0, 20.0).radius(16.0).fill(&format!("{} 7%", hue(&t.hue))).border(&format!("{} 38%", hue(&t.hue))).behind().sizes(),
+        Kind::Area => column([if writes.is_some() { first("Area name").weight(600).on("write end").width(240.0) } else { words(t, "Area").weight(600).lines(1) }]).pads(12.0, 20.0).radius(16.0).fill(&format!("{} 7%", hue(&t.hue))).border(&format!("{} 38%", hue(&t.hue))).behind().sizes_from(160.0, 110.0),
         Kind::Note(id) => {
             let title = if id.is_empty() { "A note you can\u{2019}t open here" } else if t.words.is_empty() { "Untitled" } else { &t.words };
             let under = if t.gone { "In the Trash" } else { &t.more };
-            let words = column([text(title).weight(600).lines(1), small(under).lines(2)]).gap(2.0).pads(12.0, 14.0).when(id.is_empty() || t.gone, |p| p.faint(0.6));
-            column(t.picture.then(|| cover(id).height(112.0)).into_iter().chain([words])).radius(8.0).fill("paper").border("line").lifted()
+            // The picture has what the words leave.
+            let cover_h = t.h - 92.0;
+            let pictured = t.picture && cover_h > 40.0;
+            let lines = if pictured { 2 } else { (((t.h - 48.0) / 19.0) as u32).clamp(1, 30) };
+            let words = column([text(title).weight(600).lines(1), small(under).lines(lines)]).gap(2.0).pads(12.0, 14.0).when(id.is_empty() || t.gone, |p| p.faint(0.6));
+            column(pictured.then(|| cover(id).height(cover_h)).into_iter().chain([words])).radius(8.0).fill("paper").border("line").lifted().sizes_from(140.0, 56.0)
         }
-        Kind::Pen(l) => return ink(l).key(&t.id).moves(),
+        Kind::Pen(l) => return ink(l).key(&t.id).moves().sizes_from(8.0, 8.0),
         Kind::Arrow { from, to, dash, both } => return wire(&t.id, from, to).says(&t.words).when(*dash, Piece::dash).when(*both, Piece::both),
     };
     p.key(&t.id).at(t.x, t.y).width(t.w).height(t.h).moves()
@@ -273,6 +295,13 @@ impl Page {
         self.change(new, app);
     }
 
+    /// As large as what is in them needs. An area has no usual size.
+    fn usual(&mut self, ids: &[String], app: &mut App) {
+        let new = self.things.iter().filter(|t| ids.contains(&t.id) && t.own.is_some()).map(|t| (t.id.clone(), Some(Thing { own: None, w: if t.is == Kind::Card { CARD[0] } else { t.w }, ..t.clone() }))).collect();
+        self.change(new, app);
+        self.read(app);
+    }
+
     fn remove(&mut self, ids: &[String], app: &mut App) {
         // Arrows go with what they join.
         let gone = |t: &&Thing| ids.contains(&t.id) || matches!(&t.is, Kind::Arrow { from, to, .. } if ids.contains(from) || ids.contains(to));
@@ -337,10 +366,13 @@ impl Page {
             Panel::Signs | Panel::Swap => {
                 let mut used: Vec<&(String, String)> = Vec::new();
                 for t in &self.things { if let Kind::Shape(k) = &t.is && let Some(s) = self.signs.iter().find(|s| s.0 == *k) && !used.contains(&s) && used.len() < 9 { used.push(s) } }
-                let tile = |place: &str, (k, n): &(String, String)| column([sign(k).size(26.0), text(n).size(13.0).lines(1)]).gap(8.0).across("center").align("center").width(84.0).height(78.0).radius(8.0).label(n).key(format!("{place} {k}")).on(format!("sign {k}"));
+                let tile = |place: &str, (k, n): &(String, String)| column([sign(k).size(26.0), text(n).size(13.0).lines(1)]).gap(8.0).across("center").align("center").width(84.0).grow(1.0).height(78.0).radius(8.0).label(n).key(format!("{place} {k}")).on(format!("sign {k}"));
                 let grid = |place: &str, all: Vec<&(String, String)>| row(all.into_iter().map(|s| tile(place, s)).collect::<Vec<_>>()).gap(4.0).wrap();
                 let all = if self.signs.is_empty() { vec![small(format!("Nothing called \u{201c}{}\u{201d}", self.typed)).wrap(), button("Add it as a plain box").on("first")] } else if used.is_empty() || !self.typed.is_empty() { vec![grid("shape", self.signs.iter().collect())] } else { vec![small("On this canvas"), grid("used", used), small("All"), grid("shape", self.signs.iter().collect())] };
-                vec![find("Find a shape or logo"), column(all).gap(10.0).grow(1.0).scroll()]
+                let most = (self.signs.len() >= 240).then(|| small("There are more. Search to find them.").wrap());
+                let all = all.into_iter().chain(most).collect::<Vec<_>>();
+                let of = menu("group", if self.group.is_empty() { "All groups" } else { &self.group }, std::iter::once(tool("", "All groups").picked(self.group.is_empty()).key("group ").on("group ")).chain(self.groups.iter().map(|g| tool("", g).picked(self.group == *g).key(format!("group {g}")).on(format!("group {g}")))));
+                vec![find("Find a shape, icon or logo"), row([of]), column(all).gap(10.0).grow(1.0).scroll()]
             }
             Panel::Notes => vec![find("Find a note"), column(self.notes.iter().map(|n| row([icon("file"), text(if n.title.is_empty() { "Untitled" } else { &n.title }).size(14.0).lines(1)]).gap(10.0).across("center").pads(9.0, 8.0).radius(8.0).key(format!("note {}", n.id)).on(format!("note {}", n.id)))).grow(1.0).scroll()],
             Panel::Lines => vec![head(text("Add from text").weight(650)), field("lines", "Phone app -> API\nAPI -> PostgreSQL: saves\nWorker --> Email: once a day").lines(((height * 0.62 - 156.0) / 21.0).clamp(3.0, 10.0) as u32).focus().on("draw it"), small("One line for each arrow. A name in [brackets] is an area around the lines under it.").wrap(), button("Add").strong().on("draw it")],
@@ -352,7 +384,10 @@ impl Page {
         self.typed = app.field("find").trim().to_owned();
         let w = self.typed.to_lowercase();
         match self.panel {
-            Panel::Signs | Panel::Swap => self.signs = app.signs(&w),
+            Panel::Signs | Panel::Swap => {
+                if self.groups.is_empty() { self.groups = app.sign_groups() }
+                self.signs = app.signs_in(&self.group, &w);
+            }
             Panel::Notes => self.notes = app.notes(&Find { words: w, most: 60, ..Find::default() }).unwrap_or_default(),
             _ => {}
         }
@@ -387,6 +422,7 @@ impl Page {
             }
             if matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_)) { b.push(sign("arrowto", "Connect", "link")) }
         }
+        if of.iter().any(|t| t.own.is_some()) { b.push(sign("fit", "Usual size", "usual")) }
         if !all(|k| matches!(k, Kind::Arrow { .. })) { b.push(sign("copy", "Duplicate", "double")) }
         b.push(sign("trash", "Remove", "remove"));
         float("chosen", b)
@@ -518,11 +554,13 @@ impl Plugin for Page {
                         self.add(Kind::Note(of.into()), &title, None, app);
                     }
                     "draw it" | "draw" => { let t = app.field("lines").to_owned(); self.lines(&t, app); app.set_field("lines", "") }
+                    "group" => { self.group = of.into(); self.find(app); let _ = app.focus("find"); }
                     "hues" => self.hues = true,
                     "hue" => { self.hues = false; self.each(|t| t.hue = of.into(), app) }
                     "dash" => self.each(|t| if let Kind::Arrow { dash, .. } = &mut t.is { *dash = !*dash }, app),
                     "both" => self.each(|t| if let Kind::Arrow { both, .. } = &mut t.is { *both = !*both }, app),
                     "turn" => self.each(|t| if let Kind::Arrow { from, to, .. } = &mut t.is { std::mem::swap(from, to) }, app),
+                    "usual" => { let ids = self.chosen.clone(); self.usual(&ids, app) }
                     "double" => { let of = self.picked(); self.again(&of, 30.0, app) }
                     "remove" => { let ids = self.chosen.clone(); self.remove(&ids, app) }
                     "undo" => self.step(true, app),
@@ -561,7 +599,12 @@ impl Plugin for Page {
                 let new = all.iter().filter_map(|m| self.at(&m.key).map(|t| { let mut t = t.clone(); t.move_to(m.x, m.y); (t.id.clone(), Some(t)) })).collect();
                 self.change(new, app);
             }
-            Event::Sized { key, w, h } => if let Some(t) = self.at(key).cloned() { self.change(vec![(key.into(), Some(Thing { w: w.max(if t.is == Kind::Area { 160.0 } else { 140.0 }), h: if t.is == Kind::Area { h.max(110.0) } else { t.h }, ..t }))], app); }
+            Event::Sized(all) => {
+                let new = all.iter().filter_map(|s| self.at(&s.key).map(|t| (s.key.clone(), Some(sized(t, s))))).collect();
+                self.change(new, app);
+                self.read(app);
+            }
+            Event::Usual(keys) => self.usual(keys, app),
             Event::Drawn(line) => { self.change(vec![(String::new(), Some(Thing { is: Kind::Pen(line.to_vec()), ..Thing::default() }))], app); self.read(app) }
             Event::Joined { from, to } => { self.link.clear(); self.join(from, to, app) }
             Event::Pulled { from, x, y } => { self.wait = Some((from.into(), x, y - 32.0)); self.panel = Panel::None; self.show(Panel::Signs, app) }
@@ -600,7 +643,7 @@ impl Plugin for Page {
                 if t.is == Kind::Card {
                     // As tall as its words need, until Sandstone says it exactly.
                     let across = ((t.w - 28.0) / 8.2).max(6.0) as usize;
-                    t.h = (t.words.lines().map(|l| l.chars().count() / across + 1).sum::<usize>().max(1) as f32 * 22.4 + 24.0).max(84.0);
+                    t.h = (t.words.lines().map(|l| l.chars().count() / across + 1).sum::<usize>().max(1) as f32 * 22.4 + 24.0).max(t.own.map_or(84.0, |o| o.1));
                 }
                 self.unsaved.get_or_insert(was);
                 app.again_in(0.2);
@@ -683,7 +726,15 @@ mod tests {
         t.place(400.0, 200.0);
         let ids: Vec<String> = t.on_canvas("c1").iter().map(|x| x.id.clone()).collect();
         t.sizes(&ids[1], 300.0, 200.0);
-        assert_eq!(t.on_canvas("c1")[1].w, 300.0);
+        assert_eq!((t.on_canvas("c1")[1].w, t.on_canvas("c1")[1].own), (300.0, Some((300.0, 200.0))));
+        t.usual(&[&ids[1]]);
+        assert_eq!((t.on_canvas("c1")[1].w, t.on_canvas("c1")[1].own), (CARD[0], None));
+        t.does("undo", &[]);
+        assert_eq!(t.on_canvas("c1")[1].own, Some((300.0, 200.0)));
+        // A line is drawn as much larger, from where it begins.
+        t.sizes(&ids[0], 160.0, 100.0);
+        assert!(matches!(&t.on_canvas("c1")[0].is, Kind::Pen(l) if l[..] == [(10.0, 10.0), (70.0, 110.0), (170.0, 30.0)]));
+        t.does("undo", &[]);
         t.joins(&ids[1], &ids[2]);
         t.chooses(&[&ids[1], &ids[2]]);
         t.does("double", &[&ids[1], &ids[2]]);

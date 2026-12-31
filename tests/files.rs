@@ -56,7 +56,7 @@ fn with_file_of(dir: &Dir, name: &str, bytes: &[u8]) -> Page {
     let f = dir.file(name, bytes);
     drop_on(&mut p, f);
     p.frames(3);
-    p.click(&format!("pic{:x}", p.rt.state.doc.blocks()[2].id));
+    p.click(&format!("file-more{:x}", p.rt.state.doc.blocks()[2].id));
     p.frames(2);
     p
 }
@@ -182,7 +182,7 @@ fn removing_undoing_and_moving() {
     p.click("undo");
     p.frames(2);
     assert_eq!(p.body(), ["p|one", "file|Plan", "p|"]);
-    p.click(&format!("pic{:x}", p.rt.state.doc.blocks()[2].id));
+    p.click(&format!("file-more{:x}", p.rt.state.doc.blocks()[2].id));
     p.ctrl('x').frames(2);
     assert_eq!(p.body(), ["p|one", "p|"]);
     p.typed("then").ctrl('v').frames(2);

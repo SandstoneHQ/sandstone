@@ -200,8 +200,7 @@ fn an_arrow_is_pulled_from_an_edge() {
     let mut p = open(TOWER);
     let had = arrows(&p).len();
     select(&mut p, &[9]);
-    let r = place(&p, 9);
-    let from = at(&p, [r[0] + r[2] / 2.0, r[1] + r[3]]);
+    let from = dot(&p, 9, [0, 1]);
     let to = mid(&p, 8);
     drag(&mut p, from, to);
     assert_eq!(arrows(&p).len(), had + 1);
@@ -217,8 +216,7 @@ fn an_arrow_to_an_empty_place_asks_what_goes_there() {
     let mut p = open(TOWER);
     let n = things(&p).len();
     select(&mut p, &[9]);
-    let r = place(&p, 9);
-    let from = at(&p, [r[0] + r[2] / 2.0, r[1] + r[3]]);
+    let from = dot(&p, 9, [0, 1]);
     drag(&mut p, from, (from.0, from.1 + 150.0));
     assert!(on_screen(&p, "plug-panel"));
     writes(&mut p, "redis");
@@ -299,7 +297,12 @@ fn a_card_grows_with_its_words() {
     let r = place(&p, id);
     let c = at(&p, [r[0] + r[2], r[1] + r[3]]);
     drag(&mut p, c, (c.0 + 120.0, c.1));
-    assert!(place(&p, id)[2] > r[2] + 60.0 && place(&p, id)[3] < r[3], "{r:?} {:?}", place(&p, id));
+    let wide = place(&p, id);
+    assert!(wide[2] > r[2] + 60.0 && wide[3] == r[3], "its height stays as it was, {r:?} {wide:?}");
+    // Narrower it needs more lines, so it gets taller by itself.
+    let c = side(&p, id, [1, 0]);
+    drag(&mut p, c, (c.0 - 220.0, c.1));
+    assert!(place(&p, id)[2] < r[2] && place(&p, id)[3] > r[3], "{r:?} {:?}", place(&p, id));
 }
 
 #[test]
@@ -938,4 +941,194 @@ fn a_note_leads_back_to_its_canvas_as_it_was() {
     rest(&mut p);
     p.wait(1.0);
     assert_eq!((now(&p), rect(&p, &key(id)), sel(&p)), (TOWER, was, vec![id]));
+}
+
+// Sizes.
+
+fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1.5)
+}
+
+/// Pulls a side or a corner by this much on the canvas, with nothing to be level with.
+fn pulls(p: &mut Page, id: u64, s: [i8; 2], by: [f32; 2]) {
+    let (from, z) = (side(p, id, s), looks(p).cam.z);
+    hold(p, Mods { ctrl: true, ..Mods::NONE });
+    drag(p, from, (from.0 + by[0] * z, from.1 + by[1] * z));
+    hold(p, Mods::NONE);
+}
+
+/// One of each that has a size, on the canvas of the building.
+fn kinds(p: &Page) -> Vec<(&'static str, u64)> {
+    let of = |f: fn(&What) -> bool| things(p).iter().find(|t| f(&t.what)).unwrap().id;
+    vec![("shape", of(|w| matches!(w, What::Shape { .. }))), ("card", of(|w| matches!(w, What::Card { .. }))), ("note", of(|w| matches!(w, What::Note { .. }))), ("area", of(|w| matches!(w, What::Area { .. })))]
+}
+
+const SIDES: [[i8; 2]; 8] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
+
+#[test]
+fn everything_gets_larger_at_every_side_and_corner_and_back() {
+    let mut p = open(TOWER);
+    for (kind, id) in kinds(&p) {
+        select(&mut p, &[id]);
+        let was = place(&p, id);
+        for s in SIDES {
+            // Away from its middle, so it grows. What is across stays where it is.
+            pulls(&mut p, id, s, [40.0 * f32::from(s[0]), 40.0 * f32::from(s[1])]);
+            let want = [was[0] - if s[0] < 0 { 40.0 } else { 0.0 }, was[1] - if s[1] < 0 { 40.0 } else { 0.0 }, was[2] + 40.0 * f32::from(s[0].abs()), was[3] + 40.0 * f32::from(s[1].abs())];
+            let now = place(&p, id);
+            assert!(near(now, want), "{kind} at {s:?}: {was:?} became {now:?}, not {want:?}");
+            // It is the same on the disk, drawn as large, and still chosen.
+            let kept = p.rt.state.saver.hand().things(TOWER).unwrap().into_iter().find(|t| t.id == id).unwrap();
+            assert_eq!(kept.at().unwrap(), [now[0], now[1]], "{kind} at {s:?}");
+            assert!(kept.own().is_none_or(|o| near([0.0, 0.0, o[0], o[1]], [0.0, 0.0, now[2], now[3]])));
+            assert!((rect(&p, &key(id))[2] - now[2] * looks(&p).cam.z).abs() < 1.5);
+            assert_eq!(sel(&p), [id]);
+            undo(&mut p);
+            assert!(near(place(&p, id), was), "{kind} at {s:?} after undo");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_made_smaller_than_what_is_in_it() {
+    let mut p = open(TOWER);
+    for (kind, id) in kinds(&p) {
+        for s in [[1, 1], [-1, -1]] {
+            select(&mut p, &[id]);
+            let was = place(&p, id);
+            pulls(&mut p, id, s, [-3000.0 * f32::from(s[0]), -3000.0 * f32::from(s[1])]);
+            let now = place(&p, id);
+            let thing = things(&p).into_iter().find(|t| t.id == id).unwrap();
+            let least = thing.least(now[2]);
+            assert!(now[2] >= least[0] - 1.0 && now[3] >= least[1] - 1.0 && now[2] < was[2], "{kind} {now:?} {least:?}");
+            // The corner across from it stays, and it never turns inside out.
+            let across = |r: [f32; 4]| [if s[0] > 0 { r[0] } else { r[0] + r[2] }, if s[1] > 0 { r[1] } else { r[1] + r[3] }];
+            let (a, b) = (across(was), across(now));
+            assert!((a[0] - b[0]).abs() <= 1.5 && (a[1] - b[1]).abs() <= 1.5, "{kind} at {s:?}: {was:?} {now:?}");
+            undo(&mut p);
+        }
+    }
+}
+
+#[test]
+fn the_usual_size_comes_back() {
+    let mut p = open(TOWER);
+    let id = kinds(&p)[0].1;
+    select(&mut p, &[id]);
+    let was = place(&p, id);
+    assert!(!on_screen(&p, &part("usual")), "nothing to offer yet");
+    pulls(&mut p, id, [-1, 1], [-120.0, 90.0]);
+    // By the button over it.
+    press(&mut p, "usual");
+    assert_eq!(place(&p, id)[2..], was[2..]);
+    assert!(!on_screen(&p, &part("usual")));
+    // By two presses on a side of it.
+    pulls(&mut p, id, [-1, 1], [-120.0, 90.0]);
+    assert_ne!(place(&p, id)[2..], was[2..]);
+    let q = side(&p, id, [-1, 0]);
+    let q = (q.0, q.1 + 25.0);
+    p.wait(0.8);
+    p.rt.pointer_move(q.0, q.1);
+    for _ in 0..2 { p.rt.pointer_down(q.0, q.1); p.rt.pointer_up(q.0, q.1); p.frames(1) }
+    rest(&mut p);
+    assert_eq!(place(&p, id)[2..], was[2..]);
+    undo(&mut p);
+    assert_ne!(place(&p, id)[2..], was[2..], "and that can be undone");
+}
+
+#[test]
+fn it_becomes_as_large_as_the_one_beside_it() {
+    let mut p = blank();
+    for name in ["postg", "bun"] { writes(&mut p, "s"); writes(&mut p, name); key_of(&mut p, Key::Enter); key_of(&mut p, Key::Escape) }
+    let ids: Vec<u64> = solid(&p).iter().map(|t| t.id).collect();
+    select(&mut p, &[ids[0]]);
+    pulls(&mut p, ids[0], [1, 1], [131.0, 77.0]);
+    let large = place(&p, ids[0]);
+    select(&mut p, &[ids[1]]);
+    let (was, from, z) = (place(&p, ids[1]), side(&p, ids[1], [1, 1]), looks(&p).cam.z);
+    // Three points short of it in both ways.
+    drag(&mut p, from, (from.0 + (large[2] - was[2] - 3.0) * z, from.1 + (large[3] - was[3] - 3.0) * z));
+    assert_eq!(place(&p, ids[1])[2..], large[2..]);
+    assert_eq!(looks(&p).guides, 0, "the lines that said so are gone");
+}
+
+#[test]
+fn shift_keeps_the_shape_alt_the_middle_and_escape_everything() {
+    let mut p = open(TOWER);
+    let id = kinds(&p)[0].1;
+    select(&mut p, &[id]);
+    let was = place(&p, id);
+    let from = side(&p, id, [1, 1]);
+    hold(&mut p, SHIFT);
+    drag(&mut p, from, (from.0 + 150.0, from.1 + 5.0));
+    hold(&mut p, Mods::NONE);
+    let now = place(&p, id);
+    assert!(now[2] > was[2] + 20.0 && (now[2] / now[3] - was[2] / was[3]).abs() < 0.05, "{was:?} {now:?}");
+    undo(&mut p);
+    hold(&mut p, Mods { alt: true, ctrl: true, ..Mods::NONE });
+    drag(&mut p, from, (from.0 + 60.0, from.1 + 30.0));
+    hold(&mut p, Mods::NONE);
+    let now = place(&p, id);
+    assert!(now[2] > was[2] + 20.0 && (now[0] + now[2] / 2.0 - was[0] - was[2] / 2.0).abs() <= 1.0, "{was:?} {now:?}");
+    undo(&mut p);
+    // Escape in the middle of it.
+    p.wait(0.8);
+    p.rt.pointer_move(from.0, from.1);
+    p.rt.pointer_down(from.0, from.1);
+    for i in 1..=5 { p.rt.pointer_move(from.0 + 20.0 * i as f32, from.1 + 10.0 * i as f32); p.frames(1) }
+    assert_ne!(place(&p, id), was);
+    p.key(Key::Escape);
+    p.frames(1);
+    assert_eq!(place(&p, id), was);
+    p.rt.pointer_up(from.0 + 100.0, from.1 + 50.0);
+    rest(&mut p);
+    assert_eq!((place(&p, id), sel(&p)), (was, vec![id]));
+}
+
+#[test]
+fn sizes_work_from_far_and_near_and_for_several() {
+    let mut p = open(TOWER);
+    // One that stays in the window from near.
+    let id = things(&p).iter().find(|t| matches!(t.what, What::Card { .. })).unwrap().id;
+    for key in ["-", "=", "=", "="] {
+        select(&mut p, &[id]);
+        p.key(Key::Text(key.into()));
+        rest(&mut p);
+        let was = place(&p, id);
+        pulls(&mut p, id, [1, 1], [50.0, 30.0]);
+        let now = place(&p, id);
+        assert!(near(now, [was[0], was[1], was[2] + 50.0, was[3] + 30.0]), "at {}: {was:?} {now:?}", looks(&p).cam.z);
+        undo(&mut p);
+    }
+    p.key(Key::Text("0".into()));
+    rest(&mut p);
+    // Two at once, at the corner of the box around them.
+    let two: Vec<u64> = kinds(&p)[..2].iter().map(|x| x.1).collect();
+    select(&mut p, &two);
+    let was: Vec<[f32; 4]> = two.iter().map(|id| place(&p, *id)).collect();
+    let end = [was[0][0].max(was[1][0]), was[0][1].max(was[1][1])];
+    let end = [0, 1].map(|i| was.iter().map(|r| r[i] + r[i + 2]).fold(end[i], f32::max));
+    let from = at(&p, end);
+    hold(&mut p, Mods { ctrl: true, ..Mods::NONE });
+    drag(&mut p, from, (from.0 + 80.0, from.1 + 60.0));
+    hold(&mut p, Mods::NONE);
+    for (id, was) in two.iter().zip(&was) { let now = place(&p, *id); assert!(now[2] > was[2] && now[3] > was[3], "{was:?} {now:?}") }
+    undo(&mut p);
+    for (id, was) in two.iter().zip(&was) { assert_eq!(place(&p, *id), *was) }
+}
+
+#[test]
+fn an_icon_is_found_in_its_group_and_put_there() {
+    let mut p = blank();
+    writes(&mut p, "s");
+    let tiles = |p: &Page| p.rt.elements().iter().filter(|e| e.key.as_ref().is_some_and(|k| k.contains(":shape ") || k.contains(":used "))).count();
+    assert!(tiles(&p) > 50);
+    p.click(&part("group"));
+    p.frames(3);
+    p.click(&part("group group Nature and food"));
+    rest(&mut p);
+    writes(&mut p, "coffee");
+    assert!((1..20).contains(&tiles(&p)), "{}", tiles(&p));
+    key_of(&mut p, Key::Enter);
+    assert!(matches!(&things(&p)[0].what, What::Shape { key, name, .. } if key == "icon-coffee" && name == "Coffee"), "{:?}", things(&p));
 }

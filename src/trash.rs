@@ -62,7 +62,7 @@ impl App {
             self.show_note(n);
         }
         self.say_for(words, Some(Undo::Going(open)), UNDO_FOR, tx);
-        self.going_at = tx.clock() + UNDO_FOR;
+        self.going_at = self.now(tx) + UNDO_FOR;
         tx.wake_at(self.going_at);
     }
 

@@ -37,13 +37,13 @@ impl Kanban {
     /// What can be done with a column.
     fn menu(&self, i: usize, c: &Column) -> Piece {
         let (id, n) = (&c.id, self.board.lanes.len());
-        let name = row([field(&format!("name {id}"), "Column name").value(&c.name).focus().grow(1.0).on(format!("name {id}")), button("Save").strong().key("column-save").on(format!("name {id}"))]).gap(8.0).pad(5.0);
+        let name = row([field(&format!("name {id}"), "Status name").value(&c.name).focus().grow(1.0).on(format!("name {id}")), button("Save").strong().key("column-save").on(format!("name {id}"))]).gap(8.0).pad(5.0);
         let stages = STAGES.map(|(s, name)| tool(&format!("stage-{s}"), name).picked(c.stage == s).key(format!("stage-{s}")).on(format!("stage {id} {s}")));
         let stages = row([text("Progress").color("soft").grow(1.0)].into_iter().chain(stages)).pads(3.0, 9.0);
         let does = |icon, words, what: &str| tool(icon, words).key(what).on(format!("{what} {id}"));
-        let moves = [(i > 0).then(|| does("left", "Move left", "left")), (i + 1 < n).then(|| does("right", "Move right", "right")), Some(does("plus", "Add a column after this", "after"))].into_iter().flatten();
-        let last = if n > 1 { vec![rule(), does("trash", "Remove column", "remove")] } else { Vec::new() };
-        menu(&format!("column {id}"), "Column", [name, stages, rule()].into_iter().chain(moves).chain(last)).label(format!("Change {}", c.name)).width(264.0)
+        let moves = [(i > 0).then(|| does("left", "Move left", "left")), (i + 1 < n).then(|| does("right", "Move right", "right")), Some(does("plus", "Add a status after this", "after"))].into_iter().flatten();
+        let last = if n > 1 { vec![rule(), does("trash", "Remove status", "remove")] } else { Vec::new() };
+        menu(&format!("column {id}"), "Status", [name, stages, rule()].into_iter().chain(moves).chain(last)).label(format!("Change {}", c.name)).width(264.0)
     }
 
     /// Changes the columns with `f`, which gets the place of the one that was pressed.
@@ -78,7 +78,7 @@ impl Kanban {
             "after" => {
                 // It is there with its menu open, ready for its name.
                 let at = self.board.lanes.iter().position(|l| l.column.id == of).map_or(0, |i| i + 1);
-                let ids = self.change(of, app, |all, i| all.insert(i + 1, Column { id: String::new(), name: "New column".into(), stage: all[i].stage.clone() }))?;
+                let ids = self.change(of, app, |all, i| all.insert(i + 1, Column { id: String::new(), name: "New status".into(), stage: all[i].stage.clone() }))?;
                 ids.get(at).map_or(Ok(()), |id| app.open_menu(&format!("column {id}")))
             }
             _ => Ok(()),
@@ -179,12 +179,12 @@ mod tests {
         t.press("right a");
         assert_eq!(names(&t), ["Now doing", "Ideas review"]);
         t.press("after b");
-        assert_eq!(names(&t), ["Now doing", "New column doing", "Ideas review"]);
+        assert_eq!(names(&t), ["Now doing", "New status doing", "Ideas review"]);
         assert_eq!(t.did("menu")[0].get("key").str(), "column c1");
         t.press("remove b");
         t.press("remove c1");
         assert_eq!(names(&t), ["Ideas review"]);
-        assert!(!t.says("Remove column") && !t.draw().to_string().contains("remove a"), "the last one stays");
+        assert!(!t.says("Remove status") && !t.draw().to_string().contains("remove a"), "the last one stays");
     }
 
     #[test]
