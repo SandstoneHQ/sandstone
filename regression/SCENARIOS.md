@@ -17,6 +17,7 @@ says which passed. Run it before every commit and after every new feature.
 | While working on something | `regression/run --changed` | The groups that the changed files can break. It knows which from `GROUPS` in `regression/run` |
 | One group, or one scenario | `regression/run VIM` or `regression/run VIM-05` | Only those |
 | After any change to syncing, sharing or encryption, here or on the server | `regression/run --sync` | All of SY, SH, LOCK, FAR, NEW, ARR and CM, a part of everything two people can do at once, and the server's own tests. A few minutes |
+| After a change to dates, Calendar, Tasks, projects or reminders | `SANDSTONE_DAYS_AHEAD=30 regression/run CAL TASK DAY PROJ REM TPL AG`, and again with 31, 58, 211, 303, 364 and 424 | The same as if it was that many days later: the last and the first day of a month, the change of the clocks, New Year and 29 February. Not for what needs a server, which stays in today |
 | Before every commit, and after every new feature | `regression/run` | Everything |
 | Before a new version goes out | `regression/run --release`, then the two lists at the end by hand | Everything, and the tests again at five hours of the day |
 
@@ -149,6 +150,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-28 | The top of a note | Scroll far down in a long note, open another long one, and go back | Each opens at its title | `library::a_note_opens_at_its_top_wherever_the_last_one_was` |
 | LIB-29 | A folder shows a note that is in it | Choose a folder that has the open note, the Inbox, an empty folder, and All notes. Type with the empty one chosen, then press New note | The open note stays when it is in there. Else the first of the list opens. Beside an empty one it says that no note is open, and nothing that is typed goes into another note. The new note is in that folder | `library::a_folder_shows_a_note_that_is_in_it` |
 | LIB-30 | Back from a folder | Choose the Inbox while another note is open, then go back | The note and the list from before are there | `library::back_from_a_folder_leads_to_the_note_from_before` |
+| LIB-31 | From an empty folder to a note | Choose an empty folder, then the Inbox, and again the other way | The page changes at once. No note is open never stands over the words of a note while it fades, and no note over it | `library::nothing_of_the_page_before_stands_over_the_next` |
 
 ## Moving folders
 
@@ -707,7 +709,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-15 | Our dates without Plus | Press Show in another calendar without an account | It says what it is part of and what it costs, and leads to signing in | `calendars::somebody_without_plus_is_told_what_it_is_part_of` |
 | CAL-16 | Tasks in Calendar | Tasks late, today, tomorrow and later, and one that comes back every week. Tick one there and take it back, drag it to another day, Undo, press its words, turn Tasks off at the side | Each is on its day, one that comes back also on the next ones. A box ticks, a press opens the note at the task. Turned off they stay off | `plans::tasks_are_on_their_days_in_the_calendar` |
 | CAL-17 | Tasks of a day on a phone | Press the day, press the box of a task | It is ticked and the day stays open | `plans::a_day_on_a_phone_has_its_tasks` |
-| CAL-18 | A year full of days | 300, 5,000 and 20,000 notes with a day and as many tasks. Open the page, go from month to month, drag a note to another day | It is there at once, moves with the hand, and the note lies where it was let go | `apps::a_year_full_of_days_is_as_fast` |
+| CAL-18 | A year full of days | 400, 5,000 and 20,000 notes with a day and as many tasks. Open the page, go from month to month, drag a note to another day | It is there at once, moves with the hand, and the note lies where it was let go | `apps::a_year_full_of_days_is_as_fast` |
 | CAL-19 | What was hidden before an update | Hide a folder and Tasks in the Sandstone from before Calendar was made with the kit, update, show the folder, close and open | Both are still hidden after the update, and the folder stays shown | `calendars::what_was_hidden_before_an_update_stays_hidden` |
 | CAL-20 | New event in a folder | Show one folder in the calendar, press New event and write | The event is in that folder | `apps::a_day_in_the_calendar_of_a_folder_puts_it_in_that_folder` |
 | CAL-21 | Hours and long names | Look at a month in a normal window with a long event at 12:30, and at the days before the first and after the last | The name goes on in a second line and the time stands under it. The days of the other months lie on grey and the first of them says which month it is | `apps::the_calendar_says_when_and_which_month` |
@@ -736,6 +738,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-44 | Keys in Calendar | Press ], [ twice, T, M and W in a week | The next week, the one before this, this one, its month, and the week again | `weeks::keys_turn_a_month_into_a_week_and_go_on` |
 | CAL-45 | A tick on every colour | Look at the ticks beside the folders and Tasks in the calendar, in light and dark | Each one is seen, also on a light colour | `unit::theme::tests::a_tick_is_seen_on_every_colour` |
 | CAL-46 | The time before the name | A month on a wide screen with one thing on a day, with a long name, and with more than fit. Then make the window narrow | The time stands before the name on all of those days. In the narrow window it is under the name | `weeks::in_a_month_the_time_stands_before_the_name_on_full_and_empty_days` |
+| CAL-47 | This week and this month at New Year | On Friday 1 January, and on a Sunday that begins its month, press Week, Month and Week | The month is the one today is in, also when most of the week is in the one before, and the week is this one | `plugins::the_kit_and_the_examples_pass_their_own` |
 | TASK-01 | Tick a task | In a note that is open and in one that isn't | It is ticked in the note. It stays in the list until the next time | `apps::a_task_is_ticked_in_its_note` `window::a_task_in_the_window` |
 | TASK-02 | Add a task | Write two, then one more with that note open | One note called My tasks has all three | `apps::a_task_without_a_note_goes_to_one_of_its_own` |
 | TASK-03 | Whose tasks | Choose a folder, delete a note | Only from that folder, never from the Trash | `apps::tasks_are_those_of_the_chosen_folder_and_never_from_the_trash` |

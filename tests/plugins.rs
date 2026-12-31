@@ -1571,6 +1571,9 @@ fn a_canvas_made_with_the_kit_works_by_hand() {
     p.typed("Hello");
     p.wait(1.6);
     rest(&mut p);
+    // The last letters come a tenth of a second later on a busy computer.
+    let had = Instant::now();
+    while on(&p, c).last().is_some_and(|x| x.said() != "Hello") && had.elapsed() < Duration::from_secs(5) { rest(&mut p) }
     let all = on(&p, c);
     assert_eq!(all.len(), 2);
     assert_eq!(all[1].said(), "Hello");

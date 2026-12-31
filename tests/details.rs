@@ -189,6 +189,8 @@ fn a_date_is_typed_picked_and_removed() {
     p.frames(2);
     assert!(p.rt.state.menu.is_none());
     p.click("date");
+    // It shows the month of tomorrow, which on the last day of a month is the next one.
+    if when::date(today).1 != when::date(today + 1).1 { p.click("month-back") }
     p.click(&format!("day{today}"));
     assert_eq!(date(&p), Some(Date { day: today, minute: Some(570) }), "another day keeps the time");
     p.click("month-on");

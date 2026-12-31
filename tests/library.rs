@@ -84,6 +84,24 @@ fn a_folder_shows_a_note_that_is_in_it() {
     assert_eq!(p.rt.state.open.as_ref().unwrap().folder, Some(6));
 }
 
+/// The words of an empty folder are gone when a note opens, and a note is gone when an empty folder is chosen. Neither stands over the other.
+#[test]
+fn nothing_of_the_page_before_stands_over_the_next() {
+    let mut p = open();
+    p.click("fold4");
+    let leaving = |p: &Page| p.rt.elements().into_iter().filter(|e| e.exiting && e.rect[0] > 500.0).filter_map(|e| e.text).collect::<Vec<_>>();
+    for (key, open) in [("folder6", false), ("side-inbox", true), ("folder6", false), ("side-all", true)] {
+        p.click(key);
+        assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+        for _ in 0..12 {
+            p.frames(1);
+            assert_eq!(leaving(&p), [] as [String; 0], "{key}");
+        }
+        assert_eq!(p.rt.state.open.is_some(), open);
+        assert_eq!(on_screen(&p, "no-note"), !open);
+    }
+}
+
 /// Going back leads to the note that was open before the folder was chosen.
 #[test]
 fn back_from_a_folder_leads_to_the_note_from_before() {
@@ -423,6 +441,7 @@ fn folders_and_places_are_there_after_a_restart() {
     p.typed("Tower").key(Key::Enter);
     p.frames(3);
     p.click("side-all");
+    settle(&mut p);
     p.click("crumb");
     p.typed("tower").key(Key::Enter);
     p.frames(3);

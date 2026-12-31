@@ -283,8 +283,9 @@ fn on_a_phone_a_week_is_a_list() {
     p.calm = true;
     p.frames(3);
     let first = monday(&p);
-    p.rt.update(move |s, _| for i in 0..70 {
-        s.notes.push(Head { id: 9000 + i, title: format!("Visit {i}"), created: 1, edited: 1, date: Some(Date { day: first + i as i64 / 10, minute: Some(600) }), ..Head::default() });
+    p.rt.update(move |s, _| for i in 0..210 {
+        // So many that a Sunday fills a phone too, and can stand at the top.
+        s.notes.push(Head { id: 9000 + i, title: format!("Visit {i}"), created: 1, edited: 1, date: Some(Date { day: first + i as i64 / 30, minute: Some(600) }), ..Head::default() });
     });
     p.rt.update(|s, tx| s.visit(sandstone::apps::Page::One(sandstone::apps::Id::Calendar), tx));
     settle(&mut p);

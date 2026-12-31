@@ -132,16 +132,17 @@ impl Calendar {
         app.again_in(0.2);
     }
 
-    /// From a month to its first week, or to this week when it is this month, and from a week to the month that most of it is in.
+    /// From this month to this week and back. From another month to its first week, and from another week to the month that most of it is in.
     fn turn(&mut self, week: bool, app: &mut App) {
         if week == self.week { return }
         let today = app.today();
         let on = shown(today, self.by, self.week);
         self.week = week;
-        let by = if !week {
+        // What is of today stays of today: the week of 1 January can have most of its days in December.
+        let by = if self.by == 0 { 0 } else if !week {
             let ((y, m, _), (ty, tm, _)) = ((on + 3).parts(), today.parts());
             (y - ty) * 12 + m as i32 - tm as i32
-        } else if self.by == 0 { 0 } else { (on - on.weekday() as i32 - shown(today, 0, true)).div_euclid(7) };
+        } else { (on - on.weekday() as i32 - shown(today, 0, true)).div_euclid(7) };
         app.save(kept(app), week);
         self.go(by, app);
     }
@@ -329,6 +330,25 @@ mod tests {
         // The week from 28 December belongs to the month that most of it is in, which is that of its Thursday.
         t.press("month");
         assert_eq!(shown(&mut t), "2026-12-01");
+    }
+
+    #[test]
+    fn the_week_of_new_year_and_its_month_are_those_of_today() {
+        let mut t = open(&[]);
+        // A Friday, with most of its week in December.
+        t.day(Day::new(2027, 1, 1));
+        t.press("week");
+        assert_eq!(shown(&mut t), "2026-12-28");
+        t.press("month");
+        assert_eq!(shown(&mut t), "2027-01-01");
+        t.press("week");
+        assert_eq!(shown(&mut t), "2026-12-28");
+        // A Sunday that begins its month.
+        t.day(Day::new(2027, 8, 1));
+        t.press("month");
+        assert_eq!(shown(&mut t), "2027-08-01");
+        t.press("week");
+        assert_eq!(shown(&mut t), "2027-07-26");
     }
 
     #[test]

@@ -172,8 +172,8 @@ fn folders(store: &mut Sqlite) {
     for mut head in store.list().expect("the notes just written") {
         (head.tags, head.date, head.status) = match head.id {
             1 => (vec![tagged("brief")], None, None),
-            2 => (vec![tagged("planning")], Some(Date { day: when::today(0) + 2, minute: Some(600) }), Some("doing".into())),
-            3 => (vec![tagged("talk"), tagged("reading")], Some(Date { day: when::today(0) + 6, minute: None }), None),
+            2 => (vec![tagged("planning")], Some(Date { day: when::today(crate::store::local_offset()) + 2, minute: Some(600) }), Some("doing".into())),
+            3 => (vec![tagged("talk"), tagged("reading")], Some(Date { day: when::today(crate::store::local_offset()) + 6, minute: None }), None),
             4 => (vec![tagged("trip")], None, None),
             _ => Default::default(),
         };

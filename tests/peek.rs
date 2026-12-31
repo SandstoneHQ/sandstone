@@ -146,6 +146,11 @@ fn what_is_written_there_is_in_the_note_and_on_the_card() {
 #[test]
 fn a_day_a_task_and_a_row_open_the_same_way() {
     let mut p = open(Id::Calendar);
+    // It was nine days ago, which can be in the month before.
+    if !p.rt.elements().iter().any(|e| e.key.is_some() && e.label.as_deref().is_some_and(|l| l.contains("Structural survey"))) {
+        p.typed("[");
+        settle(&mut p);
+    }
     press_words(&mut p, "Structural survey");
     over(&p, Id::Calendar, "Structural survey");
     p.key(Key::Escape);

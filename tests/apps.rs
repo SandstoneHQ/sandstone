@@ -493,11 +493,12 @@ fn an_entry_is_dragged_to_another_day_and_keeps_its_hour() {
     let mut p = calendar_with_room();
     let today = when::today(p.rt.state.offset);
     let was = p.rt.state.note(id(&p, "Weekly review")).unwrap().date.unwrap();
-    // A day of this month that has nothing yet and is on the screen.
-    let to = (today - 25..today + 25).find(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).unwrap();
-    let r = rect(&p, &format!("cell{to}"));
+    // At the end of a month it is in the next one.
     let a = key(&p, "Weekly review");
     if !on_screen(&p, &a) { p.typed("]"); settle(&mut p); }
+    // A day on the page that has nothing yet.
+    let to = (today - 25..today + 45).find(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).unwrap();
+    let r = rect(&p, &format!("cell{to}"));
     drag(&mut p, &a, (r[0] + 30.0, r[1] + 50.0));
     let now = p.rt.state.note(id(&p, "Weekly review")).unwrap().date.unwrap();
     assert_eq!((now.day, now.minute), (to, was.minute));
@@ -516,7 +517,8 @@ fn a_day_starts_a_note_with_that_date() {
     let h = p.rt.state.note(id(&p, "Boiler")).unwrap();
     assert!(h.date.unwrap() == Date { day, minute: None } && h.folder.is_none() && !p.rt.state.in_notes(), "the calendar stays");
     // Beside the number too, and with an hour.
-    let r = rect(&p, &format!("cell{}", day - 1));
+    let beside = if on_screen(&p, &format!("cell{}", day - 1)) { day - 1 } else { day + 1 };
+    let r = rect(&p, &format!("cell{beside}"));
     let (x, y) = (r[0] + r[2] - 8.0, r[1] + r[3] - 8.0);
     p.rt.pointer_down(x, y);
     p.rt.pointer_up(x, y);
@@ -524,7 +526,7 @@ fn a_day_starts_a_note_with_that_date() {
     p.typed("Lunch with Ana at 13:00\n");
     p.frames(3);
     let lunch = id(&p, "Lunch with Ana");
-    assert_eq!(p.rt.state.note(lunch).unwrap().date.unwrap(), Date { day: day - 1, minute: Some(780) });
+    assert_eq!(p.rt.state.note(lunch).unwrap().date.unwrap(), Date { day: beside, minute: Some(780) });
     p.wait(0.5);
     settle(&mut p);
     assert!(on_screen(&p, &format!("n{lunch:x}")), "it is there at once");
@@ -1099,7 +1101,7 @@ fn ten_thousand_notes_draw_as_fast() {
     let all: Vec<Save> = (0..10_000_u64).map(|i| {
         let mut d = Doc::new(vec![Data::new(Kind::Title, format!("Note {i}")), Data::new(Kind::Todo { level: 0, done: i % 3 == 0, plan: sandstone::plan::Plan::NONE }, format!("Do {i}"))]);
         let head = Head { id: i + 1, title: format!("Note {i}"), created: i as i64, edited: i as i64, status: Some("ideas".into()), place: i as f64,
-            date: Some(when::Date { day: when::today(0) + i as i64 % 60, minute: None }), ..Head::default() };
+            date: Some(when::Date { day: when::today(sandstone::store::local_offset()) + i as i64 % 60, minute: None }), ..Head::default() };
         Save { head, changes: d.take_changes() }
     }).collect();
     store.save_all(&all).unwrap();
@@ -1187,7 +1189,7 @@ fn task_speed(notes: u64, each: u64) -> [std::time::Duration; 4] {
     use sandstone::store::{Head, Save, Sqlite, Store};
     use std::time::Instant;
     let mut store = Sqlite::in_memory().unwrap();
-    let day = when::today(0) as i32;
+    let day = when::today(sandstone::store::local_offset()) as i32;
     let all: Vec<Save> = (0..notes).map(|i| {
         let mut d = vec![Data::new(Kind::Title, format!("Note {i} about something"))];
         d.extend((0..each).map(|j| Data::new(Kind::Todo { level: 0, done: j % 5 == 4, plan: Plan { day: (j % 3 == 0).then_some(day + (i % 40) as i32 - 3), ..Plan::NONE } }, format!("Do {j} of these for number {i}"))));
@@ -1243,10 +1245,10 @@ fn thousands_of_tasks_are_as_fast() {
 fn a_card_dropped_quickly_is_where_it_was_let_go() {
     let mut p = calendar_with_room();
     let today = when::today(p.rt.state.offset);
-    let free: Vec<i64> = (today - 25..today + 25).filter(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).collect();
-    let (wrong, right) = (free[0], *free.last().unwrap());
     let a = key(&p, "Weekly review");
     if !on_screen(&p, &a) { p.typed("]"); settle(&mut p); }
+    let free: Vec<i64> = (today - 25..today + 45).filter(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).collect();
+    let (wrong, right) = (free[0], *free.last().unwrap());
     let r = rect(&p, &a);
     let mid = |p: &Page, d: i64| { let r = rect(p, &format!("cell{d}")); (r[0] + 30.0, r[1] + 50.0) };
     let (w, to) = (mid(&p, wrong), mid(&p, right));
@@ -1354,7 +1356,7 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
     use sandstone::store::{Folder, Head, Save, Sqlite, Store};
     use std::time::Instant;
     let mut store = Sqlite::in_memory().unwrap();
-    let today = when::today(0);
+    let today = when::today(sandstone::store::local_offset());
     for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let (a, b) = (today + (i * 7 % 361) as i64 - 180, today + (i * 11 % 361) as i64 - 180);
@@ -1443,7 +1445,8 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
 #[test]
 fn a_year_full_of_days_is_as_fast() {
     let most = if cfg!(debug_assertions) { 6 } else { 1 };
-    for notes in [300, 5000, 20_000] {
+    // Fewer than 361 would leave some days empty.
+    for notes in [400, 5000, 20_000] {
         let [open, still, turn, drag, kept, lies] = month_speed(notes);
         let ms = |n: u64| std::time::Duration::from_millis(n * most);
         assert!(open < ms(900) && still < ms(16) && turn < ms(200) && drag < ms(16) && kept < ms(300) && lies < ms(400), "{open:?} {still:?} {turn:?} {drag:?} {kept:?} {lies:?}");
@@ -1457,7 +1460,7 @@ fn table_speed(notes: u64) -> [std::time::Duration; 5] {
     use sandstone::store::{Folder, Head, Save, Sqlite, Store};
     use std::time::{Duration, Instant};
     let mut store = Sqlite::in_memory().unwrap();
-    let today = when::today(0);
+    let today = when::today(sandstone::store::local_offset());
     for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let title = format!("{} {i} about something", ["Meeting", "Quote", "Letter", "Budget", "Visit"][i as usize % 5]);

@@ -132,7 +132,7 @@ fn changes() -> Vec<(&'static str, Value)> {
         ("folders_create", json!({"name": "Lobby", "in": "Harbour Tower"})),
         ("projects_set", json!({"folder": "Harbour Tower", "due": "2027-03-01"})),
         ("projects_update", json!({"folder": "Harbour Tower", "status": "At risk", "text": "The frames are late.\n\n- A second quote is on its way"})),
-        ("templates_use", json!({"template": "Website launch", "name": "Site for the tower", "due": "2027-06-01"})),
+        ("templates_use", json!({"template": "Website launch", "name": "Site for the tower", "due": "in 90 days"})),
         ("kanban_add", json!({"folder": "Harbour Tower", "column": "Review", "title": "Bins"})),
         ("kanban_move", json!({"notes": ["Lobby lighting", "Stair handrail"], "column": "Done"})),
         ("kanban_columns", json!({"folder": "Harbour Tower", "columns": ["Backlog", "Now", "Waiting", "Done"], "rename": {"In progress": "Now"}})),

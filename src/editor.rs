@@ -190,7 +190,9 @@ pub fn view(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
 
 /// The note itself, without what is over it.
 pub fn paper(s: &App, t: Theme) -> El {
-    if s.open.is_some() { page(s, t) } else { nothing(s, t) }
+    // What was here goes at once. Fading out it would stand over the words of the next one.
+    let paper = if s.open.is_some() { page(s, t) } else { nothing(s, t).key("no-note") };
+    paper.transition_motion(rune::Anim::INSTANT, rune::Anim::INSTANT)
 }
 
 fn page(s: &App, t: Theme) -> El {
