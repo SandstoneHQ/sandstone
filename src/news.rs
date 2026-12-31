@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::apps::{Id, canvas};
 use crate::list::{lit, tool};
 use crate::library::title;
+use crate::mention::Mention;
 use crate::popup::{self, At, Menu};
 use crate::store::{Head, Store, Write};
 use crate::sync::book::{self, Fresh};
@@ -24,6 +25,8 @@ const MOST: usize = 50;
 pub struct News {
     /// What changed and wasn't looked at.
     pub fresh: HashMap<u64, Fresh>,
+    /// Everybody who is named in a line, the newest first.
+    pub named: Vec<Mention>,
     /// How far each item was seen. The one with the number 0 is this list.
     seen: HashMap<u64, i64>,
     /// What was on the screen the last time.
@@ -142,13 +145,14 @@ pub fn tell(s: &mut App) {
     let one = |s: &App, o: &One| {
         let who = s.called(o.by);
         let (title, body, root) = match &o.what {
-            What::Said { root, words, answer } => (format!("{who} {} {}", if *answer { "replied in" } else { "commented on" }, o.name), words.clone(), Some(*root)),
+            What::Said { root, words, answer, me } => (format!("{who} {} {}", spoke(*answer, *me), o.name), words.clone(), Some(*root)),
+            What::Named { block, words } => (format!("{who} mentioned you in {}", o.name), words.clone(), Some(*block)),
             What::Given => (format!("{who} assigned you to {}", o.name), String::new(), None),
             What::Update { words, .. } => (format!("{who} wrote an update on {}", o.name), words.clone(), None),
             What::Task { block, words } => (format!("{who} assigned you a task"), format!("{words}\nIn {}", o.name), Some(*block)),
             What::Done { block, words } => (format!("{who} completed {words}"), format!("In {}", o.name), Some(*block)),
         };
-        let kind = match o.what { What::Said { .. } => "said", What::Given | What::Update { .. } => "note", What::Task { .. } | What::Done { .. } => "task" };
+        let kind = match o.what { What::Said { .. } => "said", What::Given | What::Update { .. } => "note", What::Named { .. } | What::Task { .. } | What::Done { .. } => "task" };
         (format!("news.{kind}.{:x}.{:x}", o.item, root.unwrap_or(0)), title, body)
     };
     let say: Vec<(String, String, String)> = match new.len() {
@@ -229,7 +233,9 @@ pub fn dot(t: Theme) -> El {
 #[derive(Clone)]
 enum What {
     /// The first comment of the thread, what was said, and whether it is an answer.
-    Said { root: u64, words: String, answer: bool },
+    Said { root: u64, words: String, answer: bool, me: bool },
+    /// A line that names this person.
+    Named { block: u64, words: String },
     Given,
     /// A task somebody gave to this person.
     Task { block: u64, words: String },
@@ -250,7 +256,7 @@ struct One {
 impl One {
     /// The comment, the task or the note it is about.
     fn key(&self) -> u64 {
-        match &self.what { What::Said { root, .. } => *root, What::Given | What::Update { .. } => self.item, What::Task { block, .. } | What::Done { block, .. } => *block }
+        match &self.what { What::Said { root, .. } => *root, What::Given | What::Update { .. } => self.item, What::Named { block, .. } | What::Task { block, .. } | What::Done { block, .. } => *block }
     }
 }
 
@@ -296,6 +302,16 @@ fn updates(s: &App) -> impl Iterator<Item = (&Head, u64, crate::project::Update)
     })
 }
 
+/// Lines in which somebody else named this person.
+fn named(s: &App) -> impl Iterator<Item = &Mention> {
+    let aside = s.left_out(None);
+    s.news.named.iter().filter(move |m| s.is_me(m.to.who) && m.to.by != 0 && !s.is_me(m.to.by) && s.note(m.note).is_some_and(|h| h.trashed.is_none() && !aside.has(h)))
+}
+
+fn spoke(answer: bool, me: bool) -> &'static str {
+    match (me, answer) { (true, _) => "mentioned you in a comment on", (_, true) => "replied in", _ => "commented on" }
+}
+
 fn others(s: &App) -> impl Iterator<Item = &book::Comment> {
     s.sync.comments.iter().filter(|c| c.by != 0 && !s.is_me(c.by))
 }
@@ -310,13 +326,14 @@ fn all(s: &App) -> Vec<One> {
     let after = when::now() - BACK;
     let said = others(s).filter(|c| c.at > after).filter_map(|c| {
         let root = c.to().unwrap_or(c.id);
-        Some(One { at: c.at, by: c.by, item: c.note, name: name(s, c.note)?, what: What::Said { root, words: c.text(), answer: c.to().is_some() } })
+        Some(One { at: c.at, by: c.by, item: c.note, name: name(s, c.note)?, what: What::Said { root, words: c.text(), answer: c.to().is_some(), me: c.names().iter().any(|p| s.is_me(*p)) } })
     });
     let given = given(s).filter(|g| g.2 > after).map(|(h, by, at)| One { at, by, item: h.id, name: title(h).to_owned(), what: What::Given });
     let done = done(s).filter(|d| d.2 > after).filter_map(|(t, by, at)| Some(One { at, by, item: t.note, name: name(s, t.note)?, what: What::Done { block: t.data.id, words: t.data.text.trim().to_owned() } }));
     let mine = mine(s).filter(|d| d.2 > after).filter_map(|(t, by, at)| Some(One { at, by, item: t.note, name: name(s, t.note)?, what: What::Task { block: t.data.id, words: t.data.text.trim().to_owned() } }));
     let updates = updates(s).filter(|u| u.2.at > after).map(|(h, f, u)| One { at: u.at, by: u.by, item: h.id, name: s.folder_name(Some(f)).to_owned(), what: What::Update { folder: f, words: format!("{}. {}", u.health.name(), h.preview) } });
-    let mut all: Vec<One> = said.chain(given).chain(done).chain(mine).chain(updates).collect();
+    let named = named(s).filter(|m| m.to.at > after).filter_map(|m| Some(One { at: m.to.at, by: m.to.by, item: m.note, name: name(s, m.note)?, what: What::Named { block: m.block, words: m.words.clone() } }));
+    let mut all: Vec<One> = said.chain(named).chain(given).chain(done).chain(mine).chain(updates).collect();
     all.sort_by_key(|o| std::cmp::Reverse(o.at));
     all.truncate(MOST);
     all
@@ -325,7 +342,7 @@ fn all(s: &App) -> Vec<One> {
 /// There is something in the list that wasn't there the last time it was open.
 pub fn unread(s: &App) -> bool {
     let until = s.news.until();
-    others(s).any(|c| c.at > until && name(s, c.note).is_some()) || given(s).any(|g| g.2 > until) || done(s).any(|d| d.2 > until) || mine(s).any(|d| d.2 > until) || updates(s).any(|u| u.2.at > until)
+    others(s).any(|c| c.at > until && name(s, c.note).is_some()) || named(s).any(|m| m.to.at > until) || given(s).any(|g| g.2 > until) || done(s).any(|d| d.2 > until) || mine(s).any(|d| d.2 > until) || updates(s).any(|u| u.2.at > until)
 }
 
 pub fn bell(s: &App, t: Theme) -> Option<El> {
@@ -348,7 +365,7 @@ pub fn open(s: &mut App, tx: &mut Tx) {
     popup::open(s, Menu::News { at: At::Key("news".into()), was }, tx);
     if unread(s) {
         // The clock of whoever gave a note can be ahead of this one.
-        let last = given(s).map(|g| g.2).chain(done(s).map(|d| d.2)).chain(mine(s).map(|d| d.2)).max().unwrap_or(0).max(when::now());
+        let last = given(s).map(|g| g.2).chain(done(s).map(|d| d.2)).chain(mine(s).map(|d| d.2)).chain(named(s).map(|m| m.to.at)).max().unwrap_or(0).max(when::now());
         see(s, 0, last);
     }
 }
@@ -399,6 +416,13 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
                 crate::apps::tasks::go(s, o.item, block, tx);
             });
         }
+        if let What::Named { block, words } = o.what {
+            let top = [(s.called(o.by), true), ("mentioned you in".to_owned(), false), (o.name, true)];
+            return line(format!("news{i}"), o.by, top, o.at, o.at > was, Some(words)).on_press(move |s: &mut App, tx: &mut Tx| {
+                popup::close(s, tx);
+                crate::apps::tasks::go(s, o.item, block, tx);
+            });
+        }
         if let What::Update { folder, words } = o.what {
             let top = [(s.called(o.by), true), ("wrote an update on".to_owned(), false), (o.name, true)];
             return line(format!("news{i}"), o.by, top, o.at, o.at > was, Some(words)).on_press(move |s: &mut App, tx: &mut Tx| {
@@ -408,8 +432,8 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
             });
         }
         let (what, words, root) = match o.what {
-            What::Said { root, words, answer } => (if answer { "replied in" } else { "commented on" }, Some(words), Some(root)),
-            What::Given | What::Done { .. } | What::Task { .. } | What::Update { .. } => ("assigned you to", None, None),
+            What::Said { root, words, answer, me } => (spoke(answer, me), Some(words), Some(root)),
+            What::Given | What::Named { .. } | What::Done { .. } | What::Task { .. } | What::Update { .. } => ("assigned you to", None, None),
         };
         let top = [(s.called(o.by), true), (what.to_owned(), false), (o.name, true)];
         line(format!("news{i}"), o.by, top, o.at, o.at > was, words).on_press(move |s: &mut App, tx: &mut Tx| go(s, o.item, root, tx))
@@ -428,7 +452,7 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
     let empty = (none && !some).then(|| {
         col().w_full().px(18.0).py(22.0).gap(4.0).items_center()
             .child(text("Nothing new").font(theme::UI_STRONG).color(t.ink))
-            .child(text("Comments, updates on projects, notes and tasks assigned to you, and tasks others completed for you").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
+            .child(text("Comments, lines that mention you, updates on projects, notes and tasks assigned to you, and tasks others completed for you").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
     });
     let seen = (some || new > 0).then(|| ui::plain(t, "all-seen", "Mark all as read").h(t.tall(30.0)).px(8.0).on_press(|s: &mut App, tx: &mut Tx| {
         let all: Vec<(u64, i64)> = s.news.fresh.values().map(|f| (f.item, f.at)).collect();

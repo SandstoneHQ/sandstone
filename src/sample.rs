@@ -1777,6 +1777,12 @@ pub const SCENES: &[Scene] = &[
     ("light-contacts", |s| { light(s); contacts(s) }),
     ("dark-contacts", |s| { dark(s); contacts(s) }),
     ("light-at", |s| { light(s); vendors(s); crate::format::people_for_picture(s, "") }),
+    ("light-at-none", |s| { light(s); vendors(s); crate::format::people_for_picture(s, "Emil") }),
+    ("light-mate", |s| { light(s); mate(s, 4) }),
+    ("dark-mate", |s| { dark(s); mate(s, 4) }),
+    ("light-mate-free", |s| { light(s); mate(s, 5) }),
+    ("light-remark-at", |s| { light(s); remarks(s); crate::remarks::names_for_picture(s, "Can this wait, @") }),
+    ("dark-remark-at", |s| { dark(s); remarks(s); crate::remarks::names_for_picture(s, "Can this wait, @") }),
     ("light-slash", |s| { light(s); crate::format::open_for_picture(s, 1) }),
     ("light-link-note", |s| { light(s); crate::format::notes_for_picture(s, "") }),
     ("light-link-find", |s| { light(s); crate::format::notes_for_picture(s, "st") }),
@@ -1787,7 +1793,7 @@ pub const SCENES: &[Scene] = &[
         light(s);
         linked(s);
         let id = s.doc.blocks()[1].id;
-        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new(""), at: [430.0, 304.0], had_link: true, note: Some(2) });
+        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new(""), at: [430.0, 304.0], had_link: true, note: Some(2), mate: None });
         s.doc.caret(id, 4);
     }),
     ("light-table", |s| { light(s); tabled(s, 6) }),
@@ -1860,7 +1866,7 @@ pub const SCENES: &[Scene] = &[
         light(s);
         let id = s.doc.blocks()[8].id;
         s.doc.select(Sel { anchor: Pos { id, at: 0 }, head: Pos { id, at: 6 } }, false);
-        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new("https://example.com/plan"), at: [430.0, 604.0], had_link: true, note: None });
+        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new("https://example.com/plan"), at: [430.0, 604.0], had_link: true, note: None, mate: None });
     }),
     // Letters from both font files in one word.
     ("light-letters", |s| {
@@ -2348,6 +2354,28 @@ fn way(s: &mut App, from: Page) {
 }
 
 /// Everybody, with something in the search over them.
+/// Somebody with things to do, looked up from People.
+fn mate(s: &mut App, who: i64) {
+    vendors(s);
+    let (now, today) = (when::now(), i64::from(s.wall().day()));
+    let folder = s.folders.iter().find(|f| f.name == "Mila and Jonas").map(|f| f.id);
+    let mut some: Vec<u64> = s.notes.iter().filter(|h| h.folder == folder && h.card.is_none() && h.trashed.is_none()).map(|h| h.id).collect();
+    some.sort_unstable();
+    for (id, day) in some.into_iter().zip([today + 2, today + 9]) {
+        s.place(id, |h| { h.people = vec![crate::store::Given { who: 4, by: 1, at: now - 600 }]; h.date = Some(when::Date { day, minute: Some(10 * 60) }) });
+    }
+    let mut plan = crate::plan::Plan::NONE;
+    plan.give(4, true);
+    let late = crate::plan::Plan { day: Some(s.wall().day() - 2), ..plan };
+    let rows = [Data::new(Kind::Title, "Before the day"), Data::new(Kind::Todo { level: 0, done: false, plan: late }, "Ask the barn for the gate code"), Data::new(Kind::Todo { level: 0, done: false, plan }, "Fold the napkins")];
+    let head = Head { id: 990, title: "Before the day".into(), created: now, edited: now, folder, space: s.folders.iter().find(|f| Some(f.id) == folder).and_then(|f| f.space), ..Head::default() };
+    s.notes.insert(0, head.clone());
+    s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: rows.into_iter().enumerate().map(|(i, d)| (d, i as f64)).collect(), removed: Vec::new() } });
+    s.ask_tasks();
+    s.visit(Page::One(Id::People), &mut Tx::default());
+    crate::mate::open(s, who, &mut Tx::default());
+}
+
 fn people_with(s: &mut App, words: &str) {
     vendors(s);
     s.visit(Page::One(Id::People), &mut Tx::default());

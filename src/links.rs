@@ -35,6 +35,8 @@ pub struct Found {
     /// After an `@`: these are people. Those with an account come first, by its number.
     pub team: Vec<i64>,
     pub at: bool,
+    /// In a task, which is then for them.
+    pub task: bool,
 }
 
 impl Found {

@@ -15,9 +15,17 @@ use crate::plug::view::Ear;
 use crate::plug::{self, At as Where};
 use crate::popup::{self, At, Menu};
 use crate::store::Head;
+use crate::sync::wire::Person;
 use crate::theme::{self, Theme};
 use crate::who::{self, face};
 use crate::{ui, words};
+
+/// Somebody in the list: a page with a card, or an account in a space that is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum One {
+    Card(u64),
+    Mate(i64),
+}
 
 /// Those of one drawing in their order, worked out when something changes and not as they are drawn.
 pub struct Found {
@@ -26,8 +34,8 @@ pub struct Found {
     field: String,
     written: String,
     /// Everybody, with or without that.
-    all: Vec<u64>,
-    pub rows: Vec<u64>,
+    all: Vec<One>,
+    pub rows: Vec<One>,
     version: u64,
 }
 
@@ -39,8 +47,29 @@ fn sort(all: &mut [&Head]) {
     all.sort_by_cached_key(|h| (h.title.trim().is_empty(), words::fold(title(h)), h.id));
 }
 
-/// Everybody that a plugin may see, by name. An app of ours goes with the space that is open.
-fn of(s: &App, id: &str, which: &Which) -> Vec<u64> {
+/// Pages and accounts in one list by name.
+fn both(s: &App, cards: Vec<&Head>, mates: Vec<&Person>) -> Vec<One> {
+    let mut all: Vec<(bool, String, u64, One)> = cards.into_iter().map(|h| (h.title.trim().is_empty(), words::fold(title(h)), h.id, One::Card(h.id))).collect();
+    all.extend(mates.into_iter().map(|p| (false, words::fold(&mate_name(s, p)), 0, One::Mate(p.id))));
+    all.sort();
+    all.into_iter().map(|x| x.3).collect()
+}
+
+fn mate_name(s: &App, p: &Person) -> String {
+    if s.is_me(p.id) { s.me().map_or(p.name.clone(), |m| m.name.clone()) } else { p.name.clone() }
+}
+
+/// Everybody with an account in the spaces that are shown. Nobody for whoever is alone there.
+pub fn mates(s: &App) -> Vec<&Person> {
+    let mut seen = HashSet::new();
+    let personal = s.me().and_then(|m| m.personal());
+    let all: Vec<&Person> = s.me().into_iter().flat_map(|m| &m.spaces).filter(|x| s.shown().has(if Some(x.id) == personal { None } else { Some(x.id as u64) }))
+        .flat_map(|x| &x.people).filter(|p| seen.insert(p.id)).collect();
+    if all.len() < 2 { Vec::new() } else { all }
+}
+
+/// Everybody that a plugin may see, by name. An app of ours goes with the space that is open, and has those with an account too.
+fn of(s: &App, id: &str, which: &Which) -> Vec<One> {
     let own = plug::app_of(id).is_some();
     let sees = |h: &&Head| h.card.is_some() && h.trashed.is_none() && s.plug_people(id, h.space) >= Level::Read && (!own || s.shown().has(h.space));
     let mut all: Vec<&Head> = match which {
@@ -48,22 +77,28 @@ fn of(s: &App, id: &str, which: &Which) -> Vec<u64> {
         Which::Folder(f) => { let inside = f.map(|f| s.inside(f)); s.notes.iter().filter(|h| inside.as_ref().is_none_or(|x| h.folder.is_some_and(|f| x.contains(&f)))).filter(sees).collect() }
         Which::These(these) => { let these: HashSet<u64> = these.iter().copied().collect(); s.notes.iter().filter(|h| these.contains(&h.id)).filter(sees).collect() }
     };
-    sort(&mut all);
-    all.into_iter().map(|h| h.id).collect()
+    let mates = if own && matches!(which, Which::Folder(None)) { mates(s) } else { Vec::new() };
+    // Somebody with an account and a page is there once.
+    let twice: HashSet<u64> = mates.iter().filter_map(|p| crate::mate::card_of(s, p)).map(|h| h.id).collect();
+    all.retain(|h| !twice.contains(&h.id));
+    both(s, all, mates)
 }
 
 /// Those of them that these words find.
-fn hits(s: &App, all: &[u64], written: &str) -> Vec<u64> {
+fn hits(s: &App, all: &[One], written: &str) -> Vec<One> {
     let terms = words::terms(written);
     if terms.is_empty() { return all.to_vec() }
-    let all: HashSet<u64> = all.iter().copied().collect();
-    let mut some: Vec<&Head> = s.notes.iter().filter(|h| all.contains(&h.id) && who::matches(h, &terms)).collect();
-    sort(&mut some);
-    some.into_iter().map(|h| h.id).collect()
+    let all: HashSet<One> = all.iter().copied().collect();
+    let some = s.notes.iter().filter(|h| all.contains(&One::Card(h.id)) && who::matches(h, &terms)).collect();
+    let mates = mates(s).into_iter().filter(|p| all.contains(&One::Mate(p.id))).filter(|p| {
+        let said = format!("{} {}", mate_name(s, p), p.email);
+        terms.iter().all(|t| !words::find(&said, std::slice::from_ref(t)).is_empty()) || crate::mate::card_of(s, p).is_some_and(|h| who::matches(h, &terms))
+    }).collect();
+    both(s, some, mates)
 }
 
 /// The people that a plugin asks for by itself: of a folder and what is in it, that these words find.
-pub fn ask(s: &App, id: &str, folder: Option<u64>, written: &str) -> Vec<u64> {
+pub fn ask(s: &App, id: &str, folder: Option<u64>, written: &str) -> Vec<One> {
     hits(s, &of(s, id, &Which::Folder(folder)), written)
 }
 
@@ -91,7 +126,7 @@ fn everywhere(s: &App) -> Vec<(String, Where)> {
     s.plugs.all.iter().flat_map(|p| p.met.keys().map(|at| (p.about.id.clone(), *at))).collect()
 }
 
-fn put(s: &mut App, id: &str, at: Where, written: String, all: Vec<u64>, rows: Vec<u64>) {
+fn put(s: &mut App, id: &str, at: Where, written: String, all: Vec<One>, rows: Vec<One>) {
     let Some(r) = s.plugs.of(id).and_then(|p| p.met.get_mut(&at)) else { return };
     if r.rows != rows { (r.rows, r.version) = (rows, r.version + 1) }
     (r.written, r.all) = (written, all);
@@ -139,7 +174,10 @@ pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear, kid: impl Fn(&Pie
     let under = row().w_full().h(40.0).gap(8.0).items_center().child(text(said).font(theme::UI).color(t.soft).grow(1.0)).children(kids);
     let (h, on) = (tall(t), On { block: ear.at, live: !ear.deaf });
     let id = ear.id.clone();
-    let one = move |s: &App, n: u64| s.note(n).filter(|h| h.trashed.is_none() && s.plug_people(&id, h.space) >= Level::Read).and_then(|p| Some(person(s, t, p, p.card.as_deref()?, (h, w), on)));
+    let one = move |s: &App, n: One| match n {
+        One::Card(n) => s.note(n).filter(|h| h.trashed.is_none() && s.plug_people(&id, h.space) >= Level::Read).and_then(|p| Some(person(s, t, p, p.card.as_deref()?, (h, w), on))),
+        One::Mate(n) => s.person(n).map(|p| mate(s, t, p, (h, w), on)),
+    };
     let out = col().w_full().child(under);
     if ear.at.is_some() || ear.menu {
         // A note is as tall as what is in it, so there it is only the first of them.
@@ -149,7 +187,7 @@ pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear, kid: impl Fn(&Pie
     let (a, b) = (ear.id.clone(), ear.id.clone());
     let at = |s: &App, id: &str, i: usize| s.plugs.get(id).and_then(|p| p.met.get(&None)).and_then(|r| r.rows.get(i).copied());
     out.child(col().key("everybody").w_full().growth(rune::GrowthSpec { spring: rune::Spring::NONE, ..rune::GrowthSpec::default() })
-        .scroll_anchor_off_top().virtual_rows(r.rows.len(), h, move |s: &App, i| at(s, &a, i).map(|id| format!("who{id:x}")).unwrap_or_default().into(), move |s: &App, i| at(s, &b, i).and_then(|n| one(s, n)).unwrap_or_else(el))
+        .scroll_anchor_off_top().virtual_rows(r.rows.len(), h, move |s: &App, i| at(s, &a, i).map(|x| match x { One::Card(id) => format!("who{id:x}"), One::Mate(id) => format!("whom{id}") }).unwrap_or_default().into(), move |s: &App, i| at(s, &b, i).and_then(|n| one(s, n)).unwrap_or_else(el))
         .virtual_rows_version(r.version))
 }
 
@@ -159,16 +197,43 @@ fn person(s: &App, t: Theme, h: &Head, c: &who::Card, (tall, w): (f32, f32), on:
     // In a folder it is there for a reason, such as a guest who may see it.
     let place = if h.folder.is_some() { s.folder_name(h.folder).to_owned() } else { String::new() };
     let under = [c.does.clone(), place].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-    let words = col().grow(1.0).min_w(0.0).gap(1.0).child(text(name.clone()).font(if t.phone { t.ui_strong() } else { theme::UI_ON }).color(t.ink).min_w(0.0).truncate())
-        .children((!under.is_empty()).then(|| text(under).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate()));
-    let full = w > 600.0;
-    let phone = (!c.phone.is_empty()).then(|| if on.live { who::phone_button(t, on.key(format_args!("call{id:x}")), &c.phone, full) } else { ui::small(t, c.phone.clone()) });
-    let mail = (!c.mail.is_empty()).then(|| if on.live { who::mail_button(t, on.key(format_args!("write{id:x}")), &c.mail, false) } else { el() });
-    let r = row().key(on.key(format_args!("person{id:x}"))).grow(1.0).min_w(0.0).h_full().gap(13.0).items_center().radius(8.0).child(face(h, 34.0)).child(words);
+    let r = body(t, on.key(format_args!("person{id:x}")), face(h, 34.0), &name, under);
     let r = if on.live {
         r.cursor(rune::Cursor::Pointer).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
             .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
     } else { r };
+    whole(t, r, &format!("{id:x}"), (&c.phone, &c.mail), (tall, w), on)
+}
+
+/// Somebody with an account. A press shows who they are and what they have to do.
+fn mate(s: &App, t: Theme, p: &Person, size: (f32, f32), on: On) -> El {
+    let id = p.id;
+    let me = s.is_me(id);
+    let name = mate_name(s, p);
+    let card = crate::mate::card_of(s, p).and_then(|h| h.card.as_deref());
+    let place = crate::mate::place(s, id);
+    let under = card.map(|c| c.does.clone()).filter(|d| !d.is_empty()).map_or(place.clone(), |d| format!("{d}, {}", place.to_lowercase()));
+    let r = body(t, on.key(format_args!("mate{id}")), crate::people::mark(s, id, 34.0), &if me { format!("{name} (you)") } else { name.clone() }, under);
+    let r = if on.live {
+        r.cursor(rune::Cursor::Pointer).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| crate::mate::open(s, id, tx))
+    } else { r };
+    // Nobody writes to themselves.
+    let (phone, mail) = if me { ("", "") } else { (card.map_or("", |c| c.phone.as_str()), p.email.as_str()) };
+    whole(t, r, &format!("-{id}"), (phone, mail), size, on)
+}
+
+/// The face, the name and what is under it.
+fn body(t: Theme, key: String, face: El, name: &str, under: String) -> El {
+    let words = col().grow(1.0).min_w(0.0).gap(1.0).child(text(name.to_owned()).font(if t.phone { t.ui_strong() } else { theme::UI_ON }).color(t.ink).min_w(0.0).truncate())
+        .children((!under.is_empty()).then(|| text(under).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate()));
+    row().key(key).grow(1.0).min_w(0.0).h_full().gap(13.0).items_center().radius(8.0).child(face).child(words)
+}
+
+/// With how to reach them at the end of the row.
+fn whole(t: Theme, r: El, key: &str, (phone, mail): (&str, &str), (tall, w): (f32, f32), on: On) -> El {
+    let full = w > 600.0;
+    let phone = (!phone.is_empty()).then(|| if on.live { who::phone_button(t, on.key(format_args!("call{key}")), phone, full) } else { ui::small(t, phone.to_owned()) });
+    let mail = (!mail.is_empty()).then(|| if on.live { who::mail_button(t, on.key(format_args!("write{key}")), mail, false) } else { el() });
     let ends = row().gap(4.0).items_center().children(phone.map(|e| if full { e.fill(t.paper) } else { e })).children(mail);
     let line = row().w_full().h(tall).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair).child(r).child(ends);
     if on.live && !t.phone { line.hover_fill(t.wash).radius(4.0) } else { line }

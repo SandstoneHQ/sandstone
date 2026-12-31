@@ -40,6 +40,9 @@ pub struct Open {
     /// A comment of one's own that is written anew.
     changing: Option<u64>,
     spot: Option<(u64, Range<usize>)>,
+    /// Which name is chosen after an `@`, and the `@` whose names were closed with Escape.
+    pick: usize,
+    quiet: Option<usize>,
     rect: Option<[f32; 4]>,
 }
 
@@ -61,6 +64,11 @@ impl Comment {
     }
 
     /// The words it is about.
+    /// Those it names, by the numbers of their accounts.
+    pub fn names(&self) -> Vec<i64> {
+        self.said("named").split(' ').filter_map(|x| x.parse().ok()).collect()
+    }
+
     pub fn words(&self) -> String {
         self.said("words")
     }
@@ -228,7 +236,7 @@ pub fn close(s: &mut App, tx: &mut Tx) {
 pub(crate) fn show(s: &mut App, root: u64, tx: &mut Tx) {
     let Some(about) = s.sync.comments.iter().find(|c| c.id == root).cloned() else { return };
     let spot = find(s, &about);
-    s.remarks.open = Some(Open { root: Some(root), about, edit: TextEdit::new(""), changing: None, spot, rect: None });
+    s.remarks.open = Some(Open { root: Some(root), about, edit: TextEdit::new(""), changing: None, spot, pick: 0, quiet: None, rect: None });
     place(s, tx);
 }
 
@@ -270,7 +278,7 @@ pub fn start(s: &mut App, tx: &mut Tx) -> bool {
     }
     let spot = find(s, &about);
     editor::let_go(s);
-    s.remarks.open = Some(Open { root: None, about, edit: ui::typing(""), changing: None, spot, rect: None });
+    s.remarks.open = Some(Open { root: None, about, edit: ui::typing(""), changing: None, spot, pick: 0, quiet: None, rect: None });
     place(s, tx);
     tx.focus_when_shown("say", false);
     true
@@ -303,7 +311,72 @@ pub(crate) fn put(s: &mut App, c: Comment) {
     again(s);
 }
 
+/// Those a comment here can name.
+fn folk(s: &App) -> Vec<(i64, String)> {
+    match s.canvas_here() {
+        Some((_, space)) => s.names(None, space),
+        None => s.open.as_ref().map(|h| s.names(Some(h.id), h.space)).unwrap_or_default(),
+    }
+}
+
+/// So many names are offered at once.
+const NAMES: usize = 5;
+
+/// Where the `@` is that is being typed, and who it can stand for.
+fn offered(s: &App) -> Option<(usize, Vec<i64>)> {
+    let o = s.remarks.open.as_ref()?;
+    if o.edit.anchor != o.edit.focus { return None }
+    let (at, word) = crate::mention::typing(&o.edit.text, o.edit.focus)?;
+    if o.quiet == Some(at) { return None }
+    let all = folk(s);
+    let mut hits = crate::mention::hits(s, &all, word);
+    hits.truncate(NAMES);
+    // The name is whole already.
+    let whole = hits.len() == 1 && all.iter().any(|(id, name)| *id == hits[0] && crate::words::fold(name) == crate::words::fold(word));
+    (!hits.is_empty() && !whole).then_some((at, hits))
+}
+
+/// Writes the name of one of them where the `@` is.
+fn name_them(s: &mut App, i: usize, tx: &mut Tx) {
+    let Some((at, who)) = offered(s).and_then(|(at, all)| Some((at, *all.get(i)?))) else { return };
+    let name = format!("@{} ", s.called(who));
+    let Some(o) = &mut s.remarks.open else { return };
+    let mut words = o.edit.text.to_string();
+    words.replace_range(at..o.edit.focus, &name);
+    let end = at + name.len();
+    o.edit = ui::typing(&words);
+    (o.edit.anchor, o.edit.focus, o.pick) = (end, end, 0);
+    tx.focus("say", false);
+}
+
+fn key(s: &mut App, k: &rune::Key, tx: &mut Tx) -> bool {
+    let Some((at, all)) = offered(s) else {
+        if *k == rune::Key::Escape { close(s, tx) }
+        return *k == rune::Key::Escape;
+    };
+    let Some(o) = &mut s.remarks.open else { return false };
+    let pick = o.pick.min(all.len() - 1);
+    match k {
+        rune::Key::Down => o.pick = (pick + 1) % all.len(),
+        rune::Key::Up => o.pick = (pick + all.len() - 1) % all.len(),
+        rune::Key::Enter | rune::Key::Tab => name_them(s, pick, tx),
+        rune::Key::Escape => o.quiet = Some(at),
+        _ => return false,
+    }
+    true
+}
+
+/// What is said, with the names in it stronger.
+fn told(s: &App, t: Theme, c: &Comment) -> El {
+    let words = c.text();
+    let who = c.names();
+    let all: Vec<(i64, String)> = who.iter().map(|p| (*p, if s.is_me(*p) { s.me().map_or(String::new(), |m| m.name.clone()) } else { s.called(*p) })).collect();
+    let spans: Vec<Span> = crate::mention::places(&all, &words).into_iter().map(|(r, _)| Span::new(r.start, r.end).weight(600.0)).collect();
+    if spans.is_empty() { text(words) } else { rune::rich(words, spans) }.font(theme::UI).color(t.ink).w_full().wrap().selectable(true)
+}
+
 fn send(s: &mut App, tx: &mut Tx) {
+    let folk = folk(s);
     let (at, by) = (when::now(), s.me().map_or(0, |m| m.id));
     let Some(o) = &mut s.remarks.open else { return };
     let words = o.edit.text.trim().to_owned();
@@ -312,7 +385,11 @@ fn send(s: &mut App, tx: &mut Tx) {
     }
     o.edit = ui::typing("");
     let text = quoted(&words);
-    let c = match (o.changing.take(), o.root) {
+    let mut named: Vec<String> = crate::mention::places(&folk, &words).into_iter().map(|x| x.1.to_string()).collect();
+    named.sort();
+    named.dedup();
+    (o.pick, o.quiet) = (0, None);
+    let mut c = match (o.changing.take(), o.root) {
         (Some(id), _) => {
             let Some(mut c) = s.sync.comments.iter().find(|c| c.id == id).cloned() else { return };
             c.data.insert("text".into(), text);
@@ -329,8 +406,18 @@ fn send(s: &mut App, tx: &mut Tx) {
             Comment { id: crate::doc::new_id(), note: o.about.note, by, at, data }
         }
     };
+    if named.is_empty() { c.data.remove("named"); } else { c.data.insert("named".into(), quoted(&named.join(" "))); }
     put(s, c);
     tx.focus("say", false);
+}
+
+/// A thread with a name being written, for pictures.
+pub fn names_for_picture(s: &mut App, words: &str) {
+    go(s, 70, &mut Tx::default());
+    if let Some(o) = &mut s.remarks.open {
+        o.edit = ui::typing(words);
+        (o.edit.anchor, o.edit.focus, o.edit.focused) = (words.len(), words.len(), true);
+    }
 }
 
 /// Everything in it is settled, or it isn't after all.
@@ -432,7 +519,7 @@ fn said(s: &App, t: Theme, c: &Comment, alone: bool, may: Level) -> El {
                     tx.focus("say", false);
                 })))
                 .children(goes.then(|| small(format!("say-drop{id:x}"), &icons::TRASH, "Delete").on_press(move |s: &mut App, tx: &mut Tx| remove(s, id, tx)))))
-            .child(text(c.text()).font(theme::UI).color(t.ink).w_full().wrap().selectable(true)))
+            .child(told(s, t, c)))
 }
 
 pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
@@ -443,15 +530,20 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let field = text_input(&o.edit, theme::UI).key("say").grow(1.0).min_w(0.0).max_h(160.0).py(if t.phone { 11.0 } else { 7.0 }).color(t.ink).caret(t.accent, t.selection)
         .placeholder(if root.is_some() { "Reply" } else { "Add a comment" }, t.soft).label(if root.is_some() { "Reply" } else { "Add a comment" })
         .on_edit_opt(|s: &mut App| s.remarks.open.as_mut().map(|o| &mut o.edit))
-        .on_input_key(|s: &mut App, ev, tx| {
-            let esc = ev.key == rune::Key::Escape;
-            if esc { close(s, tx) }
-            esc
-        })
+        .on_input_key(|s: &mut App, ev, tx| key(s, &ev.key, tx))
         .on_submit(send);
     let write = row().w_full().gap(7.0).items_end()
         .child(row().grow(1.0).min_w(0.0).min_h(t.tall(36.0)).px(11.0).items_center().radius(8.0).border(1.0, if o.edit.focused { t.soft } else { t.line }).child(field))
         .child(ui::primary(t, "say-send", if o.changing.is_some() { "Save" } else { "Send" }).h(t.tall(36.0)).preserve_focus_on_press(true).on_press(send));
+    // Everybody who can read it can be told about it.
+    let names = offered(s).filter(|_| o.edit.focused || s.phone.get()).map(|(_, all)| {
+        let pick = o.pick.min(all.len() - 1);
+        col().key("say-names").w_full().role("listbox").label("Name somebody").children(all.into_iter().enumerate().map(|(i, p)| {
+            crate::menu::item(format!("say-name{i}"), &icons::USER, s.called(p), t).face(people::mark(s, p, 22.0)).chosen(i == pick).el()
+                .preserve_focus_on_press(true).on_press(move |s: &mut App, tx: &mut Tx| name_them(s, i, tx))
+        }))
+    });
+    let naming = names.is_some();
     let done = root.is_some_and(Comment::done);
     // It goes to the side of the words with more room.
     let room = o.rect.filter(|_| o.about.thing().is_none()).map_or(win.1 - 100.0, |r| r[1].max(win.1 - r[1] - r[3]));
@@ -462,7 +554,8 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         .children(lost.then(|| text(format!("The words it was about are gone: \u{201c}{}\u{201d}", o.about.words())).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
         .children(all)
         .children((may >= Level::Comment && !done).then_some(write))
-        .children(root.filter(|_| may >= Level::Comment).map(|r| {
+        .children(names)
+        .children(root.filter(|_| may >= Level::Comment && !naming).map(|r| {
             let id = r.id;
             ui::outline(t, "say-done", if done { "Open again" } else { "Resolve" }).w_full().h(t.tall(34.0)).on_press(move |s: &mut App, tx: &mut Tx| settle(s, id, !done, tx))
         }));

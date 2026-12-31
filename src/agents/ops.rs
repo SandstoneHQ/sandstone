@@ -464,7 +464,7 @@ fn word<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 }
 
 fn put_data(d: &Data) -> Value {
-    let marks = store::write_marks_with(d, |_| Ok::<_, ()>(None)).map(|m| m.0).unwrap_or_default();
+    let marks = store::write_marks_with(d, |_| Ok::<_, ()>(None)).unwrap_or_default();
     json!({ "id": hex(d.id), "kind": store::write_kind(d.kind), "text": d.text.as_str(), "marks": marks })
 }
 

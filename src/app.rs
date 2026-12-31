@@ -40,6 +40,8 @@ pub struct LinkBar {
     pub had_link: bool,
     /// The note it leads to. It is then opened or removed here, not written.
     pub note: Option<u64>,
+    /// Or somebody with an account, by their number.
+    pub mate: Option<i64>,
 }
 
 /// How far the page of a note has moved under the bar.
@@ -813,7 +815,7 @@ impl App {
                     self.trouble = Some(format!("That note could not be opened: {e}"));
                     shown = true;
                 }
-                Answer::Ticks(n, all) => shown |= self.tasks_came(n, all),
+                Answer::Ticks(n, all, named) => shown |= self.tasks_came(n, all, named),
                 Answer::Named(id, all) => shown |= self.named_came(id, all),
                 Answer::Attached(n, all) => shown |= self.attached_came(n, all),
                 Answer::Things(id, all) => shown |= apps::canvas::came(self, id, all),

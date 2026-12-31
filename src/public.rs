@@ -148,6 +148,7 @@ fn runs(d: &Data, to: &dyn Fn(u64) -> Option<String>) -> Vec<Value> {
                 Mark::Strike => "s",
                 Mark::Code => "c",
                 Mark::Color(c) if c == HIGHLIGHT => "m",
+                Mark::Link(url) if crate::mention::is(url) => continue,
                 Mark::Link(url) => {
                     let url = match links::note(url) { Some(n) => to(n), None => Some(url.clone()) };
                     run.extend(url.map(|u| ("a".to_owned(), Value::from(u))));

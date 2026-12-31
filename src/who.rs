@@ -151,19 +151,25 @@ fn is_name(s: &str) -> bool {
     (1..=4).contains(&all.len()) && all.iter().all(|w| w.starts_with(char::is_uppercase) && !w.contains(|c: char| c.is_ascii_digit()))
 }
 
-/// Who `@` and these letters can stand for. A task can be for those in the space, and everything can name one with a card.
+/// Who `@` and these letters can stand for: first those who can open the note, who are told, then those with a card, and somebody new last.
 pub fn find(s: &App, typed: &str, task: bool) -> Found {
-    let (terms, typed) = (words::terms(typed), typed.trim());
+    let (terms, raw, typed) = (words::terms(typed), typed, typed.trim());
     let same = words::fold(typed);
     let open = s.open.as_ref();
     let mut team: Vec<i64> = Vec::new();
     let mut exact = false;
-    if task && let Some(h) = open {
-        for (id, name) in s.names(Some(h.id), h.space) {
+    if let Some(h) = open {
+        let all = s.names(Some(h.id), h.space);
+        exact = all.iter().any(|(id, name)| (task || !s.is_me(*id)) && words::fold(name) == same);
+        if task {
             // "@me" is for whoever writes it, and is offered by their name.
-            exact |= words::fold(&name) == same;
-            let hit = terms.iter().all(|t| !words::find(&name, std::slice::from_ref(t)).is_empty());
-            if hit && !team.contains(&id) { team.push(id) }
+            for (id, name) in all {
+                let hit = terms.iter().all(|t| !words::find(&name, std::slice::from_ref(t)).is_empty());
+                if hit && !team.contains(&id) { team.push(id) }
+            }
+        } else {
+            // Nobody has to be told what they write themselves.
+            team = crate::mention::hits(s, &all, raw);
         }
     }
     let space = open.and_then(|h| h.space);
@@ -171,13 +177,13 @@ pub fn find(s: &App, typed: &str, task: bool) -> Found {
         .map(|h| (words::fold(h.title.trim()) == same, h.space == space, words::score(&h.title, &terms), h)).collect();
     hits.sort_by_key(|h| std::cmp::Reverse((h.0, h.1, h.2)));
     // The name is whole, and what stands beside the task says so.
-    if exact && hits.is_empty() {
-        return Found { at: true, ..Found::default() };
+    if task && exact && hits.is_empty() {
+        return Found { at: true, task, ..Found::default() };
     }
     let new = (is_name(typed) && !exact && !hits.iter().any(|h| h.0)).then(|| typed.to_owned());
     team.truncate(MOST);
     let left = MOST - team.len();
-    Found { notes: hits.into_iter().take(left).map(|h| h.3.id).collect(), new, team, at: true }
+    Found { notes: hits.into_iter().take(left).map(|h| h.3.id).collect(), new, team, at: true, task }
 }
 
 /// Where somebody new goes: into the space of the open note, and not into its folder, because a guest may see that.

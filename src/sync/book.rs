@@ -2712,12 +2712,7 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
             for (b, r) in &new {
                 run("INSERT INTO blocks (note, id, pos, kind, text, marks) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                     ON CONFLICT (note, id) DO UPDATE SET pos = ?3, kind = ?4, text = ?5, marks = ?6", &[&id, b, &r.pos, &r.kind, &r.text, &r.marks])?;
-                run("DELETE FROM links WHERE note = ?1 AND block = ?2", &[&id, b])?;
-                for m in store::read_marks(&r.marks, &r.text) {
-                    if let Some(to) = m.mark.link_url().and_then(crate::links::note) {
-                        run("INSERT OR IGNORE INTO links (note, block, target) VALUES (?1, ?2, ?3)", &[&id, b, &(to as i64)])?;
-                    }
-                }
+                store::put_links(t, id, **b, &store::read_marks(&r.marks, &r.text)).map_err(why)?;
             }
             if !gone.is_empty() || !new.is_empty() {
                 run("UPDATE notes SET indexed = 0 WHERE id = ?1 AND indexed = 1", &[&id])?;

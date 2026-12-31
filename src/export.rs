@@ -199,6 +199,7 @@ fn write(all: &All, hand: &Hand, at: &Path) -> Result<Told, String> {
         let path = |target: &[String]| relative(&here[..here.len() - 1], target);
         let words = page(h, &blocks, all, &|to| match to {
             Away::Note(id) => places.get(&id).map(|p| path(p)),
+            Away::Person => None,
             Away::File(id) => held.get(&id).map(|f| path(&[files_in.clone(), f.clone()])),
             Away::Inset(x) => {
                 if let Some(c) = all.canvases.iter().find(|c| x.app == Id::Canvas && c.id == x.of) { return drawing(c, all, hand) }
@@ -307,6 +308,8 @@ fn relative(from: &[String], to: &[String]) -> String {
 pub enum Away {
     Note(u64),
     File(u64),
+    /// Somebody with an account.
+    Person,
     /// What a board, a month or a drawing shows, as words.
     Inset(Inset),
 }
@@ -506,6 +509,8 @@ fn inline(d: &Data, away: &dyn Fn(Away) -> Option<String>) -> String {
             Mark::Underline => Sign::Under,
             Mark::Strike => Sign::Strike,
             Mark::Code => Sign::Code,
+            // Only an agent is told who is meant, so that a line it writes back still says so.
+            Mark::Link(url) if crate::mention::is(url) => match away(Away::Person) { Some(_) => Sign::Link(url.clone()), None => continue },
             Mark::Link(url) => match links::note(url) {
                 Some(id) => match away(Away::Note(id)) { Some(to) => Sign::Link(to), None => continue },
                 None => Sign::Link(url.replace(' ', "%20").replace('(', "%28").replace(')', "%29").replace('<', "%3C").replace('>', "%3E")),

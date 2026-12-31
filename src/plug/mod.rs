@@ -1166,6 +1166,7 @@ fn notes_mark(s: &App, id: &str) -> (u64, bool) {
             let c = n.card.as_deref();
             (n.id, n.space, n.folder, &n.title, c.map(|c| (&c.does, &c.phone, &c.mail))).hash(&mut h);
         }
+        if app_of(id).is_some() { for p in crate::apps::people::mates(s) { (p.id, &p.name, &p.email).hash(&mut h) } }
     }
     if s.plugs.get(id).is_none_or(|p| !p.allowed.iter().any(|w| matches!(w, Want::Notes { .. } | Want::Every))) { return (h.finish(), false) }
     for f in s.folders.iter().filter(|f| s.level(&who, f.space, Some(f.id)) >= Level::Read) { (f.id, &f.name, f.parent).hash(&mut h); for c in s.columns(Some(f.id)) { (&c.id, &c.name, c.stage as u8).hash(&mut h) } }

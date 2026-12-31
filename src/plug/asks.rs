@@ -283,6 +283,9 @@ impl Asks {
                 self.was_pressed()?;
                 // The page of somebody it may see opens too, and it still can't read what is in it.
                 if self.needs(&Want::People { change: false }, "").is_err() { self.reads()? }
+                if super::app_of(&self.id) == Some(apps::Id::People) && let Some(who) = note().strip_prefix('@').and_then(|x| x.parse().ok()) {
+                    return self.app(move |s, _, tx| { crate::mate::open(s, who, tx); Ok(Value::Null) })?;
+                }
                 let (n, id) = (hex(&note()).ok_or("There is no such note.")?, self.id.clone());
                 self.app(move |s, who, tx| match s.note(n).filter(|h| s.note_level(who, h) >= Level::Read || h.card.is_some() && s.plug_people(&id, h.space) >= Level::Read) {
                     Some(_) => { s.look_into(n, tx); Ok(Value::Null) }
@@ -359,6 +362,11 @@ impl Asks {
                     let own = super::app_of(&id).is_some();
                     let all = apps::people::ask(s, &id, f, &words);
                     Ok(Value::from(all.into_iter().take(most).filter_map(|n| {
+                        let n = match n {
+                            apps::people::One::Card(n) => n,
+                            // Only our own app is told of these, and opens them by this.
+                            apps::people::One::Mate(p) => return Some(json!({ "id": format!("@{p}"), "name": s.called(p), "does": "", "phone": "", "mail": "", "folder": "", "folder_name": "" })),
+                        };
                         let h = s.note(n)?;
                         let c = h.card.as_deref()?;
                         // Which folder somebody is in is known to those that may see the folder.
@@ -696,8 +704,8 @@ impl Asks {
             Ok(x) => return Ok(x),
             Err(x) => x,
         };
-        let new = self.door.hand.with(|db| db.ticks())?;
-        self.app(move |s, who, _| { s.tasks_read(turn, new); f(s, who) })
+        let (new, named) = self.door.hand.with(|db| Ok((db.ticks()?, db.named_people()?)))?;
+        self.app(move |s, who, _| { s.tasks_read(turn, new, named); f(s, who) })
     }
 
     /// What has a day in the notes it may read: a line for each day and folder, notes and tasks apart. There can be thousands.

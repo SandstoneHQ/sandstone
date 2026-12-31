@@ -554,6 +554,9 @@ pub(crate) fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
                 crate::share::changed(s, was.as_ref(), tx);
                 crate::safe::met(s, &dark, tx);
                 crate::agents::far::met(s, was.as_ref());
+                // Whoever joined or left is in People at once.
+                crate::apps::people::again(s);
+                crate::plug::notes_changed(s);
             }
             News::Left(n) => s.sync.left = n,
             News::Files(n) => s.sync.files = n,

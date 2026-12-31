@@ -423,7 +423,7 @@ fn field(s: &App, t: Theme, i: usize, b: &Block) -> El {
         .on_submit(move |s: &mut App, tx| enter(s, tx))
         // When the button is let go where it went down, so that words of a link can still be selected.
         // A link to a note was already followed when it was pressed.
-        .on_link(|s: &mut App, to, tx| if crate::links::note(to).is_none() && tx.open_url(to).is_err() { s.say("That link could not be opened", None, tx) })
+        .on_link(|s: &mut App, to, tx| if crate::links::note(to).is_none() && !crate::mention::is(to) && tx.open_url(to).is_err() { s.say("That link could not be opened", None, tx) })
         .on_hover_offset(move |s: &mut App, at, tx| {
             let over = at.and_then(|at| s.doc.link_at(id, at)).is_some().then_some(id);
             // Leaving one block is told after entering the next.
@@ -537,6 +537,14 @@ pub fn link_bar(s: &App, bar: &LinkBar, t: Theme) -> El {
             })).child(remove()))
             .modal_tx(true, close_link);
     }
+    if let Some(who) = bar.mate {
+        return sheet().child(crate::people::mark(s, who, 20.0)).child(text(s.called(who)).font(theme::UI).color(t.ink).max_w((s.window.get().0 - 240.0).clamp(60.0, 240.0)).truncate())
+            .child(row().gap(2.0).mr(-6.0).child(button("open-link", "Open").on_press(move |s: &mut App, tx: &mut Tx| {
+                close_link(s, tx);
+                crate::mate::open(s, who, tx);
+            })).child(remove()))
+            .modal_tx(true, close_link);
+    }
     let field = text_input(&bar.edit, theme::UI).key("link").grow(1.0).min_w(0.0).h_full().align_y(rune::Align::Center).color(t.ink)
         .single_line()
         .caret(t.accent, t.selection)
@@ -622,11 +630,12 @@ pub fn open_link(s: &mut App, tx: &mut Tx) {
     edit.anchor = 0;
     edit.focus = edit.text.len();
     let note = link.as_deref().and_then(links::note);
-    edit.focused = note.is_none();
+    let mate = link.as_deref().filter(|l| crate::mention::is(l)).map(|l| crate::mention::read(l).map_or(0, |to| to.who));
+    edit.focused = note.is_none() && mate.is_none();
     // The selection stays, it is what the link is for.
     let_go(s);
-    s.link = Some(LinkBar { edit, at, had_link: link.is_some(), note });
-    if note.is_some() {
+    s.link = Some(LinkBar { edit, at, had_link: link.is_some(), note, mate });
+    if note.is_some() || mate.is_some() {
         tx.focus_when_shown("open-link", false);
     }
 }
@@ -680,6 +689,9 @@ fn press(s: &mut App, id: u64, p: &InputPress, tx: &mut Tx) -> bool {
     // A link to a note opens with a plain click. Shift still selects through it.
     if let Some(to) = url.as_deref().and_then(links::note).filter(|_| !p.mods().shift) {
         links::follow(s, to, tx);
+        return true;
+    }
+    if !p.mods().shift && url.as_deref().is_some_and(|u| crate::mention::follow(s, u, tx)) {
         return true;
     }
     if (p.mods().cmd || s.web.is_some() && !p.mods().shift)

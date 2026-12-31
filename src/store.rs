@@ -26,6 +26,7 @@ use crate::times::Times;
 use crate::files::{Att, End};
 use crate::project::{Attached, Health, Update};
 use crate::who::{Card, Named};
+use crate::mention::{self, Mention};
 use crate::pictures::{Pic, Width};
 use crate::tables::Cell;
 use crate::sync::book::{self, Came};
@@ -251,6 +252,8 @@ pub trait Store: Send {
     fn keep(&mut self, note: u64) -> Result<()>;
     /// Every checkbox outside the Trash, in the order it has in its note.
     fn ticks(&mut self) -> Result<Vec<Tick>>;
+    /// Everybody with an account who is named in a line.
+    fn named_people(&mut self) -> Result<Vec<Mention>>;
     /// Every file in a note that isn't in the Trash, those in the note that changed last first.
     fn attached(&mut self) -> Result<Vec<Attached>> {
         Ok(Vec::new())
@@ -593,7 +596,22 @@ impl Sqlite {
             db.execute_batch(&format!("BEGIN; ALTER TABLE notes ADD COLUMN times TEXT; {}
                  INSERT OR IGNORE INTO unread SELECT d.item FROM docs d JOIN notes n ON n.id = d.item WHERE n.day IS NOT NULL; PRAGMA user_version = 26; COMMIT;", book::triggers(true))).map_err(why)?;
         }
-        if version > 26 {
+        if version < 27 {
+            // Who is named in which line. An older version may have let such lines in without knowing what they are.
+            let t = db.unchecked_transaction().map_err(why)?;
+            t.execute_batch("CREATE TABLE IF NOT EXISTS mentions (
+                   note INTEGER NOT NULL, block INTEGER NOT NULL, who INTEGER NOT NULL, said_by INTEGER NOT NULL, at INTEGER NOT NULL,
+                   PRIMARY KEY (note, block, who, at),
+                   FOREIGN KEY (note, block) REFERENCES blocks(note, id) ON DELETE CASCADE) STRICT, WITHOUT ROWID;").map_err(why)?;
+            let some = t.prepare("SELECT note, id, text, marks FROM blocks WHERE instr(marks, 'sandstone://person/') > 0")
+                .and_then(|mut q| q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))).and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)).map_err(why)?;
+            for (note, block, text, marks) in some {
+                put_links(&t, note, block, &read_marks(&marks, &text)).map_err(why)?;
+            }
+            t.execute_batch("PRAGMA user_version = 27").map_err(why)?;
+            t.commit().map_err(why)?;
+        }
+        if version > 27 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
@@ -742,15 +760,10 @@ impl Store for Sqlite {
                 "INSERT INTO blocks (note, id, pos, kind, text, marks) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT (note, id) DO UPDATE SET pos = ?3, kind = ?4, text = ?5, marks = ?6",
             ).map_err(why)?;
-            let mut unlink = t.prepare_cached("DELETE FROM links WHERE note = ?1 AND block = ?2").map_err(why)?;
-            let mut link = t.prepare_cached("INSERT OR IGNORE INTO links (note, block, target) VALUES (?1, ?2, ?3)").map_err(why)?;
             for (d, pos) in &save.changes.written {
-                let (marks, to) = write_marks(&t, d).map_err(why)?;
+                let marks = write_marks(&t, d).map_err(why)?;
                 put.execute(params![note, d.id as i64, pos, write_kind(d.kind), d.text, marks]).map_err(why)?;
-                unlink.execute(params![note, d.id as i64]).map_err(why)?;
-                for to in to {
-                    link.execute(params![note, d.id as i64, to as i64]).map_err(why)?;
-                }
+                put_links(&t, note, d.id as i64, &d.marks).map_err(why)?;
             }
         }
         t.commit().map_err(why)
@@ -789,6 +802,15 @@ impl Store for Sqlite {
             if let (note, Kind::File(file), name) = x.map_err(why)? { out.push(Attached { note, name, file }) }
         }
         Ok(out)
+    }
+
+    fn named_people(&mut self) -> Result<Vec<Mention>> {
+        let mut q = self.db.prepare_cached("SELECT m.note, m.block, m.who, m.said_by, m.at, b.text, b.marks FROM mentions m JOIN blocks b ON b.note = m.note AND b.id = m.block
+            JOIN notes n ON n.id = m.note WHERE n.trashed IS NULL ORDER BY m.at DESC").map_err(why)?;
+        q.query_map([], |r| {
+            let words = read_words(&self.db, r.get(5)?, r.get_ref(6)?.as_str()?)?.0;
+            Ok(Mention { note: r.get::<_, i64>(0)? as u64, block: r.get::<_, i64>(1)? as u64, to: mention::To { who: r.get(2)?, by: r.get(3)?, at: r.get(4)? }, words: words.trim().to_owned() })
+        }).and_then(Iterator::collect).map_err(why)
     }
 
     fn ticks(&mut self) -> Result<Vec<Tick>> {
@@ -1292,21 +1314,18 @@ fn title_of(db: &Connection, note: i64) -> rusqlite::Result<Option<String>> {
 }
 
 /// One mark a line: what it is, its first and last byte, and a link's address. A link to a note that says
-/// that note's title is an `n` and not an `a`, and says the new title once it changes. Also gives the notes
-/// this block links to.
-fn write_marks(db: &Connection, d: &Data) -> rusqlite::Result<(String, Vec<u64>)> {
+/// that note's title is an `n` and not an `a`, and says the new title once it changes.
+fn write_marks(db: &Connection, d: &Data) -> rusqlite::Result<String> {
     write_marks_with(d, |n| title_of(db, n as i64))
 }
 
 /// The same, asking `title` for the titles of notes.
-pub(crate) fn write_marks_with<E>(d: &Data, title: impl Fn(u64) -> std::result::Result<Option<String>, E>) -> std::result::Result<(String, Vec<u64>), E> {
+pub(crate) fn write_marks_with<E>(d: &Data, title: impl Fn(u64) -> std::result::Result<Option<String>, E>) -> std::result::Result<String, E> {
     let mut out = String::new();
-    let mut to = Vec::new();
     for m in &d.marks {
         if let Mark::Link(url) = &m.mark
             && let Some(n) = links::note(url)
         {
-            to.push(n);
             let same = title(n)?.is_some_and(|t| !t.trim().is_empty() && d.text.get(m.start..m.end) == Some(t.trim()));
             if !out.is_empty() {
                 out.push('\n');
@@ -1329,7 +1348,21 @@ pub(crate) fn write_marks_with<E>(d: &Data, title: impl Fn(u64) -> std::result::
         }
         out.push_str(&format!("{name} {} {} {}", m.start, m.end, url.replace(['\n', '\r'], "")));
     }
-    Ok((out, to))
+    Ok(out)
+}
+
+/// The notes and the people that a block names, kept apart so that they are found without reading every block.
+pub(crate) fn put_links(db: &Connection, note: i64, block: i64, marks: &[MarkRange]) -> rusqlite::Result<()> {
+    db.prepare_cached("DELETE FROM links WHERE note = ?1 AND block = ?2")?.execute([note, block])?;
+    db.prepare_cached("DELETE FROM mentions WHERE note = ?1 AND block = ?2")?.execute([note, block])?;
+    for url in marks.iter().filter_map(|m| m.mark.link_url()) {
+        if let Some(to) = links::note(url) {
+            db.prepare_cached("INSERT OR IGNORE INTO links (note, block, target) VALUES (?1, ?2, ?3)")?.execute([note, block, to as i64])?;
+        } else if let Some(to) = mention::read(url) {
+            db.prepare_cached("INSERT OR IGNORE INTO mentions (note, block, who, said_by, at) VALUES (?1, ?2, ?3, ?4, ?5)")?.execute([note, block, to.who, to.by, to.at])?;
+        }
+    }
+    Ok(())
 }
 
 /// The words of a block and their marks, with today's titles in the links that say one.
@@ -1420,7 +1453,8 @@ pub enum Answer {
     /// A note, and the notes that link to it.
     /// Made ready on that thread too, so the window never waits for a long one.
     Loaded(u64, Box<crate::doc::Doc>, Vec<u64>),
-    Ticks(u64, Vec<Tick>),
+    /// Every checkbox, and everybody who is named in a line.
+    Ticks(u64, Vec<Tick>, Vec<Mention>),
     Attached(u64, Vec<Attached>),
     Named(u64, Vec<Named>),
     Things(u64, Vec<Thing>),
@@ -1583,8 +1617,8 @@ impl Saver {
                         Ok(rows) => Answer::Loaded(id, Box::new(crate::doc::Doc::load(rows)), store.mentions(id).unwrap_or_default()),
                         Err(e) => Answer::LoadFailed(e),
                     },
-                    Ask::Ticks(n) => match store.ticks() {
-                        Ok(all) => Answer::Ticks(n, all),
+                    Ask::Ticks(n) => match store.ticks().and_then(|all| Ok((all, store.named_people()?))) {
+                        Ok((all, named)) => Answer::Ticks(n, all, named),
                         Err(e) => Answer::LoadFailed(e),
                     },
                     Ask::Named(id) => match store.named(id) {
@@ -1704,11 +1738,11 @@ impl Saver {
         let _ = self.ask.send(Ask::Write(Box::new(w)));
     }
 
-    /// Typing in a paragraph doesn't.
+    /// Typing in a paragraph that names nobody doesn't.
     fn touches(&self, w: &Write) -> bool {
         let known = self.known.borrow();
         let one = |c: &Changes| c.written.is_empty() && c.removed.is_empty() || c.removed.iter().any(|id| known.contains(id))
-            || c.written.iter().any(|(d, _)| matches!(d.kind, Kind::Todo { .. }) || known.contains(&d.id));
+            || c.written.iter().any(|(d, _)| matches!(d.kind, Kind::Todo { .. }) || known.contains(&d.id) || d.marks.iter().any(|m| m.mark.link_url().is_some_and(mention::is)));
         match w {
             Write::Note(s) => one(&s.changes),
             Write::Notes(all) => all.iter().any(|s| one(&s.changes)),
@@ -1722,7 +1756,7 @@ impl Saver {
         self.touched.swap(false, Ordering::Relaxed)
     }
 
-    /// The blocks that are checkboxes, and the notes they are in.
+    /// The blocks that are checkboxes or name somebody, and the notes with checkboxes.
     pub fn known(&self, all: impl Iterator<Item = u64>, notes: impl Iterator<Item = u64>) {
         *self.known.borrow_mut() = all.collect();
         *self.ticked.borrow_mut() = notes.collect();

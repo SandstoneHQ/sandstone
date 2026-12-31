@@ -183,6 +183,7 @@ impl Store for Full {
     fn keep(&mut self, note: u64) -> Result<()> { self.0.keep(note) }
     fn mentions(&mut self, id: u64) -> Result<Vec<u64>> { self.0.mentions(id) }
     fn delete(&mut self, id: u64) -> Result<()> { self.0.delete(id) }
+    fn named_people(&mut self) -> Result<Vec<sandstone::mention::Mention>> { self.0.named_people() }
     fn ticks(&mut self) -> Result<Vec<sandstone::apps::tasks::Tick>> { self.0.ticks() }
     fn canvases(&mut self) -> Result<Vec<Canvas>> { self.0.canvases() }
     fn put_canvas(&mut self, c: &Canvas) -> Result<()> { self.0.put_canvas(c) }

@@ -23,6 +23,7 @@ pub fn out(blocks: &[Data], now: Now) -> String {
     let body = if blocks.first().is_some_and(|d| d.kind == Kind::Title) { &blocks[1..] } else { blocks };
     markdown(body, now.offset, &|to| match to {
         Away::Note(id) => Some(links::address(id)),
+        Away::Person => Some(String::new()),
         Away::File(file) => find(&|k| match k { Kind::Picture(p) => p.file == file, Kind::File(a) => a.file == file, _ => false }).map(|id| format!("{BLOCK}{id:x}")),
         Away::Inset(x) => find(&|k| k == Kind::Inset(x)).map(|id| format!("[{}]({BLOCK}{id:x})", x.words(None))),
     }).trim_end().to_owned()

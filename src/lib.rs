@@ -37,6 +37,8 @@ pub mod lock;
 pub mod locks;
 pub mod logos;
 pub mod looks;
+pub mod mate;
+pub mod mention;
 pub mod menu;
 pub mod motion;
 pub mod news;

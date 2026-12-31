@@ -350,7 +350,7 @@ const OURS: &str = "application/x-sandstone-blocks";
 pub fn content(blocks: &[Data]) -> ClipboardContent {
     let mut own = String::new();
     for d in blocks {
-        let marks = store::write_marks_with(d, |_| Ok::<_, ()>(None)).map(|m| m.0).unwrap_or_default();
+        let marks = store::write_marks_with(d, |_| Ok::<_, ()>(None)).unwrap_or_default();
         for part in [store::write_kind(d.kind).as_str(), &d.text, &marks] {
             own.push_str(&part.replace('\\', "\\\\").replace('\n', "\\n"));
             own.push('\n');

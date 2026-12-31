@@ -8,6 +8,7 @@ use rune::{El, Tx, col, el, icon, row, text};
 use crate::app::App;
 use crate::doc::{Changes, Data, Kind, new_id};
 use crate::library::title;
+use crate::mention::Mention;
 use crate::stage::Stage;
 use crate::plan::{self, Now, Plan, Stands, Who};
 use crate::popup::At;
@@ -187,18 +188,19 @@ impl App {
     }
 
     /// They were read for a plugin. What was asked for before is older than this.
-    pub(crate) fn tasks_read(&mut self, turn: u64, all: Vec<Tick>) {
+    pub(crate) fn tasks_read(&mut self, turn: u64, all: Vec<Tick>, named: Vec<Mention>) {
         self.apps.tasks.asked += 1;
         self.apps.tasks.asked_turn = turn;
-        self.tasks_came(self.apps.tasks.asked, all);
+        self.tasks_came(self.apps.tasks.asked, all, named);
     }
 
-    pub fn tasks_came(&mut self, n: u64, all: Vec<Tick>) -> bool {
+    pub fn tasks_came(&mut self, n: u64, all: Vec<Tick>, named: Vec<Mention>) -> bool {
         let now = self.wall();
         if self.apps.tasks.asked != n {
             return false;
         }
-        self.saver.known(all.iter().map(|t| t.data.id), all.iter().map(|t| t.note));
+        self.saver.known(all.iter().map(|t| t.data.id).chain(named.iter().map(|m| m.block)), all.iter().map(|t| t.note));
+        self.news.named = named;
         // Nobody has to do what is written in a template.
         let aside = self.left_out(None);
         let out = aside.notes(&self.notes);

@@ -332,3 +332,73 @@ fn an_update_on_a_project_is_told_to_everybody_in_it() {
     b.p.rt.update(move |s, _| s.change_folder(folder, |f| f.due = None));
     until(&mut [&mut a, &mut b, &mut c], "gone for all", |d| d.iter().all(|d| d.app().folder(folder).unwrap().due.is_none()));
 }
+
+/// Naming somebody with an `@` tells them, in a line as in a comment, and leads them there.
+#[test]
+fn a_name_in_a_line_and_in_a_comment_is_told_to_them() {
+    use sandstone::doc::{Pos, Sel};
+    let Some(s) = Server::start("news-named") else { return };
+    let (mut a, mut b, mut c) = three(&s);
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.remind.trying = true }
+    let (ours, bo) = (named(&a, "Ours"), b.app().me().unwrap().id);
+    // What was there when Sandstone was opened isn't told, so everything has to be read once before.
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.ask_tasks() }
+    until(&mut [&mut a, &mut b, &mut c], "read once", |d| d.iter().all(|d| d.app().apps.tasks.read));
+    std::thread::sleep(Duration::from_millis(1100));
+    look(&mut a, ours);
+    let (x, y) = a.p.point(1, 1);
+    a.p.rt.pointer_down(x, y);
+    a.p.rt.pointer_up(x, y);
+    a.p.frames(2);
+    a.p.key(Key::End).typed(" @b");
+    let f = a.app().slash.as_ref().and_then(|m| m.notes.clone()).expect("a menu");
+    assert_eq!((f.team, f.task), (vec![bo], false), "Bo is found first");
+    a.p.key(Key::Enter);
+    a.p.typed(" please look");
+    let block = a.app().doc.blocks()[1].id;
+    assert_eq!(a.app().doc.blocks()[1].edit.text, "one @bo please look");
+    until(&mut [&mut a, &mut b, &mut c], "Bo hears of it on both", |d| d[1..].iter().all(|d| !d.app().news.said.is_empty()));
+    assert!(b.app().news.said[0].0 == "ana mentioned you in Ours" && b.app().news.said[0].1.starts_with("one @bo"), "{:?}", b.app().news.said);
+    assert_eq!([&a, &b, &c].map(|d| news::unread(d.app())), [false, true, true]);
+    // The rest of the line goes on being written, and that is told once.
+    until(&mut [&mut a, &mut b, &mut c], "all of it is there", |d| d[1..].iter().all(|d| d.app().news.named.iter().any(|m| m.words == "one @bo please look")));
+    assert_eq!((b.app().news.said.len(), c.app().news.said.len()), (1, 1));
+    b.p.click("news");
+    b.p.wait(0.3);
+    let row = b.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
+    assert_eq!(row, "New. ana mentioned you in Ours");
+    b.p.click("news0");
+    until(&mut [&mut b, &mut c], "at the line", |d| !news::unread(d[1].app()) && d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
+    let own = named(&b, "Own");
+    look(&mut b, own);
+    std::thread::sleep(Duration::from_millis(1100));
+    // A comment.
+    a.p.rt.update(move |s, tx| {
+        let id = s.doc.blocks()[2].id;
+        s.doc.select(Sel { anchor: Pos { id, at: 0 }, head: Pos { id, at: 3 } }, false);
+        remarks::start(s, tx);
+    });
+    a.p.wait(0.3);
+    a.p.typed("Is it two, @");
+    a.p.frames(2);
+    assert!(there(&a, "say-name0") && !there(&a, "say-name1"), "only Bo is there to be named");
+    a.p.key(Key::Enter);
+    a.p.typed("?");
+    assert_eq!(a.app().remarks.open.as_ref().unwrap().edit.text, "Is it two, @bo ?");
+    a.p.key(Key::Enter);
+    until(&mut [&mut a, &mut b, &mut c], "and of that", |d| d[1..].iter().all(|d| d.app().news.said.len() == 2));
+    assert_eq!(b.app().news.said[1], ("ana mentioned you in a comment on Ours".to_owned(), "Is it two, @bo ?".to_owned()));
+    // One that names nobody only says that there is one.
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.typed("Or three").key(Key::Enter);
+    until(&mut [&mut a, &mut b, &mut c], "the next one", |d| d[1..].iter().all(|d| d.app().news.said.len() == 3));
+    assert_eq!(b.app().news.said[2].0, "ana replied in Ours");
+    // Taken out of the line, it is no news any more.
+    a.p.rt.update(move |s, tx| {
+        s.doc.select(Sel { anchor: Pos { id: block, at: 3 }, head: Pos { id: block, at: 19 } }, false);
+        s.doc.type_text(".", tx.clock());
+        s.changed(tx);
+        s.save_now();
+    });
+    until(&mut [&mut a, &mut b, &mut c], "nobody is named there", |d| d.iter().all(|d| d.app().news.named.is_empty()));
+}

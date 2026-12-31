@@ -332,14 +332,18 @@ mod tests {
         assert_eq!(Recovery::read(&format!("{s}77")), Err(Typo::Missing(-2)));
         assert_eq!(Recovery::read(""), Err(Typo::Missing(32)));
         assert_eq!(Recovery::read("what?"), Err(Typo::Wrong));
-        // Two letters that changed places, or another one: found nearly always. By chance one in 1,024 isn't.
-        let b = r.0.as_bytes();
-        let missed = (0..31).filter(|&i| b[i] != b[i + 1]).filter(|&i| {
-            let mut c = b.to_vec();
-            c.swap(i, i + 1);
-            Recovery::read(std::str::from_utf8(&c).unwrap()).is_ok()
-        }).count();
-        assert!(missed <= 1, "{missed}");
+        // Two letters that changed places are found nearly always. By chance one in 1,024 isn't, so that is counted over many keys: about
+        // 9,000 swaps, of which some nine are missed.
+        let missed: usize = (0..300).map(|_| {
+            let r = Recovery::new();
+            let b = r.0.as_bytes();
+            (0..31).filter(|&i| b[i] != b[i + 1]).filter(|&i| {
+                let mut c = b.to_vec();
+                c.swap(i, i + 1);
+                Recovery::read(std::str::from_utf8(&c).unwrap()).is_ok()
+            }).count()
+        }).sum();
+        assert!(missed < 40, "{missed}");
         assert!(r.key() == Recovery::read(&s).unwrap().key() && r.key() != Recovery::new().key());
     }
 

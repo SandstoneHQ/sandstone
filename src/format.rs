@@ -117,11 +117,8 @@ fn link_before_caret(s: &App) -> Option<(Pos, String)> {
 fn person_before_caret(s: &App) -> Option<(Pos, String, bool)> {
     let sel = s.doc.selection().filter(|x| x.anchor == x.head)?;
     let b = s.doc.get(sel.head.id).filter(|b| b.kind.takes_marks() && !b.kind.fixed())?;
-    let line = b.edit.text.get(..sel.head.at)?;
-    let at = line.rfind('@')?;
-    let word = &line[at + 1..];
-    let begins = line[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '"'));
-    (begins && word.len() <= 60 && !word.contains('\n') && !word.starts_with(' ')).then(|| (Pos { id: sel.head.id, at }, word.to_owned(), matches!(b.kind, Kind::Todo { done: false, .. })))
+    let (at, word) = crate::mention::typing(&b.edit.text, sel.head.at)?;
+    Some((Pos { id: sel.head.id, at }, word.to_owned(), matches!(b.kind, Kind::Todo { done: false, .. })))
 }
 
 /// `[[`, the exact title of a note and `]]`, typed by hands that know the way.
@@ -291,14 +288,16 @@ fn wide(s: &App, w: f32) -> f32 {
 /// Everybody that `@` can stand for.
 fn people_menu(s: &App, m: &Slash, f: &Found, at: [f32; 4], t: Theme) -> El {
     let press = |i: usize, r: menu::Row| r.chosen(i == m.pick).el().preserve_focus_on_press(true).on_press(move |s: &mut App, tx: &mut Tx| choose(s, i, tx));
+    let space = s.open.as_ref().and_then(|h| s.shared(h.space));
+    let guest = |p: i64| space.is_some_and(|x| x.people.iter().any(|q| q.id == p && q.role == crate::sync::wire::Role::Guest));
     let team = f.team.iter().map(|p| {
         let name = if s.is_me(*p) { s.me().map_or("You".into(), |m| m.name.clone()) } else { s.called(*p) };
-        menu::item("", &icons::USER, name, t).face(crate::people::mark(s, *p, 22.0)).end(if s.is_me(*p) { "You" } else { "In this space" })
+        menu::item("", &icons::USER, name, t).face(crate::people::mark(s, *p, 22.0)).end(if s.is_me(*p) { "You" } else if guest(*p) { "Guest" } else { "In this space" })
     });
     let cards = f.notes.iter().filter_map(|id| s.note(*id)).map(|h| {
         menu::item("", &icons::USER, title(h), t).face(who::face(h, 22.0)).end(h.card.as_ref().map_or("", |c| c.does.as_str()))
     });
-    let new = f.new.as_ref().map(|w| menu::item("", &icons::NEW, format!("New person \u{201c}{w}\u{201d}"), t));
+    let new = f.new.as_ref().map(|w| menu::item("", &icons::NEW, format!("Add \u{201c}{w}\u{201d} to People"), t));
     let rows = team.chain(cards).chain(new).enumerate().map(|(i, r)| press(i, r).key(format!("slash{i}"))).collect::<Vec<_>>();
     float(t).anchored_rect(at, Side::Bottom, Align::Start, 6.0).w(wide(s, 300.0)).role("listbox").label("Name somebody").child(short(s, at, t, col().w_full().children(rows)))
 }
@@ -321,7 +320,7 @@ fn notes_menu(s: &App, m: &Slash, f: &Found, at: [f32; 4], t: Theme) -> El {
 fn link(s: &mut App, m: &Slash, i: usize, len: usize, tx: &mut Tx) {
     let Some(f) = &m.notes else { return };
     if let Some(p) = f.team.get(i) {
-        return give(s, m.at, len, *p, tx);
+        return if f.task { give(s, m.at, len, *p, tx) } else { name(s, m.at, len, *p, tx) };
     }
     let i = i - f.team.len();
     let to = match (f.notes.get(i), &f.new) {
@@ -335,6 +334,16 @@ fn link(s: &mut App, m: &Slash, i: usize, len: usize, tx: &mut Tx) {
     let Some(words) = s.notes.iter().find(|h| h.id == to).map(|h| title(h).to_owned()) else { return };
     (s.slash, s.hang) = (None, None);
     s.doc.insert_link(m.at, len, &words, links::address(to), tx.clock());
+    editor::after(s, None, tx);
+}
+
+/// `@Teo` in any other line, which tells them about it.
+fn name(s: &mut App, at: Pos, len: usize, who: i64, tx: &mut Tx) {
+    let to = crate::mention::To { who, by: s.me().map_or(0, |m| m.id), at: crate::when::now() };
+    let words = format!("@{}", s.called(who));
+    (s.slash, s.hang) = (None, None);
+    s.doc.insert_link(at, len, &words, to.address(), tx.clock());
+    s.who.quiet = Some(at);
     editor::after(s, None, tx);
 }
 

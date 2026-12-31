@@ -265,7 +265,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     let x = facts(s, id);
     let w = (room.0 - if t.phone { 40.0 } else { 56.0 }).min(720.0);
     let mut head = col().w_full().pt(if t.phone { 8.0 } else { 20.0 }).pb(4.0).gap(6.0)
-        .child(text(f.name.clone()).font(theme::UI_BIG).color(t.ink).w_full().wrap().role("heading"));
+        .child(text(f.name.clone()).font(theme::UI_BIG).color(t.ink).w_full().wrap_anywhere().role("heading"));
     let may = s.may_change_folder(f);
     head = head.children(due_line(s, t, id, &x, may)).children(bar(t, x.done, w));
     let now = f.project.unwrap_or(Health::Unsaid);
@@ -287,7 +287,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     if !x.late.is_empty() {
         page = page.child(part("Late".into(), true)).children(x.late.iter().take(MOST).map(|n| match n {
             Thing::Task(i) => tasks::line(s, t, *i),
-            Thing::Note(id) => event(s, t, *id, None),
+            Thing::Note(id) => event(s, t, *id, None, None),
         })).children(more(x.late.len(), "more-late"));
     }
     for (who, all) in &x.waits {
@@ -297,7 +297,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     if !x.next.is_empty() {
         page = page.child(part("Next".into(), false)).children(x.next.iter().take(MOST).map(|(d, n)| match n {
             Thing::Task(i) => tasks::line(s, t, *i),
-            Thing::Note(id) => event(s, t, *id, Some(*d)),
+            Thing::Note(id) => event(s, t, *id, Some(*d), None),
         })).children(more(x.next.len(), "more-next"));
     }
     if !x.free.is_empty() {
@@ -363,15 +363,15 @@ fn chip(t: Theme, id: u64, h: Health, on: bool, may: bool) -> El {
         .on_press(move |s: &mut App| s.change_folder(id, |f| f.project = Some(if f.project == Some(h) { Health::Unsaid } else { h })))
 }
 
-/// A note with a date, as wide as a task. Without a day it is a card that is late.
-fn event(s: &App, t: Theme, id: u64, day: Option<i32>) -> El {
+/// A note with a date, as wide as a task. Without a day it is a card that is late. On the page of somebody their own face says nothing.
+pub(crate) fn event(s: &App, t: Theme, id: u64, day: Option<i32>, of: Option<i64>) -> El {
     let Some(h) = s.note(id) else { return el() };
     let name = title(h).to_owned();
     let start = h.date.and_then(|d| h.times.on(d, i64::from(day?))).filter(|_| !h.times.is_none());
     let at = h.date.filter(|_| start.is_none_or(|x| Some(x) == day.map(i64::from))).and_then(|d| h.times.hours(d)).map(|x| format!(", {x}")).unwrap_or_default();
     let card = s.column(h).is_some() && s.has_app(Id::Kanban);
     let when = match (day, h.date) { (Some(d), _) => format!("{}{at}", words(d, s)), (None, Some(d)) => crate::details::late_words(s, d), _ => String::new() };
-    let given = crate::given::on(s, h);
+    let given: Vec<i64> = crate::given::on(s, h).into_iter().filter(|p| Some(*p) != of).collect();
     let r = row().key(format!("event{id:x}")).w_full().min_h(t.tall(38.0)).gap(11.0).items_center().radius(4.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer)
         .role("button").label(name.clone()).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| crate::event::look(s, id, start, tx))
         .child(el().size(17.0, 17.0).center().child(icon(if card { &icons::KANBAN } else { &icons::CALENDAR }, 16.0).color(t.soft)))

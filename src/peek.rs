@@ -37,6 +37,8 @@ impl App {
 
     /// Opens a note from the page of an app: over it, or as a screen of its own on a phone.
     pub fn look_into(&mut self, id: u64, tx: &mut Tx) {
+        // What somebody has to do opens over the page they were looked up from.
+        if matches!(self.over, Some(crate::over::Over::Mate(_))) { crate::over::close(self, tx) }
         if !self.peeks() { return self.read_note(id, tx) }
         if self.note(id).is_none() { return }
         (self.menu, self.find, self.time) = (None, None, None);
