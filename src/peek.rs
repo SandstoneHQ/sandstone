@@ -39,7 +39,7 @@ impl App {
     pub fn look_into(&mut self, id: u64, tx: &mut Tx) {
         if !self.peeks() { return self.read_note(id, tx) }
         if self.note(id).is_none() { return }
-        (self.menu, self.find) = (None, None);
+        (self.menu, self.find, self.time) = (None, None, None);
         if self.peek.is_none() {
             self.peek = Some(Peek { from: tx.focused().map(str::to_owned), was: self.chosen().filter(|n| *n != id), new: None, trail: Vec::new() });
         } else {
@@ -93,6 +93,12 @@ impl App {
         true
     }
 
+    /// Another note takes the place of the one that is open over an app.
+    pub(crate) fn swap(&mut self, id: u64) {
+        editor::let_go(self);
+        self.bring_here(id);
+    }
+
     /// The note comes to the page, whatever else is on the screen.
     fn bring_here(&mut self, id: u64) {
         if self.open.as_ref().is_some_and(|h| h.id == id) { return self.loading = None }
@@ -108,6 +114,7 @@ pub fn close(s: &mut App, tx: &mut Tx) {
     vim::left(s);
     (s.left, s.link, s.seek, s.remarks.open) = (true, None, None, None);
     if !s.drop_new() { s.save_now() }
+    s.time = None;
     let Some(p) = s.peek.take() else { return };
     if let Some(n) = p.was.filter(|n| s.note(*n).is_some()) { s.bring_here(n) }
     if let Some(k) = p.from { tx.focus_when_shown(k, true) } else { tx.blur() }

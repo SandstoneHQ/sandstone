@@ -707,9 +707,11 @@ impl Asks {
             let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
             let mut by: BTreeMap<(i64, apps::Place, bool), Vec<(bool, u64)>> = BTreeMap::new();
             for h in notes.values() {
-                if let Some(d) = h.date.filter(|d| (from..=to).contains(&d.day)) { by.entry((d.day, (h.space, h.folder), false)).or_default().push((false, h.id)) }
+                // The first of its days here, and the others: of the same time, or of the next ones.
+                let all = if to - from > AGAIN { crate::times::first(h, from, to).into_iter().collect() } else { crate::times::days(h, from, to) };
+                for (i, (day, _)) in all.into_iter().enumerate() { by.entry((day, (h.space, h.folder), false)).or_default().push((i > 0, h.id)) }
             }
-            // Over a long time the same task again and again says nothing.
+            // The same for tasks: over a long time the same one again and again says nothing.
             let again = if to - from > AGAIN { from } else { to };
             for d in apps::tasks::dated(s, |n| notes.contains_key(&n), again).into_iter().filter(|d| (from..=to).contains(&d.day)) {
                 let h = notes[&d.tick.note];
@@ -892,7 +894,7 @@ fn one(s: &App, h: &Head) -> Value {
     let c = s.column(h);
     json!({
         "id": format!("{:x}", h.id), "title": title(h), "folder": h.folder.map(|f| format!("{f:x}")).unwrap_or_default(), "folder_name": if h.folder.is_some() { s.folder_name(h.folder) } else { "Inbox" },
-        "tags": words(h.tags.iter().cloned()), "day": h.date.map_or(Value::Null, |d| Value::from(date(d.day))), "time": h.date.and_then(|d| d.minute).map_or(Value::Null, |m| Value::from(clock(m))),
+        "tags": words(h.tags.iter().cloned()), "day": crate::event::next(s, h).map_or(Value::Null, |d| Value::from(date(d.day))), "time": h.date.and_then(|d| d.minute).map_or(Value::Null, |m| Value::from(clock(m))),
         "column": c.map(|c| c.id.clone()).unwrap_or_default(), "column_name": c.map(|c| c.name.clone()).unwrap_or_default(), "pinned": h.pinned, "edited": h.edited, "created": h.created, "begins": h.preview.as_str()
     })
 }

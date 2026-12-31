@@ -593,7 +593,8 @@ fn folders_are_hidden_in_the_calendar_and_shown_again() {
     p.frames(3);
     p.click("m-cal");
     p.frames(3);
-    let all: Vec<_> = sandstone::apps::calendar::dated(&p.rt.state, p.rt.state.page_folder(), &Default::default()).into_values().flatten().map(|h| h.title.clone()).collect();
+    let today = when::today(p.rt.state.offset);
+    let all: Vec<_> = sandstone::apps::calendar::dated(&p.rt.state, p.rt.state.page_folder(), &Default::default(), &(today - 400..=today + 400)).into_values().flatten().map(|x| match x { sandstone::apps::calendar::Item::Note(h, _) => h.title.clone(), _ => "not a note".into() }).collect();
     assert_eq!(all, ["Talk at the school"]);
 }
 

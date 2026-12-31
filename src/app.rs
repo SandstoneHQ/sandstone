@@ -196,6 +196,8 @@ pub struct App {
     pub under: Under,
     /// A note over the page of an app.
     pub peek: Option<crate::peek::Peek>,
+    /// Of an event that comes back: the day on which the time begins that is looked at.
+    pub time: Option<(u64, i64)>,
     /// The same in points, to come back to.
     pub page_y: f32,
     /// The list has moved under its heading.
@@ -397,6 +399,7 @@ impl App {
             code: RefCell::default(),
             under: Under::default(),
             peek: None,
+            time: None,
             page_y: 0.0,
             list_under: false,
             past: None,
@@ -623,6 +626,7 @@ impl App {
 
     /// The same for one that comes in place of another, which may be behind the page of an app.
     pub(crate) fn show_note(&mut self, id: u64) {
+        self.time = None;
         self.peek = None;
         if let Some(space) = self.note(id).map(|h| h.space) {
             self.reach(space);

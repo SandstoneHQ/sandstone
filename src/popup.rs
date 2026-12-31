@@ -37,6 +37,11 @@ pub enum Menu {
     /// A tag or a date for a note.
     Add { id: u64, at: At, edit: TextEdit },
     Date { id: u64, at: At, d: Dating },
+    /// How an event comes back, and when it reminds.
+    Repeat { id: u64, at: At, o: crate::event::Often },
+    Bell { id: u64, at: At },
+    /// Which times of it are meant.
+    Times { id: u64, start: i64, wish: crate::event::Wish, at: At },
     /// The due date of a project.
     Due { folder: u64, at: At, d: Dating },
     /// Who a task is for, when, and how it comes back.
@@ -117,7 +122,7 @@ pub enum Naming {
 pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
     // What only changes something doesn't open where nothing may be changed.
     let locked = match &m {
-        Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
+        Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Repeat { id, .. } | Menu::Bell { id, .. } | Menu::Times { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
         Menu::Move { id, .. } => s.note(*id).is_some_and(|h| !s.may_take(h)),
         Menu::Name { what: Naming::Folder(id), .. } | Menu::Due { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_change_folder(f)),
         Menu::Carry { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_take_folder(f)),
@@ -194,7 +199,10 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
         Menu::People { id, at } => (at, Align::Start, crate::given::menu(s, t, *id)?),
         Menu::Status { id, at } => (at, Align::Start, details::status_menu(s, t, *id)),
         Menu::Add { id, at, edit } => (at, Align::Start, details::add_menu(s, t, *id, at, edit)),
-        Menu::Date { id, at, d } => (at, Align::Start, details::date_menu(s, t, *id, d)),
+        Menu::Date { id, at, d } => (at, Align::Start, crate::event::date_menu(s, t, *id, d)),
+        Menu::Repeat { id, at, o } => (at, Align::Start, crate::event::repeat_menu(s, t, *id, o)?),
+        Menu::Bell { id, at } => (at, Align::Start, crate::event::bell_menu(s, t, *id)?),
+        Menu::Times { id, start, wish, at } => (at, Align::Start, crate::event::which_menu(s, t, *id, *start, *wish)?),
         Menu::Due { folder, at, d } => (at, Align::Start, details::due_menu(s, t, *folder, d)),
         Menu::Card { at, f, .. } => (at, Align::Start, crate::who::card_menu(t, f)),
         Menu::Forget { id, at, going } => (at, Align::Start, crate::who::forget_menu(s, t, *id, going)?),
@@ -317,7 +325,7 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
         return m.children(seek).children(web).children(copy);
     }
     let (pin, name) = if h.pinned { (&icons::UNPIN, "Unpin") } else { (&icons::PIN, "Pin to top") };
-    let (at, at2, at3, at4) = (at.clone(), at.clone(), at.clone(), at.clone());
+    let (at, at2, at3, at4, at5) = (at.clone(), at.clone(), at.clone(), at.clone(), at.clone());
     // There is no room for it above the page.
     let older = (t.phone && !from_list).then(|| act("m-past", &icons::CLOCK, "Older versions", t, past::open));
     let people = crate::given::may(s, h).then(|| act("m-people", &icons::PEOPLE, "People", t, move |s, tx| self::open(s, Menu::People { id, at: at3.clone() }, tx)));
@@ -334,7 +342,7 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
             act("m-template", &icons::TEMPLATE, "Save as template", t, move |s, tx| crate::templates::save_note(s, id, tx))
         })
         .child(line(t))
-        .child(keyed("m-trash", &icons::TRASH, "Move to Trash", "notes_trash", s, t, move |s, tx| s.trash(id, tx)))
+        .child(keyed("m-trash", &icons::TRASH, "Move to Trash", "notes_trash", s, t, move |s, tx| crate::event::trash(s, id, at5.clone(), tx)))
 }
 
 fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
@@ -451,8 +459,15 @@ fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
         Naming::NewSpace => Some("Its own folders, tags and Inbox. Nothing personal shows in it.".to_owned()),
         Naming::NewPrivate(_) => Some("Only people you add can see it.".into()),
         Naming::NewProject(_) => Some("A folder with a page that shows its tasks, events, files and people.".into()),
-        Naming::Event { .. } => Some("Without a time it is for the whole day.".into()),
         // What it makes of the words, while they are typed.
+        Naming::Event { day, .. } => {
+            let (_, date, times) = crate::event::read(&edit.text, day, s.offset);
+            let today = crate::when::today(s.offset);
+            let plain = edit.text.trim().is_empty() || times.is_none() && date == (crate::when::Date { day, minute: None });
+            Some(if plain { "You can write when it ends and how often, like 13:00 to 14:30 every week, or 3 days.".into() } else {
+                [Some(times.words(date, today)), times.every_words(today).map(|w| crate::times::small(&w))].into_iter().flatten().collect::<Vec<_>>().join(", ")
+            })
+        }
         Naming::Task(_) => Some(apps::tasks::understood(s, &edit.text).map(|x| crate::planned::words(s, &x.plan)).filter(|w| !w.is_empty()).unwrap_or_else(|| "You can add a day, a time or a name.".into())),
         _ => None,
     }.map(|w| text(w).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).pt(10.0).px(2.0));
@@ -463,7 +478,7 @@ fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
     } else if let Naming::Event { day, .. } = what { Some(row().w_full().pb(12.0).px(2.0).gap(8.0).items_center()
         .child(text("New event").font(theme::UI_STRONG).color(t.ink)).child(el().grow(1.0))
         .child(text(crate::when::day_words(day, crate::when::today(s.offset))).font(theme::UI).color(t.soft))) } else { None };
-    sheet(t).w(if head.is_some() { 340.0 } else { 308.0 }).px(14.0).py(14.0).role("dialog").label(label)
+    sheet(t).w(if matches!(what, Naming::Event { .. }) { 420.0 } else if head.is_some() { 340.0 } else { 308.0 }).px(14.0).py(14.0).role("dialog").label(label)
         .children(head)
         .child(row().w_full().gap(8.0).items_center()
             .child(row().grow(1.0).min_w(0.0).h(t.tall(38.0)).px(12.0).items_center().radius(8.0).border(1.0, t.line).child(field))

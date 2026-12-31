@@ -424,6 +424,19 @@ impl Plugs {
         }
     }
 
+    /// Something new has this day. It is drawn where that day is, until the plugin says so too.
+    pub fn put_date(&mut self, what: pieces::Mark, day: i32) {
+        use pieces::Is;
+        fn put(p: &mut Piece, new: (i32, pieces::Mark)) -> bool {
+            if let Is::Dates(all) = &mut p.is && all.first().is_some_and(|a| a.0 <= new.0) && all.last().is_some_and(|b| new.0 <= b.0) {
+                Arc::make_mut(all).push(new);
+                return true;
+            }
+            p.kids.iter_mut().any(|k| put(k, new))
+        }
+        for d in self.all.iter_mut().filter(|p| p.app() == Some(crate::apps::Id::Calendar)).flat_map(|p| p.drawn.values_mut()) { put(Arc::make_mut(&mut d.piece), (day, what)); }
+    }
+
     /// Something of its own was let go on a day, and lies there until the plugin draws it.
     pub fn put_on(&mut self, id: &str, at: At, what: &str, day: i32) {
         use pieces::{Is, Mark};

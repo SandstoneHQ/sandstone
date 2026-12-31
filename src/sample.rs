@@ -188,6 +188,38 @@ fn folders(store: &mut Sqlite) {
     }
 }
 
+/// Events of every kind: with an end, over days, and those that come back.
+fn events(s: &mut App) {
+    use crate::times::{Remind, Times};
+    let today = when::today(s.offset);
+    let monday = today - when::weekday(today) as i64;
+    let every = |w: &str, d: i64| crate::plan::read_every(w, d as i32);
+    let all = [
+        ("Stand-up", Some(2), monday - 14, Some(555), Times { long: 15, every: every("every day", monday), ..Times::default() }),
+        ("Site meeting", Some(2), monday - 13, Some(600), Times { long: 90, every: every("every week", monday - 13), skip: vec![(monday + 8) as i32], remind: Remind::Before(60), ..Times::default() }),
+        ("Ferry to the island", Some(5), monday + 4, None, Times { long: 4 * 1440, ..Times::default() }),
+        ("Exhibition at the town hall", Some(3), monday + 8, None, Times { long: 2 * 1440, ..Times::default() }),
+        ("Pay the studio rent", None, today + 1, None, Times { every: every("every month", today + 1), ..Times::default() }),
+        ("Night train to Vienna", Some(5), monday + 16, Some(1290), Times { long: 600, ..Times::default() }),
+    ];
+    for (i, (title, folder, day, minute, times)) in all.into_iter().enumerate() {
+        let title = named(title);
+        let mut head = Head { id: 1200 + i as u64, title: title.clone(), created: when::now(), edited: when::now() - i as i64 * 900, folder, date: Some(when::Date { day, minute }), times, ..Head::default() };
+        head.preview = "Bring the drawings and the keys.".into();
+        s.notes.insert(0, head.clone());
+        let words = vec![(Data::new(Kind::Title, &title), 0.0), (Data::new(Kind::Text, "Bring the drawings and the keys."), 1.0)];
+        s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: words, removed: Vec::new() } });
+    }
+    s.saver.settle(std::time::Duration::from_secs(5));
+    s.relist();
+}
+
+fn event_open(s: &mut App, id: u64, day: Option<i64>) {
+    page(s, Page::One(Id::Calendar));
+    events(s);
+    crate::event::look(s, id, day, &mut Tx::default());
+}
+
 /// The notes of an office at work, for the boards, the calendar and the lists: a title, folder, status, day from today,
 /// hour, line and checkboxes.
 type Work = (&'static str, Option<u64>, Option<&'static str>, Option<(i64, Option<i64>)>, &'static str, &'static [(bool, &'static str)]);
@@ -615,7 +647,7 @@ fn templates(s: &mut App, key: &'static str) {
 /// Something in the hand of whoever looks.
 fn hand(s: &mut App, what: crate::drag::What, words: &str, at: [f32; 2]) {
     let finger = s.phone.get().then_some([at[0], at[1] - 200.0]);
-    s.hand = Some(crate::drag::Hand { what, words: words.into(), at, still: false, finger, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
+    s.hand = Some(crate::drag::Hand { what, time: None, words: words.into(), at, still: false, finger, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
 }
 
 /// What others did since yesterday. Without `n` nothing is new.
@@ -1382,7 +1414,44 @@ pub const SCENES: &[Scene] = &[
         let day = when::today(s.offset) + 3;
         s.menu = Some(Menu::Day { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), at: At::Key(format!("more{day}")) });
     }),
+    ("light-events", |s| { light(s); page(s, Page::One(Id::Calendar)); events(s) }),
+    ("dark-events", |s| { dark(s); page(s, Page::One(Id::Calendar)); events(s) }),
+    ("light-events-next", |s| {
+        light(s);
+        page(s, Page::One(Id::Calendar));
+        events(s);
+        let monday = when::today(s.offset) - when::weekday(when::today(s.offset)) as i64;
+        for (i, (title, from, long)) in [("Kitchen fair in Milan with the whole team and the two of the suppliers", 9, 6), ("Paint the lobby", 10, 2), ("Marta is away", 11, 12), ("Audit", 12, 0)].into_iter().enumerate() {
+            let head = Head { id: 1300 + i as u64, title: title.into(), created: when::now(), edited: when::now(), folder: [Some(2), Some(3), None, Some(4)][i], date: Some(when::Date { day: monday + from, minute: None }), times: crate::times::Times { long: long * 1440, ..Default::default() }, ..Head::default() };
+            s.notes.insert(0, head.clone());
+            s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: vec![(Data::new(Kind::Title, title), 0.0)], removed: Vec::new() } });
+        }
+        s.relist();
+        plug::tell(s, "calendar.sandstone", None, "press", &[("what", "next")], 0.0);
+    }),
+    ("light-event-peek", |s| { light(s); let d = when::today(s.offset); event_open(s, 1201, Some(d - when::weekday(d) as i64 + 15)) }),
+    ("dark-event-peek", |s| { dark(s); event_open(s, 1202, None) }),
+    ("light-event-date", |s| { light(s); let d = when::today(s.offset); event_open(s, 1201, Some(d - when::weekday(d) as i64 + 15)); let d = crate::details::dating(s, 1201); s.menu = Some(Menu::Date { id: 1201, at: At::Key("date".into()), d }) }),
+    ("dark-event-date", |s| { dark(s); event_open(s, 1202, None); let d = crate::details::dating(s, 1202); s.menu = Some(Menu::Date { id: 1202, at: At::Key("date".into()), d }) }),
+    ("light-event-repeat", |s| { light(s); event_open(s, 1201, None); crate::event::repeat(s, 1201, At::Key("date".into()), &mut Tx::default()) }),
+    ("dark-event-bell", |s| { dark(s); event_open(s, 1201, None); s.menu = Some(Menu::Bell { id: 1201, at: At::Key("date".into()) }) }),
+    ("light-event-move", |s| { light(s); page(s, Page::One(Id::Calendar)); events(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Move(2), at: At::Key(format!("cell{}", start + 2)) }) }),
+    ("dark-event-delete", |s| { dark(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; event_open(s, 1201, Some(start)); s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Trash, at: At::Key("more".into()) }) }),
     ("light-calendar-new", |s| { light(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
+    ("light-events-day", |s| {
+        light(s);
+        page(s, Page::One(Id::Calendar));
+        events(s);
+        let today = when::today(s.offset);
+        let day = today - when::weekday(today) as i64 + 5;
+        s.menu = Some(Menu::Day { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), at: At::Key(format!("cell{day}")) });
+    }),
+    ("light-calendar-typed", |s| {
+        light(s);
+        page(s, Page::One(Id::Calendar));
+        new_event(s);
+        if let Some(Menu::Name { edit, .. }) = &mut s.menu { *edit = crate::ui::typing("Team meeting 13:00 to 14:30 every week"); edit.anchor = edit.focus }
+    }),
     ("dark-calendar-new", |s| { dark(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("light-calendar-shown", |s| { light(s); page(s, Page::One(Id::Calendar)); s.menu = Some(Menu::Shown { of: plug::num("calendar.sandstone"), at: At::Key("folders-shown".into()) }) }),
     ("light-tasks-team", |s| { light(s); plans(s, false) }),
@@ -2064,7 +2133,7 @@ fn shelf(s: &mut App) {
     let id = |n: &str| s.folders.iter().find(|f| f.name == n).map(|f| f.id);
     let (Some(writing), studio, tower) = (id("Writing"), id("Studio"), id("Harbour Tower")) else { return };
     s.gap = Some(crate::shelf::Gap { space: None, parent: studio, after: tower, under: tower, depth: 1 });
-    s.hand = Some(crate::drag::Hand { what: crate::drag::What::Folder(writing), words: "Writing".into(), at: [96.0, 222.0], still: false, finger: None, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
+    s.hand = Some(crate::drag::Hand { what: crate::drag::What::Folder(writing), time: None, words: "Writing".into(), at: [96.0, 222.0], still: false, finger: None, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
 }
 
 /// Version `at` of six, with something new in it.

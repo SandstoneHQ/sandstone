@@ -6,7 +6,7 @@ icon-confetti
 # Guests
 - [ ] Write the guest list | 56
 - [ ] Send the invitations | 42
-- [ ] Ask guests who haven't answered | 14
+- [ ] Ask guests who haven’t answered | 14
 - [ ] Send the number of guests to the caterer | 7
 
 # Budget

@@ -447,6 +447,40 @@ fn what_somebody_wrote_since_is_not_undone() {
 }
 
 #[test]
+fn an_event_from_an_agent_has_an_end_and_repeats() {
+    let mut p = with(Level::Change);
+    // A Monday far from the samples.
+    ok(&mut p, "notes_create", json!({"title": "Standup", "date": "2027-03-01 09:15", "ends": "09:30", "repeats": "every week", "reminder": "10 minutes"}));
+    let h = note(&p, "Standup").clone();
+    assert_eq!((h.times.long, h.times.again()), (15, true));
+    let read = |p: &mut Page| ok(p, "calendar_read", json!({"from": "2027-03-01", "to": "2027-03-22"}));
+    let all = read(&mut p);
+    assert_eq!(all.matches("Standup").count(), 4, "{all}");
+    assert!(all.contains("09:15") && all.contains("09:30"), "{all}");
+    let said = ok(&mut p, "notes_read", json!({"notes": ["Standup"]}));
+    assert!(said.contains("repeats: every") && said.contains("ends: 2027-03-01 09:30"), "{said}");
+    // One day is left out, and the rest stays as it is.
+    ok(&mut p, "calendar_set", json!({"notes": ["Standup"], "except": ["2027-03-08"]}));
+    let h = note(&p, "Standup").clone();
+    assert!(h.times.long == 15 && h.times.skip.len() == 1 && read(&mut p).matches("Standup").count() == 3);
+    // Two hours and a half are taken, and not one.
+    ok(&mut p, "calendar_set", json!({"notes": ["Standup"], "date": "2027-03-01 13:00", "ends": "15:30", "repeats": ""}));
+    let free = ok(&mut p, "calendar_free", json!({"from": "2027-03-01", "to": "2027-03-01"}));
+    assert!(free.contains("9:00") && free.contains("13:00") && free.contains("15:30") && !free.contains("14:00"), "{free}");
+    let was = everything(&mut p);
+    for (a, says) in [
+        (json!({"notes": ["Standup"], "ends": "someday"}), "ends can't be someday"),
+        (json!({"notes": ["Standup"], "repeats": "now and then"}), "repeats can't be"),
+        (json!({"notes": ["Standup"], "until": "2027-04-01"}), "doesn't repeat"),
+        (json!({"notes": ["Fire strategy"], "ends": "10:00"}), "no date"),
+    ] {
+        let e = no(&mut p, "calendar_set", a);
+        assert!(e.contains(says), "{e}");
+    }
+    assert_eq!(everything(&mut p), was);
+}
+
+#[test]
 fn writing_needs_the_exact_words() {
     let mut p = with(Level::Change);
     let was = everything(&mut p);

@@ -87,7 +87,7 @@ fn id(key: &str) -> Option<i64> {
 // Into the document.
 
 /// What this version knows of a note besides its lines, its tags and its people. A later one may write more, and that stays.
-pub const FACTS: [&str; 12] = ["created", "edited", "pinned", "trashed", "date", "status", "place", "card", "does", "phone", "mail", "update"];
+pub const FACTS: [&str; 17] = ["created", "edited", "pinned", "trashed", "date", "status", "place", "card", "does", "phone", "mail", "update", "long", "every", "until", "skip", "remind"];
 /// The same for a thing on a canvas.
 const FIELDS: [&str; 16] = ["is", "x", "y", "w", "h", "key", "name", "sub", "words", "hue", "note", "line", "from", "to", "dash", "both"];
 

@@ -15,6 +15,7 @@ use crate::library::{Undo, title};
 use crate::stage::{self, Column, Stage};
 use crate::store::{self, Back, Folder, Given, Head, Save, Write};
 use crate::when::{self, Date};
+use crate::times::Times;
 use crate::{editor, past, spaces};
 
 /// Where a note is and what is on it, without its words.
@@ -26,6 +27,8 @@ pub struct Fit {
     pub tags: Vec<String>,
     pub people: Vec<Given>,
     pub date: Option<Date>,
+    /// How long it goes on from there, and how it comes back.
+    pub times: Times,
     pub status: Option<String>,
     pub place: f64,
     /// Of a person: how to reach them.
@@ -34,7 +37,7 @@ pub struct Fit {
 
 impl Fit {
     pub fn of(h: &Head) -> Fit {
-        Fit { at: (h.space, h.folder), pinned: h.pinned, trashed: h.trashed, tags: h.tags.clone(), people: h.people.clone(), date: h.date, status: h.status.clone(), place: h.place, card: h.card.as_deref().cloned() }
+        Fit { at: (h.space, h.folder), pinned: h.pinned, trashed: h.trashed, tags: h.tags.clone(), people: h.people.clone(), date: h.date, times: h.times.clone(), status: h.status.clone(), place: h.place, card: h.card.as_deref().cloned() }
     }
 
     /// Makes `h` as `to` is, where it still is as `self` is. False when something else was there.
@@ -49,6 +52,9 @@ impl Fit {
         if self.pinned != to.pinned { h.pinned = to.pinned }
         if self.date != to.date {
             if h.date == self.date { h.date = to.date } else { all = false }
+        }
+        if self.times != to.times {
+            if h.times == self.times { h.times = to.times.clone() } else { all = false }
         }
         if (&self.status, self.place) != (&to.status, to.place) {
             if h.status == self.status { (h.status, h.place) = (to.status.clone(), to.place) } else { all = false }
@@ -73,6 +79,7 @@ impl Fit {
             "space": self.at.0.map_or(Value::Null, hex), "folder": self.at.1.map_or(Value::Null, hex), "pinned": self.pinned,
             "trashed": self.trashed.map_or(Value::Null, Value::from), "tags": self.tags.join(" "), "people": crate::store::together(&self.people),
             "day": self.date.map_or(Value::Null, |d| Value::from(d.day)), "minute": self.date.and_then(|d| d.minute).map_or(Value::Null, |m| Value::from(i64::from(m))),
+            "times": self.times.write().map_or(Value::Null, Value::from),
             "status": self.status.as_deref().map_or(Value::Null, Value::from), "place": self.place, "card": self.card.as_ref().map_or(Value::Null, |c| Value::from(c.write()))
         })
     }
@@ -85,6 +92,7 @@ impl Fit {
             people: word(v, "people").map(|p| crate::store::given(&p)).unwrap_or_default(),
             tags: word(v, "tags")?.split(' ').filter(|t| !t.is_empty()).map(str::to_owned).collect(),
             date: v.get("day").and_then(|x| x.as_i64()).map(|day| Date { day, minute: v.get("minute").and_then(|x| x.as_i64()).map(|m| m as u16) }),
+            times: word(v, "times").map(Times::read).unwrap_or_default(),
             status: word(v, "status").map(str::to_owned),
             place: v.get("place").and_then(Value::as_f64)?,
             card: word(v, "card").map(crate::who::Card::read),

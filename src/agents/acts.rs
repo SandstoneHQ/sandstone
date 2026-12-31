@@ -18,6 +18,7 @@ use crate::library::title;
 use crate::spaces;
 use crate::stage::{Column, STAGES, Stage};
 use crate::store::{Folder, Given, Head};
+use crate::times::Times;
 use crate::when::{self, Date};
 use crate::{links, plan, planned, tags};
 use crate::apps::tasks as page;
@@ -46,6 +47,9 @@ pub struct Tool {
 
 const NOTES: &str = r#""notes":{"type":"array","items":{"type":"string"},"description":"Ids of notes"}"#;
 
+/// The fields of an event that `read_times` understands.
+macro_rules! times { () => { r#""ends":{"type":"string","description":"14:30, 90 minutes, or a last day such as 2027-01-03"},"repeats":{"type":"string","description":"every day, every monday, every 2 weeks, every month"},"until":{"type":"string","description":"The last day it can repeat on"},"except":{"type":"array","items":{"type":"string"},"description":"Days on which it doesn't happen"},"reminder":{"type":"string","description":"How long before, such as 10 minutes or 1 day, or none"}"# } }
+
 /// `$notes` in the fields stands for [`NOTES`].
 pub static ALL: &[Tool] = &[
     Tool { id: "notes_search", name: "Search", line: "Find notes by their words, folder, tag or date", app: None, changes: false,
@@ -56,7 +60,7 @@ pub static ALL: &[Tool] = &[
         takes: r#"$notes,"from":{"type":"integer","description":"For a very long note: the letter to go on from"}"#, needs: &["notes"] },
     Tool { id: "notes_create", name: "New note", line: "Make a note in a folder you may change", app: None, changes: true,
         tells: "Make a note. The title is not part of the text.",
-        takes: r#""title":{"type":"string"},"text":{"type":"string","description":"Markdown"},"folder":{"type":"string","description":"Name, path or id. The Inbox of Personal if you leave it out"},"tags":{"type":"array","items":{"type":"string"}},"date":{"type":"string","description":"2026-12-30 or 2026-12-30 14:00"}"#, needs: &["title"] },
+        takes: concat!(r#""title":{"type":"string"},"text":{"type":"string","description":"Markdown"},"folder":{"type":"string","description":"Name, path or id. The Inbox of Personal if you leave it out"},"tags":{"type":"array","items":{"type":"string"}},"date":{"type":"string","description":"2026-12-30 or 2026-12-30 14:00"},"#, times!()), needs: &["title"] },
     Tool { id: "notes_write", name: "Write in a note", line: "Add to a note, or change its words. The old ones stay as a version", app: None, changes: true,
         tells: "Change what a note says. Do one of these: `append` adds Markdown at the end; `old` and `new` replace a piece of the text exactly as notes_read shows it, which has to be there once; `text` replaces all of it, so read the note first and keep what should stay, also the sandstone://block/ links. `title` changes the title and can go with any of them.",
         takes: r#""note":{"type":"string"},"append":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"text":{"type":"string"},"title":{"type":"string"}"#, needs: &["note"] },
@@ -94,9 +98,9 @@ pub static ALL: &[Tool] = &[
         tells: "Notes with a date between two days, both included. From today for 30 days if you leave them out.",
         takes: r#""from":{"type":"string","description":"2026-12-01"},"to":{"type":"string"},"folder":{"type":"string"}"#, needs: &[] },
     Tool { id: "calendar_set", name: "Set the date", line: "Give notes a day and a time, or take them off", app: Some(Id::Calendar), changes: true,
-        tells: "Give notes a date, such as 2026-12-30 or 2026-12-30 14:00. An empty date takes it off.", takes: r#"$notes,"date":{"type":"string"}"#, needs: &["notes", "date"] },
+        tells: "Give notes a date, such as 2026-12-30 or 2026-12-30 14:00. An empty date takes it off. An event can also have an end, repeat, and remind. What you leave out stays, and an empty value takes it off. To take out single days of one that repeats, give them in `except`.", takes: concat!(r#"$notes,"date":{"type":"string"},"#, times!()), needs: &["notes"] },
     Tool { id: "calendar_free", name: "Find free time", line: "Gaps between dated notes", app: Some(Id::Calendar), changes: false,
-        tells: "Free time between two days: the gaps between dated notes from 9:00 to 18:00. Notes have a start and no end, so each counts as an hour.",
+        tells: "Free time between two days: the gaps between dated notes from 9:00 to 18:00. A note without an end counts as an hour.",
         takes: r#""from":{"type":"string"},"to":{"type":"string"}"#, needs: &[] },
     Tool { id: "tasks_read", name: "Look at Tasks", line: "Every checkbox, with the note it is in", app: Some(Id::Tasks), changes: false,
         tells: "Checkboxes in all notes that are still open, with who each is for, its day, how it comes back, the note it is in and its id. `done` true gives the ticked ones too.",
@@ -440,6 +444,59 @@ fn date_words(d: Date) -> String {
     d.minute.map_or(day_words(d.day), |m| format!("{} {}", day_words(d.day), when::clock(m)))
 }
 
+/// Its end and how it comes back, after a date in a line.
+fn more_words(s: &App, h: &Head, by: &str) -> String {
+    let end = crate::event::next(s, h).and_then(|d| h.times.end(d)).map(|e| format!(" to {}", date_words(e)));
+    let every = h.times.every_words(when::today(s.offset)).map(|e| format!("{by}{}", crate::times::small(&e)));
+    end.into_iter().chain(every).collect()
+}
+
+/// What an agent says about the end and the repeating of an event, put on what it is.
+fn read_times(a: &Args, d: Date, was: &Times, today: i64) -> Yes<Times> {
+    let mut t = was.clone();
+    for (key, how) in TIMES {
+        let value = match a.0.get(key) {
+            Some(Value::Array(_)) => a.list(key).join(", "),
+            _ => match a.str(key) { Some(v) => v.trim().to_owned(), None => continue },
+        };
+        if value.is_empty() {
+            match key { "ends" => t.long = 0, "repeats" => (t.every, t.until, t.skip) = (None, None, Vec::new()), "until" => t.until = None, "except" => t.skip.clear(), _ => t.remind = crate::times::Remind::Usual }
+        } else if !t.read_line(key, &value, d, today) {
+            return Err(format!("{key} can't be {value}. {how}").into());
+        }
+    }
+    if t.every.is_none() && (t.until.is_some() || !t.skip.is_empty()) { return Err("It doesn't repeat, so `until` and `except` say nothing".into()) }
+    Ok(t)
+}
+
+/// What can be said about them, and how.
+const TIMES: [(&str, &str); 5] = [("ends", "Write 14:30, 90 minutes or 2027-01-03, after the start"), ("repeats", "Write every day, every monday, every 2 weeks, every month or every year"), ("until", "Write a day, such as 2027-06-30"), ("except", "Write days, such as 2027-01-14"), ("reminder", "Write 10 minutes, 1 day or none")];
+
+fn set_dates(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
+    if a.str("date").is_some_and(|d| d.trim().is_empty()) || !TIMES.iter().any(|t| a.0.get(t.0).is_some()) { return set_values(s, who, a, "calendar") }
+    let ids = find_notes(s, who, a)?;
+    let today = when::today(s.offset);
+    let date = a.str("date").map(|d| read_date(d, today)).transpose()?.flatten();
+    let mut new: HashMap<u64, (Date, Times)> = HashMap::new();
+    for id in &ids {
+        let Some(h) = s.note(*id) else { continue };
+        let Some(d) = date.or(h.date) else { return Err(format!("{} has no date yet. Give a `date` too", title(h)).into()) };
+        let by = h.date.map_or(0, |was| d.day - was.day);
+        let mut t = read_times(a, d, &if by == 0 { h.times.clone() } else { h.times.moved(by as i32, d.day) }, today)?;
+        // The first is on a day that fits.
+        let day = t.every.and_then(|e| Some(i64::from(e.first(i32::try_from(d.day).ok()?)))).unwrap_or(d.day);
+        t.skip.sort_unstable();
+        new.insert(*id, (Date { day, ..d }, t));
+    }
+    let all = heads(s, &ids, |h, f| if let Some((d, t)) = new.get(&h.id) { (f.date, f.times) = (Some(*d), t.clone()) });
+    if all.is_empty() { return Err(nothing("They are like that already")) }
+    let n = called(s, &all.iter().map(|x| x.0).collect::<Vec<_>>(), "note");
+    let says = |d: Date, t: &Times| { let w = t.words(d, today); t.every_words(today).map_or(w.clone(), |e| format!("{w}, {}", crate::times::small(&e))) };
+    let end = new.get(&all[0].0).map(|(d, t)| says(*d, t)).unwrap_or_default();
+    let say = (format!("set when {n} is"), format!("Set {n} to {end}"));
+    Ok(of_heads(s, all, Vec::new(), say, move |h| Line::Row(title(h).to_owned(), new.get(&h.id).map(|(d, t)| says(*d, t)).unwrap_or_default())))
+}
+
 fn read_date(s: &str, today: i64) -> Yes<Option<Date>> {
     let s = s.trim().replace('T', " ");
     if s.is_empty() {
@@ -594,7 +651,7 @@ fn find_canvas(s: &App, who: &str, said: &str) -> Yes<Option<canvas::Canvas>> {
 
 fn one_line(s: &App, h: &Head) -> String {
     let mut out = format!("{} [{:x}] in {}", title(h), h.id, place_path(s, (h.space, h.folder)));
-    if let Some(d) = h.date { let _ = write!(out, ", date {}", date_words(d)); }
+    if let Some(d) = crate::event::next(s, h) { let _ = write!(out, ", date {}{}", date_words(d), more_words(s, h, ", ")); }
     if let Some(c) = s.column(h) { let _ = write!(out, ", {}", c.name); }
     for t in &h.tags { let _ = write!(out, " #{t}"); }
     if !crate::given::on(s, h).is_empty() { let _ = write!(out, ", for {}", names(s, h)); }
@@ -710,7 +767,11 @@ fn full(s: &App, p: i64) -> String {
 fn about(s: &App, h: &Head) -> String {
     let mut out = format!("title: {}\nid: {:x}\nfolder: {}\nlink: {}", title(h), h.id, place_path(s, (h.space, h.folder)), links::address(h.id));
     if !h.tags.is_empty() { let _ = write!(out, "\ntags: {}", h.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ")); }
-    if let Some(d) = h.date { let _ = write!(out, "\ndate: {}", date_words(d)); }
+    if let Some(d) = h.date {
+        let _ = write!(out, "\ndate: {}\n{}", date_words(d), h.times.lines(d));
+        out.truncate(out.trim_end().len());
+        if let Some(next) = crate::event::next(s, h).filter(|n| *n != d) { let _ = write!(out, "\nnext: {}", date_words(next)); }
+    }
     if let Some(c) = s.column(h) { let _ = write!(out, "\ncolumn: {}", c.name); }
     if !crate::given::on(s, h).is_empty() { let _ = write!(out, "\npeople: {}", names(s, h)); }
     if h.pinned { out.push_str("\npinned: yes") }
@@ -771,7 +832,7 @@ fn board(s: &App, who: &str, a: &Args) -> Yes<Read> {
         for h in cards.iter().take(200) {
             let _ = write!(says, "\n- {} [{:x}]", title(h), h.id);
             if h.folder != Some(f) { let _ = write!(says, " in {}", s.folder_name(h.folder)); }
-            if let Some(d) = h.date { let _ = write!(says, ", {}", date_words(d)); }
+            if let Some(d) = crate::event::next(s, h) { let _ = write!(says, ", {}", date_words(d)); }
         }
         if cards.len() > 200 { let _ = write!(says, "\n- and {} more", cards.len() - 200); }
     }
@@ -792,14 +853,19 @@ fn span(s: &App, a: &Args, days: i64) -> Yes<(i64, i64)> {
 fn dates(s: &App, who: &str, a: &Args) -> Yes<Read> {
     let aside = aside(s, a.str("folder"));
     let (from, to) = span(s, a, 30)?;
-    let mut all: Vec<(&Head, Date)> = notes_in(s, who, a.str("folder"))?.into_iter().filter(|h| !aside.has(h)).filter_map(|h| Some((h, h.date?))).filter(|x| (from..=to).contains(&x.1.day)).collect();
+    let mut all: Vec<(&Head, Date)> = notes_in(s, who, a.str("folder"))?.into_iter().filter(|h| !aside.has(h)).flat_map(|h| {
+        let starts = h.date.map(|d| (d, h.times.starts(d, from, to)));
+        starts.into_iter().flat_map(move |(d, all)| all.into_iter().map(move |day| (h, Date { day, ..d })))
+    }).collect();
     all.sort_by_key(|x| (x.1.day, x.1.minute));
     let mut says = format!("{} from {} to {}", some(all.len(), "note"), day_words(from), day_words(to));
     let mut last = None;
     for (h, d) in all {
         if last != Some(d.day) { let _ = write!(says, "\n\n{} {}", crate::when::day_words(d.day, d.day).split(' ').next().unwrap_or_default(), day_words(d.day)); }
         last = Some(d.day);
-        let _ = write!(says, "\n- {}{} [{:x}] in {}", d.minute.map(|m| format!("{} ", when::clock(m))).unwrap_or_default(), title(h), h.id, place_path(s, (h.space, h.folder)));
+        let _ = write!(says, "\n- {}{} [{:x}] in {}", h.times.hours(d).map(|x| x + " ").unwrap_or_default(), title(h), h.id, place_path(s, (h.space, h.folder)));
+        if h.times.over(d) > 0 && let Some(e) = h.times.end(d) { let _ = write!(says, ", until {}", date_words(e)); }
+        if let Some(e) = h.times.every_words(when::today(s.offset)) { let _ = write!(says, ", {}", crate::times::small(&e)); }
     }
     Ok(Read { says: cut(&says, 0), words: "Looked at the calendar".into(), place: a.str("folder").unwrap_or_default().into(), notes: Vec::new() })
 }
@@ -808,20 +874,25 @@ fn free(s: &App, who: &str, a: &Args) -> Yes<Read> {
     let (from, to) = span(s, a, 7)?;
     if to - from > 92 { return Err("At most three months at a time".into()) }
     let aside = aside(s, None);
-    let mut says = String::from("From 9:00 to 18:00, with an hour for each note that has a time.");
+    let mut says = String::from("From 9:00 to 18:00, with an hour for each note that has a time and no end.");
     for day in from..=to {
-        let here: Vec<&Head> = s.notes.iter().filter(|h| !aside.has(h) && within(s, who, h, None) && h.date.is_some_and(|d| d.day == day)).collect();
-        let mut taken: Vec<u16> = here.iter().filter_map(|h| h.date?.minute).collect();
+        let here: Vec<(&Head, i64)> = s.notes.iter().filter(|h| !aside.has(h) && within(s, who, h, None)).flat_map(|h| crate::times::days(h, day, day).into_iter().map(move |x| (h, x.1))).collect();
+        // From when to when, on this day.
+        let mut taken: Vec<(u16, u16)> = here.iter().filter_map(|(h, start)| {
+            let m = i64::from(h.date?.minute?) + (start - day) * 1440;
+            let to = m + if h.times.long > 0 { i64::from(h.times.long) } else { 60 };
+            Some((m.clamp(0, 1440) as u16, to.clamp(0, 1440) as u16))
+        }).collect();
         taken.sort_unstable();
         let (mut at, mut gaps) = (9 * 60, Vec::new());
-        for m in taken {
+        for (m, to) in taken {
             if m > at && at < 18 * 60 { gaps.push((at, m.min(18 * 60))) }
-            at = at.max(m + 60);
+            at = at.max(to);
         }
         if at < 18 * 60 { gaps.push((at, 18 * 60)) }
         let gaps = gaps.iter().map(|(a, b)| format!("{} to {}", when::clock(*a), when::clock(*b))).collect::<Vec<_>>().join(", ");
         let _ = write!(says, "\n- {} {}: {}", when::day_words(day, day).split(' ').next().unwrap_or_default(), day_words(day), if gaps.is_empty() { "nothing free".into() } else { gaps });
-        let whole: Vec<&str> = here.iter().filter(|h| h.date.is_some_and(|d| d.minute.is_none())).map(|h| title(h)).collect();
+        let whole: Vec<&str> = here.iter().filter(|h| h.0.date.is_some_and(|d| d.minute.is_none())).map(|h| title(h.0)).collect();
         if !whole.is_empty() { let _ = write!(says, ". Without a time: {}", whole.join(", ")); }
     }
     Ok(Read { says, words: "Looked for free time".into(), place: String::new(), notes: Vec::new() })
@@ -937,7 +1008,7 @@ fn plan(c: &Call, t: &'static Tool) -> Yes<Plan> {
         }),
         "kanban_move" => c.app(move_cards),
         "kanban_columns" => c.app(set_columns),
-        "calendar_set" => c.app(|s, who, a| set_values(s, who, a, "calendar")),
+        "calendar_set" => c.app(set_dates),
         "table_set" => c.app(|s, who, a| set_values(s, who, a, "table")),
         "tasks_add" => add_tasks(c),
         "tasks_tick" => tick_tasks(c),
@@ -1017,16 +1088,19 @@ fn new_note(s: &mut App, who: &str, a: &Args, column: Option<Column>) -> Yes<Pla
     links_there(s, &blocks)?;
     dashboards_right(&[], &blocks)?;
     let date = a.str("date").map(|d| read_date(d, when::today(s.offset))).transpose()?.flatten();
+    let times = match date { Some(d) => read_times(a, d, &Times::default(), when::today(s.offset))?, None if TIMES.iter().any(|t| a.0.get(t.0).is_some()) => return Err("Give a `date` too".into()), None => Times::default() };
+    let date = date.map(|d| Date { day: times.every.and_then(|e| Some(i64::from(e.first(i32::try_from(d.day).ok()?)))).unwrap_or(d.day), ..d });
     let mut tags: Vec<String> = a.list("tags").iter().map(|t| tags::name(t)).filter(|t| !t.is_empty()).collect();
     tags.dedup();
     let now = when::now();
     let place = column.as_ref().map_or(0.0, |c| kanban::last_place(s, at.1, &c.id));
-    let head = Head { id: new_id(), title: title.clone(), created: now, edited: now, folder: at.1, space: at.0, tags: tags.clone(), date, status: column.as_ref().map(|c| c.id.clone()), place, ..Head::default() };
+    let head = Head { id: new_id(), title: title.clone(), created: now, edited: now, folder: at.1, space: at.0, tags: tags.clone(), date, times: times.clone(), status: column.as_ref().map(|c| c.id.clone()), place, ..Head::default() };
     let mut show: Vec<Line> = Vec::new();
     if let Some(c) = &column { show.push(Line::Card(title.clone(), None, c.stage, c.name.clone())) }
     show.extend(blocks.iter().skip(usize::from(column.is_some())).filter(|d| !shown(d).trim().is_empty()).map(|d| Line::Added(shown(d))));
     if !tags.is_empty() { show.push(Line::Added(tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "))) }
-    if let Some(d) = date { show.push(Line::Added(when::date_words(d, when::today(s.offset)))) }
+    if let Some(d) = date { show.push(Line::Added(times.words(d, when::today(s.offset)))) }
+    if let Some(e) = times.every_words(when::today(s.offset)) { show.push(Line::Added(e)) }
     let (wants, did) = match &column {
         Some(c) => (format!("add a card to {}", c.name), format!("Added {title} to {}", c.name)),
         None => ("add a note".to_owned(), format!("Added {title}")),
@@ -1329,7 +1403,7 @@ fn set_values(s: &mut App, who: &str, a: &Args, _from: &str) -> Yes<Plan> {
         }
     }
     let all = heads(s, &ids, |h, f| {
-        if let Some(d) = date { f.date = d }
+        if let Some(d) = date { f.times = f.times.after(f.date, d); f.date = d }
         if let Some(c) = status.get(&h.id) && c.as_ref().map(|c| &c.id) != f.status.as_ref() {
             f.status = c.as_ref().map(|c| c.id.clone());
             if let Some(c) = c { f.place = kanban::last_place(s, h.folder, &c.id) }

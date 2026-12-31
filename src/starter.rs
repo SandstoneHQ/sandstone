@@ -202,6 +202,7 @@ pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize) {
             status: h.status.as_ref().and(column.clone()), place: h.place, picture: h.picture, ..Head::default()
         };
         head.date = h.date.and_then(|d| Some(when::Date { day: i64::from(*map.as_ref()?.get(&i32::try_from(d.day).ok()?)?), ..d }));
+        if let (Some(was), Some(now)) = (h.date, head.date) { head.times = h.times.moved((now.day - was.day) as i32, now.day) }
         let written = blocks.iter().map(|(d, pos)| {
             let mut d = Data { id: new_id(), ..d.clone() };
             match &mut d.kind {

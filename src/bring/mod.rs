@@ -85,6 +85,8 @@ pub struct Note {
     pub created: Option<i64>,
     pub edited: Option<i64>,
     pub date: Option<Date>,
+    /// How long an event goes on, and how it comes back.
+    pub times: crate::times::Times,
     pub status: Option<String>,
     pub place: f64,
     pub pinned: bool,
@@ -238,7 +240,7 @@ impl Into {
         }
         let head = Head {
             id: if n.id == 0 { new_id() } else { n.id }, title: doc.title().to_owned(), preview: doc.preview(), created: n.created.unwrap_or(edited).min(edited), edited,
-            folder: Some(folder), space: self.space, pinned: n.pinned, trashed: None, people: Vec::new(), tags, date: n.date, status: n.status, place: n.place, picture: doc.picture(), card: n.card, update: None,
+            folder: Some(folder), space: self.space, pinned: n.pinned, trashed: None, people: Vec::new(), tags, date: n.date, times: n.times, status: n.status, place: n.place, picture: doc.picture(), card: n.card, update: None,
         };
         self.notes.push(Save { head, changes: doc.take_changes() });
         if self.notes.len() >= TOGETHER || self.held >= BYTES { self.write()? }

@@ -2,7 +2,7 @@
 //! when Sandstone is closed and there is no connection. A Mac takes them as notifications for later. On Android a small
 //! part of the app reads them from a file, see `android/kotlin`. Elsewhere they come while Sandstone is open.
 //!
-//! A task with an hour comes at that hour. Those that only have a day come together in the morning.
+//! A task with an hour comes at that hour, and an event some minutes before it begins. What only has a day comes together in the morning.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -17,6 +17,7 @@ use crate::library::title;
 use crate::plan::{self, MOST, Now, Plan};
 use crate::store::Write;
 use crate::theme::{self, Theme};
+use crate::times::Remind as Bell;
 use crate::{editor, ui, when};
 
 /// A Mac and an iPhone keep 64 for each app.
@@ -40,6 +41,8 @@ pub struct Due {
     pub body: String,
     /// The task. None for those of a day together.
     pub task: Option<(u64, u64)>,
+    /// The event or the card, and the day on which that time of it begins.
+    pub note: Option<(u64, i32)>,
     /// The plugin that asked for it, and its own name for it.
     pub plug: String,
 }
@@ -49,6 +52,7 @@ impl Due {
     pub fn id(&self) -> String {
         match self.task {
             Some((note, block)) => format!("task.{note:x}.{block:x}.{}.{}", self.day, self.minute),
+            None if let Some((note, start)) = self.note => format!("note.{note:x}.{start}.{}.{}", self.day, self.minute),
             None if !self.plug.is_empty() => format!("plug.{}.{}.{}", self.day, self.minute, self.plug),
             None => format!("day.{}", self.day),
         }
@@ -66,7 +70,7 @@ impl Due {
     fn read(line: &str) -> Option<Due> {
         let p: Vec<&str> = line.split('\t').collect();
         let [day, minute, id, title, body] = p[..] else { return None };
-        Some(Due { day: day.parse().ok()?, minute: minute.parse().ok()?, title: title.into(), body: body.into(), task: task_of(id).map(|t| (t.0, t.1)), plug: plug_of(id).unwrap_or_default().into() })
+        Some(Due { day: day.parse().ok()?, minute: minute.parse().ok()?, title: title.into(), body: body.into(), task: task_of(id).map(|t| (t.0, t.1)), note: note_of(id), plug: plug_of(id).unwrap_or_default().into() })
     }
 }
 
@@ -74,6 +78,12 @@ impl Due {
 fn task_of(id: &str) -> Option<(u64, u64, i32)> {
     let mut p = id.strip_prefix("task.")?.split('.');
     Some((u64::from_str_radix(p.next()?, 16).ok()?, u64::from_str_radix(p.next()?, 16).ok()?, p.next()?.parse().ok()?))
+}
+
+/// The event that a name is about, and the day on which it begins.
+fn note_of(id: &str) -> Option<(u64, i32)> {
+    let mut p = id.strip_prefix("note.")?.split('.');
+    Some((u64::from_str_radix(p.next()?, 16).ok()?, p.next()?.parse().ok()?))
 }
 
 /// The plugin that a name is about, and what that calls it.
@@ -141,12 +151,72 @@ impl Remind {
     }
 }
 
+/// An event or a card that somebody is reminded of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    pub note: u64,
+    pub title: String,
+    /// The day on which it begins.
+    pub start: i32,
+    /// When it is said. Without a minute it comes with the others of that morning.
+    pub day: i32,
+    pub minute: Option<u16>,
+    pub body: String,
+    /// It has to be done by then, and doesn't happen then.
+    pub card: bool,
+}
+
+/// The events and cards of the next days that are for `me`, or for nobody.
+fn things(s: &App, me: i64, now: Now) -> Vec<Thing> {
+    let aside = s.left_out(None);
+    let today = i64::from(now.day());
+    let mut out = Vec::new();
+    for h in s.notes.iter().filter(|h| h.trashed.is_none() && h.times.remind != Bell::Never && !aside.has(h)) {
+        let Some(d) = h.date else { continue };
+        // One that is far away or long over is most of them.
+        if d.day > today + i64::from(AHEAD) + 30 || d.day < today && !h.times.again() || !h.people.is_empty() && !h.people.iter().any(|p| p.who == me) { continue }
+        let card = crate::details::date_name(s, h) == "Due date" && h.times.is_none();
+        if card && s.column(h).is_some_and(|c| c.stage == crate::stage::Stage::Done) { continue }
+        for start in h.times.starts(d, today, today + i64::from(AHEAD) + 30).into_iter().filter(|x| *x >= today).take(TIMES) {
+            let before = match h.times.remind { Bell::Before(n) => n, _ if d.minute.is_some() && !card => crate::times::USUAL, _ => 0 };
+            // Without an hour it counts from the morning, so only whole days are taken off.
+            let (day, minute) = match d.minute {
+                Some(m) => { let at = start * 1440 + i64::from(m) - i64::from(before); (at.div_euclid(1440), Some(at.rem_euclid(1440) as u16)) }
+                None => (start - i64::from(before / 1440), None),
+            };
+            let when = match start - day { 0 => "Today".to_owned(), 1 => "Tomorrow".to_owned(), _ => when::day_words(start, day) };
+            let body = h.times.hours(d).map_or(when.clone(), |x| if card { format!("Due {} {x}", when.to_lowercase()) } else if day == start { x } else { format!("{when}, {x}") });
+            if let (Ok(start), Ok(day)) = (i32::try_from(start), i32::try_from(day)) { out.push(Thing { note: h.id, title: title(h).to_owned(), start, day, minute, body, card }) }
+        }
+    }
+    out
+}
+
+/// What there is on a morning.
+enum Early { Task(u64, u64), Note(Thing) }
+
+/// "2 tasks, 1 event and 1 card today".
+fn early_title(all: &[(String, Early)]) -> String {
+    let n = |f: fn(&Early) -> bool, one: &str| { let n = all.iter().filter(|x| f(&x.1)).count(); (n > 0).then(|| format!("{n} {one}{}", if n == 1 { "" } else { "s" })) };
+    // What is said a day or more before isn't today.
+    let parts: Vec<String> = [n(|x| matches!(x, Early::Task(..)), "task"), n(|x| matches!(x, Early::Note(t) if !t.card && t.start == t.day), "event"), n(|x| matches!(x, Early::Note(t) if t.card && t.start == t.day), "card")].into_iter().flatten().collect();
+    let ahead = n(|x| matches!(x, Early::Note(t) if t.start != t.day), "event");
+    let today = match &parts[..] { [] => None, [a] => Some(a.clone()), [a, b] => Some(format!("{a} and {b}")), [a, b @ .., c] => Some(format!("{a}, {} and {c}", b.join(", "))) }.map(|x| x + " today");
+    match (today, ahead) { (Some(t), Some(a)) => format!("{t}, {a} soon"), (Some(t), None) => t, (None, Some(a)) => format!("{a} soon"), (None, None) => String::new() }
+}
+
 /// What comes next, the first first. `name` gives the title of a note that somebody can write in.
-pub fn coming(all: &[Tick], name: impl Fn(u64) -> Option<String>, me: i64, now: Now, morning: u16) -> Vec<Due> {
+pub fn coming(all: &[Tick], things: Vec<Thing>, name: impl Fn(u64) -> Option<String>, me: i64, now: Now, morning: u16) -> Vec<Due> {
     let today = now.day();
     let mut out: Vec<Due> = Vec::new();
     // Those of a day that have no hour.
-    let mut days: std::collections::BTreeMap<i32, Vec<(String, u64, u64)>> = std::collections::BTreeMap::new();
+    let mut days: std::collections::BTreeMap<i32, Vec<(String, Early)>> = std::collections::BTreeMap::new();
+    for x in things {
+        match x.minute {
+            Some(minute) => out.push(Due { day: x.day, minute, title: x.title, body: x.body, task: None, note: Some((x.note, x.start)), plug: String::new() }),
+            None => days.entry(x.day).or_default().push((x.title.clone(), Early::Note(x))),
+        }
+    }
     let mut late = 0;
     let mut a = 0;
     while a < all.len() {
@@ -172,8 +242,8 @@ pub fn coming(all: &[Tick], name: impl Fn(u64) -> Option<String>, me: i64, now: 
                 }
                 let words = t.data.text.trim();
                 match p.minute {
-                    Some(minute) => out.push(Due { day: d, minute, title: words.into(), body: note.clone(), task: Some((t.note, t.data.id)), plug: String::new() }),
-                    None => days.entry(d).or_default().push((words.into(), t.note, t.data.id)),
+                    Some(minute) => out.push(Due { day: d, minute, title: words.into(), body: note.clone(), task: Some((t.note, t.data.id)), note: None, plug: String::new() }),
+                    None => days.entry(d).or_default().push((words.into(), Early::Task(t.note, t.data.id))),
                 }
                 match p.every.filter(|e| !e.after()).map(|e| e.next(d)).filter(|n| *n > d) {
                     Some(n) => d = n,
@@ -186,8 +256,9 @@ pub fn coming(all: &[Tick], name: impl Fn(u64) -> Option<String>, me: i64, now: 
     for (n, (day, all)) in days.into_iter().enumerate() {
         let more = if n == 0 && late > 0 { format!(". {late} late") } else { String::new() };
         out.push(match &all[..] {
-            [(one, note, block)] => Due { day, minute: morning, title: one.clone(), body: format!("Today{more}"), task: Some((*note, *block)), plug: String::new() },
-            _ => Due { day, minute: morning, title: format!("{} tasks today", all.len()), body: in_words(&all.iter().map(|x| x.0.as_str()).collect::<Vec<_>>()) + &more, task: None, plug: String::new() },
+            [(one, Early::Task(note, block))] => Due { day, minute: morning, title: one.clone(), body: format!("Today{more}"), task: Some((*note, *block)), note: None, plug: String::new() },
+            [(one, Early::Note(x))] => Due { day, minute: morning, title: one.clone(), body: format!("{}{}{more}", if x.card { "Due " } else { "" }, if x.card { x.body.to_lowercase() } else { x.body.clone() }), task: None, note: Some((x.note, x.start)), plug: String::new() },
+            _ => Due { day, minute: morning, title: early_title(&all), body: in_words(&all.iter().map(|x| x.0.as_str()).collect::<Vec<_>>()) + &more, task: None, note: None, plug: String::new() },
         });
     }
     out.retain(|x| x.at(now) > now.at);
@@ -196,15 +267,19 @@ pub fn coming(all: &[Tick], name: impl Fn(u64) -> Option<String>, me: i64, now: 
     out
 }
 
+/// The name of something in the middle of a sentence.
+pub fn brief(s: &str) -> String {
+    if s.chars().count() > 40 { s.chars().take(39).collect::<String>().trim_end().to_owned() + "\u{2026}" } else { s.to_owned() }
+}
+
 /// "Bins, Oven and 3 more".
 fn in_words(all: &[&str]) -> String {
-    let short = |s: &str| if s.chars().count() > 40 { s.chars().take(39).collect::<String>().trim_end().to_owned() + "\u{2026}" } else { s.to_owned() };
     match all {
         [] => String::new(),
-        [a] => short(a),
-        [a, b] => format!("{} and {}", short(a), short(b)),
-        [a, b, c] => format!("{}, {} and {}", short(a), short(b), short(c)),
-        [a, b, rest @ ..] => format!("{}, {} and {} more", short(a), short(b), rest.len()),
+        [a] => brief(a),
+        [a, b] => format!("{} and {}", brief(a), brief(b)),
+        [a, b, c] => format!("{}, {} and {}", brief(a), brief(b), brief(c)),
+        [a, b, rest @ ..] => format!("{}, {} and {} more", brief(a), brief(b), rest.len()),
     }
 }
 
@@ -318,7 +393,7 @@ pub fn look(s: &mut App) {
     let now = s.wall();
     let me = s.me().map_or(0, |m| m.id);
     let mut next = if s.remind.on {
-        coming(&s.apps.tasks.all, |id| s.note(id).filter(|h| s.may_edit(h)).map(|h| title(h).to_owned()), me, now, s.remind.morning)
+        coming(&s.apps.tasks.all, things(s, me, now), |id| s.note(id).filter(|h| s.may_edit(h)).map(|h| title(h).to_owned()), me, now, s.remind.morning)
     } else {
         Vec::new()
     };
@@ -329,13 +404,13 @@ pub fn look(s: &mut App) {
     for (block, at) in &s.remind.again {
         let (Some(t), wall) = (open(*block), Now { at: *at, ..now }) else { continue };
         if s.remind.on {
-            next.push(Due { day: wall.day(), minute: wall.minute(), title: t.data.text.trim().into(), body: s.note(t.note).map_or("", title).into(), task: Some((t.note, *block)), plug: String::new() });
+            next.push(Due { day: wall.day(), minute: wall.minute(), title: t.data.text.trim().into(), body: s.note(t.note).map_or("", title).into(), task: Some((t.note, *block)), note: None, plug: String::new() });
         }
     }
     if s.remind.on {
         next.extend(s.plugs.reminders.iter().filter(|r| r.1.day <= now.day() + AHEAD).filter_map(|(id, r)| {
             let name = s.plugs.get(id.split(' ').next()?)?.about.name.clone();
-            let x = Due { day: r.day, minute: r.minute, title: r.words.clone(), body: name, task: None, plug: id.clone() };
+            let x = Due { day: r.day, minute: r.minute, title: r.words.clone(), body: name, task: None, note: None, plug: id.clone() };
             (x.at(now) > now.at).then_some(x)
         }));
     }
@@ -439,6 +514,14 @@ pub fn answer(s: &mut App, id: &str, what: Option<&str>, at: i64, tx: &mut Tx) {
             s.read_note(note, tx);
             s.remind.then = Some((note, block));
         }
+        (None, None) if let Some((note, start)) = note_of(id) => {
+            tx.focus_window("main");
+            if s.note(note).is_none_or(|h| h.trashed.is_some()) {
+                return s.say("That note isn\u{2019}t there any more", None, tx);
+            }
+            s.read_note(note, tx);
+            s.time = Some((note, i64::from(start)));
+        }
         (None, None) if let Some(p) = plug_of(id) => {
             tx.focus_window("main");
             if let Some(n) = p.split(' ').next().and_then(|p| s.plugs.get(p)).filter(|p| p.about.page).map(|p| p.num()) { crate::plug::open(s, n, tx) }
@@ -481,6 +564,6 @@ pub fn settings(s: &App, t: Theme) -> El {
         .children(off.then(|| col().w_full().gap(8.0)
             .child(text(format!("This {here} doesn\u{2019}t let Sandstone show notifications.")).font(theme::UI_SMALL).color(t.red).w_full().wrap())
             .child(ui::outline(t, "remind-allow", "Open its settings").w_full().on_press(|_: &mut App| drop(rune_notify::open_settings())))))
-        .children((k.on && !off).then(|| text(format!("{open}A task with a time reminds you at that time. Tasks without a time remind you together in the morning, at:")).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
+        .children((k.on && !off).then(|| text(format!("{open}A task with a time reminds you at that time, an event 10 minutes before. Everything without a time reminds you together in the morning, at:")).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
         .children((k.on && !off).then_some(times))
 }

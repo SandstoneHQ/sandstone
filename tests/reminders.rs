@@ -7,10 +7,12 @@ use sandstone::app::App;
 use sandstone::apps::tasks::Tick;
 use sandstone::apps::Id;
 use sandstone::doc::{Data, Kind};
-use sandstone::plan::{Now, Plan};
+use sandstone::plan::{Every, Now, Plan};
 use sandstone::remind::{self, Due};
 use sandstone::sample;
 use sandstone::store::Sqlite;
+use sandstone::times::{Remind, Times};
+use sandstone::when::Date;
 
 fn todo(words: &str, plan: &str) -> Data {
     Data::new(Kind::Todo { level: 0, done: false, plan: Plan::read(plan) }, words)
@@ -22,7 +24,7 @@ const NINE: u16 = 540;
 
 fn coming(all: Vec<Data>, me: i64) -> Vec<Due> {
     let all: Vec<Tick> = all.into_iter().enumerate().map(|(i, data)| Tick { note: 1, data: Data { id: i as u64 + 1, ..data }, pos: i as f64, gap: None }).collect();
-    remind::coming(&all, |_| Some("Shop".into()), me, NOW, NINE)
+    remind::coming(&all, Vec::new(), |_| Some("Shop".into()), me, NOW, NINE)
 }
 
 fn said(all: &[Due]) -> Vec<String> {
@@ -194,4 +196,59 @@ fn a_name_is_only_what_sandstone_wrote() {
         }
     }
     assert!(!plan(&p, "Bins").0);
+}
+
+/// The note with this title becomes an event or a card.
+fn dated(title: &str, p: &mut Page, day: i32, minute: Option<u16>, times: Times) -> u64 {
+    let id = p.rt.state.notes.iter().find(|h| h.title == title).unwrap().id;
+    p.rt.state.place(id, move |h| { h.date = Some(Date { day: i64::from(day), minute }); });
+    p.rt.state.place(id, move |h| h.times = times);
+    id
+}
+
+#[test]
+fn an_event_reminds_before_it_begins() {
+    let day = sample::app().wall().day();
+    let mut p = page_with(vec![todo("Bins", &format!("d={} t=700", day + 1))]);
+    let long = Times { long: 90, every: Every::read("d1"), until: Some(day + 3), skip: vec![day + 2], ..Default::default() };
+    let shop = dated("Shop", &mut p, day + 1, Some(600), long.clone());
+    settle(&mut p);
+    let all = |p: &Page| p.rt.state.remind.next.iter().map(|x| format!("{} {} {} / {}", x.day - day, x.minute, x.title, x.body)).collect::<Vec<_>>();
+    assert_eq!(all(&p), ["1 590 Shop / 10:00 to 11:30", "1 700 Bins / Shop", "3 590 Shop / 10:00 to 11:30"], "ten minutes before each time, but not the one that was taken out");
+    // A day before, and not at all.
+    p.rt.state.place(shop, |h| h.times.remind = Remind::Before(1440));
+    settle(&mut p);
+    assert_eq!(all(&p)[1..], ["1 700 Bins / Shop", "2 600 Shop / Tomorrow, 10:00 to 11:30"]);
+    // Pressing it opens the event at that time of it.
+    let id = p.rt.state.remind.next.iter().find(|x| x.title == "Shop" && x.day == day + 2).unwrap().id();
+    p.rt.update(move |s, tx| remind::answer(s, &id, None, 0, tx));
+    p.frames(3);
+    assert_eq!((p.rt.state.open.as_ref().map(|h| h.id), p.rt.state.time), (Some(shop), Some((shop, i64::from(day) + 3))));
+    p.rt.state.place(shop, |h| h.times.remind = Remind::Never);
+    settle(&mut p);
+    assert_eq!(next(&p), ["Bins"]);
+    p.rt.state.place(shop, |h| h.times.remind = Remind::Usual);
+    settle(&mut p);
+    assert_eq!(next(&p).len(), 3);
+    p.rt.update(move |s, tx| s.trash(shop, tx));
+    settle(&mut p);
+    assert!(next(&p).is_empty(), "nothing from the Trash");
+}
+
+#[test]
+fn what_has_no_hour_comes_together_in_the_morning() {
+    let day = sample::app().wall().day();
+    let mut p = page_with(vec![todo("Bins", &format!("d={}", day + 1))]);
+    let trip = dated("Shop", &mut p, day + 1, None, Times { long: 3 * 1440, ..Default::default() });
+    let card = dated("Other", &mut p, day + 1, None, Times::default());
+    p.rt.state.place(card, |h| h.status = Some("doing".into()));
+    settle(&mut p);
+    let all = |p: &Page| p.rt.state.remind.next.iter().map(|x| format!("{} {} {} / {}", x.day - day, x.minute, x.title, x.body)).collect::<Vec<_>>();
+    assert_eq!(all(&p), ["1 540 1 task, 1 event and 1 card today / Shop, Other and Bins"]);
+    // A card that is done has nothing to say, and a trip can be said the day before.
+    p.rt.state.place(card, |h| h.status = Some("done".into()));
+    p.rt.state.place(trip, |h| h.times.remind = Remind::Before(1440));
+    p.rt.state.place(trip, move |h| h.date = Some(Date { day: i64::from(day) + 3, minute: None }));
+    settle(&mut p);
+    assert_eq!(all(&p), ["1 540 Bins / Today", "2 540 Shop / Tomorrow"]);
 }

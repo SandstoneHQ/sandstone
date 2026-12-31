@@ -30,6 +30,7 @@ use crate::doc::{Data, Doc, Kind};
 use crate::spaces::Space;
 use crate::store::{self, Folder, Given, Head, Result};
 use crate::who::Card;
+use crate::times::Times;
 use crate::{stage, when};
 
 /// The tables of version 11.
@@ -65,7 +66,7 @@ pub fn triggers(kept: bool) -> String {
         ));
     };
     for (table, kind, columns) in [
-        ("notes", ItemKind::Note, " OF created, edited, folder, pinned, trashed, tags, people, day, minute, status, place, space, card, said"), ("folders", ItemKind::Folder, ""), ("canvases", ItemKind::Canvas, ""), ("comments", ItemKind::Comment, ""), ("spaces", ItemKind::Space, ""), ("kept", ItemKind::Kept, ""),
+        ("notes", ItemKind::Note, " OF created, edited, folder, pinned, trashed, tags, people, day, minute, status, place, space, card, said, times"), ("folders", ItemKind::Folder, ""), ("canvases", ItemKind::Canvas, ""), ("comments", ItemKind::Comment, ""), ("spaces", ItemKind::Space, ""), ("kept", ItemKind::Kept, ""),
     ].into_iter().filter(|t| kept || t.0 != "kept") {
         on(table, "INSERT", "NEW.id", &kind);
         on(table, &format!("UPDATE{columns}"), "NEW.id", &kind);
@@ -339,7 +340,7 @@ const HELD: usize = 6;
 
 /// What versions after the first one learned about a note. A device that was updated has it in the document of a note that somebody
 /// with a later version wrote, and not in its own list yet. Those are in `unread`, until they were looked at once.
-const LEARNED: [&str; 1] = ["update"];
+const LEARNED: [&str; 6] = ["update", "long", "every", "until", "skip", "remind"];
 
 /// Notes that may say something which this version is the first to understand: everything in a project.
 pub const UNREAD: &str = "CREATE TABLE IF NOT EXISTS unread (item INTEGER PRIMARY KEY) STRICT;
@@ -358,7 +359,7 @@ fn learn(now: &mut Note, doc: &Note) -> bool {
 }
 
 fn note_row(db: &Connection, id: i64) -> Result<Option<Note>> {
-    let head = db.prepare_cached("SELECT created, edited, pinned, trashed, tags, day, minute, status, place, people, card, said FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| {
+    let head = db.prepare_cached("SELECT created, edited, pinned, trashed, tags, day, minute, status, place, people, card, said, times FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| {
         let mut n = Note::default();
         let mut put = |k: &str, f: Fact| drop(n.facts.insert(k.into(), f));
         put("created", Fact::N(r.get(0)?));
@@ -386,6 +387,7 @@ fn note_row(db: &Connection, id: i64) -> Result<Option<Note>> {
             }
         }
         if let Some(u) = r.get(11)? { put("update", Fact::Word(u)) }
+        if let Some(t) = r.get_ref(12)?.as_str_or_null()? { for (k, v) in Times::read(t).parts() { put(k, Fact::Word(v)) } }
         n.people = store::given(r.get_ref(9)?.as_str()?).into_iter().map(|g| (g.who, (g.by, g.at))).collect();
         n.tags = r.get_ref(4)?.as_str()?.split(' ').filter(|t| !t.is_empty()).map(str::to_owned).collect();
         Ok(n)
@@ -2653,7 +2655,7 @@ fn head_from(db: &Connection, id: i64, n: &Note, space: Option<u64>, folder: Opt
         id: id as u64, title: doc.title().to_owned(), preview: doc.preview(), created: num("created").unwrap_or(edited), edited, folder, space,
         pinned: n.facts.get("pinned") == Some(&Fact::Is(true)), trashed: num("trashed"), tags: n.tags.iter().cloned().collect(), people: n.people.iter().map(|(who, (by, at))| Given { who: *who, by: *by, at: *at }).collect(), date, status: word("status"), place, picture: doc.picture(),
         card: (n.facts.get("card") == Some(&Fact::Is(true))).then(|| Box::new(Card::new(&word("does").unwrap_or_default(), &word("phone").unwrap_or_default(), &word("mail").unwrap_or_default()))),
-        update: word("update").and_then(|u| crate::project::Update::read(&u)),
+        update: word("update").and_then(|u| crate::project::Update::read(&u)), times: Times::from_parts(word),
     };
     Ok((head, rows))
 }
@@ -3028,7 +3030,7 @@ fn note_of(is: &Is) -> Note {
 fn new_in(was: &Note, now: &Note) -> Option<Vec<u64>> {
     let lines: Vec<u64> = now.rows.iter().filter(|(id, r)| was.rows.get(id).is_none_or(|w| (&w.text, &w.kind) != (&r.text, &r.kind))).map(|(id, _)| *id as u64).collect();
     let fact = |k: &str| was.facts.get(k) != now.facts.get(k);
-    let other = was.tags != now.tags || was.people != now.people || ["date", "status", "trashed", "card", "does", "phone", "mail", "update"].into_iter().any(fact) || was.rows.keys().any(|id| !now.rows.contains_key(id));
+    let other = was.tags != now.tags || was.people != now.people || ["date", "status", "trashed", "card", "does", "phone", "mail", "update", "long", "every", "until", "skip"].into_iter().any(fact) || was.rows.keys().any(|id| !now.rows.contains_key(id));
     (!lines.is_empty() || other).then_some(lines)
 }
 

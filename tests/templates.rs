@@ -198,7 +198,7 @@ fn a_saved_project_stays_out_of_tasks_calendar_boards_and_all_notes() {
         p.rt.update(|s, _| { s.go(Scope::All); s.ask_tasks() });
         settle(p);
         let s = &p.rt.state;
-        let on = apps::calendar::dated(s, None, &Default::default()).values().map(Vec::len).sum::<usize>();
+        let on = apps::calendar::dated(s, None, &Default::default(), &(i64::from(t) - 400..=i64::from(t) + 400)).values().map(Vec::len).sum::<usize>();
         (s.apps.tasks.all.len(), on, apps::kanban::board(s, None).lanes.iter().map(|l| l.cards.len()).sum::<usize>(), s.projects().count(), s.listed, s.notes_in(None).count())
     };
     let was = count(&mut p);

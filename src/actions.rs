@@ -136,7 +136,7 @@ pub static ALL: &[Action] = &[
     new(Notes, "notes_trash", "Move to Trash", DELETE, DELETE_TOO, Some(&icons::TRASH), |s, tx| {
         if !s.picks.notes.is_empty() { return yes(crate::picks::delete(s, tx)); }
         let Some((id, _)) = about(s, "", tx) else { return false };
-        yes(s.trash(id, tx))
+        yes(crate::event::trash(s, id, crate::popup::At::Key("more".into()), tx))
     }),
     new(Notes, "notes_versions", "Older versions", "v", "", Some(&icons::CLOCK), |s, tx| match (s.past.is_some(), about(s, "", tx).filter(|_| s.in_notes())) {
         (true, _) => yes(past::close(s, tx)),

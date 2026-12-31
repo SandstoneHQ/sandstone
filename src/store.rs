@@ -22,6 +22,7 @@ use crate::apps::calendar::outside::Kept;
 use crate::apps::tasks::Tick;
 use crate::stage::{self, Column};
 use crate::when::Date;
+use crate::times::Times;
 use crate::files::{Att, End};
 use crate::project::{Attached, Health, Update};
 use crate::who::{Card, Named};
@@ -55,6 +56,8 @@ pub struct Head {
     /// Those it is for.
     pub people: Vec<Given>,
     pub date: Option<Date>,
+    /// How long it goes on from there, and how it comes back.
+    pub times: Times,
     /// The id of a column of its folder's board.
     pub status: Option<String>,
     /// Its place in that column.
@@ -585,7 +588,12 @@ impl Sqlite {
                  UPDATE folders SET templates = 1 WHERE id IN (SELECT item FROM known WHERE json_extract(data, '$.templates'));
                  CREATE TABLE IF NOT EXISTS unread (item INTEGER PRIMARY KEY) STRICT; PRAGMA user_version = 25; COMMIT;").map_err(why)?;
         }
-        if version > 25 {
+        if version < 26 {
+            // How long an event goes on, how it comes back and when it reminds.
+            db.execute_batch(&format!("BEGIN; ALTER TABLE notes ADD COLUMN times TEXT; {}
+                 INSERT OR IGNORE INTO unread SELECT d.item FROM docs d JOIN notes n ON n.id = d.item WHERE n.day IS NOT NULL; PRAGMA user_version = 26; COMMIT;", book::triggers(true))).map_err(why)?;
+        }
+        if version > 26 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
@@ -652,7 +660,7 @@ impl Store for Sqlite {
 
     fn list(&mut self) -> Result<Vec<Head>> {
         let mut q = self.db.prepare_cached("SELECT id, title, preview, created, edited, folder, pinned, trashed,
-            tags, day, minute, status, place, picture, space, people, card, said FROM notes ORDER BY edited DESC, id").map_err(why)?;
+            tags, day, minute, status, place, picture, space, people, card, said, times FROM notes ORDER BY edited DESC, id").map_err(why)?;
         let rows = q.query_map([], |r| Ok(Head {
             id: r.get::<_, i64>(0)? as u64, title: r.get(1)?, preview: r.get(2)?, created: r.get(3)?, edited: r.get(4)?,
             folder: r.get::<_, Option<i64>>(5)?.map(|f| f as u64), pinned: r.get(6)?, trashed: r.get(7)?,
@@ -661,7 +669,7 @@ impl Store for Sqlite {
             status: r.get(11)?, place: r.get(12)?, picture: r.get::<_, Option<i64>>(13)?.map(|p| p as u64),
             space: r.get::<_, Option<i64>>(14)?.map(|x| x as u64),
             people: given(r.get_ref(15)?.as_str()?), card: r.get_ref(16)?.as_str_or_null()?.map(|c| Box::new(Card::read(c))),
-            update: r.get_ref(17)?.as_str_or_null()?.and_then(Update::read),
+            update: r.get_ref(17)?.as_str_or_null()?.and_then(Update::read), times: r.get_ref(18)?.as_str_or_null()?.map(Times::read).unwrap_or_default(),
         })).map_err(why)?;
         rows.collect::<std::result::Result<_, _>>().map_err(why)
     }
@@ -1097,12 +1105,12 @@ pub(crate) fn together(all: &[Given]) -> String {
 /// Writes the line of a note in the list.
 pub(crate) fn put_head(db: &Connection, h: &Head) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT INTO notes (id, title, preview, created, edited, folder, pinned, trashed, tags, day, minute, status, place, picture, space, people, card, said)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+        "INSERT INTO notes (id, title, preview, created, edited, folder, pinned, trashed, tags, day, minute, status, place, picture, space, people, card, said, times)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT (id) DO UPDATE SET title = ?2, preview = ?3, edited = ?5, folder = ?6, pinned = ?7, trashed = ?8,
-           indexed = CASE WHEN tags = ?9 THEN indexed ELSE 0 END, tags = ?9, day = ?10, minute = ?11, status = ?12, place = ?13, picture = ?14, space = ?15, people = ?16, card = ?17, said = ?18",
+           indexed = CASE WHEN tags = ?9 THEN indexed ELSE 0 END, tags = ?9, day = ?10, minute = ?11, status = ?12, place = ?13, picture = ?14, space = ?15, people = ?16, card = ?17, said = ?18, times = ?19",
     ).and_then(|mut q| q.execute(params![h.id as i64, h.title, h.preview, h.created, h.edited, h.folder.map(|f| f as i64), h.pinned, h.trashed,
-        h.tags.join(" "), h.date.map(|d| d.day), h.date.and_then(|d| d.minute), h.status, h.place, h.picture.map(|p| p as i64), h.space.map(|x| x as i64), together(&h.people), h.card.as_ref().map(|c| c.write()), h.update.map(Update::write)])).map(|_| ())
+        h.tags.join(" "), h.date.map(|d| d.day), h.date.and_then(|d| d.minute), h.status, h.place, h.picture.map(|p| p as i64), h.space.map(|x| x as i64), together(&h.people), h.card.as_ref().map(|c| c.write()), h.update.map(Update::write), h.times.write()])).map(|_| ())
 }
 
 pub(crate) fn put_folder_in(db: &Connection, f: &Folder) -> rusqlite::Result<()> {

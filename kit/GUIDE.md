@@ -405,7 +405,8 @@ Ask for events of up to 400 days at a time. There are some for ten years around 
 
 A `Dated` has `day place tasks line`: what one folder has on one day, notes and tasks apart, so leave out a line to hide it. `ids()` goes through
 what is in it. The first week that is drawn can begin in the month before, and the last one ends in the next, so ask from a week before to two weeks after. With a month more on both sides
-the next one is there at once. A task that comes back is on each of its days when you ask for up to 400 days, and once when you ask for more.
+the next one is there at once. A task or an event that comes back is on each of its days when you ask for up to 400 days, and once when you ask for more. An event of
+several days is on each of them, and Sandstone draws it as one bar.
 
 Put something of your own on a day with `dates::<String>([]).with(entry(day, "Dentist").color("green").on("open 7"))`. With `.drag("7")` it
 can be dragged, and you hear `Event::Drop { what, on, .. }` with the day as `on`. With `.on("new")` on the month a press on a day comes to you, as

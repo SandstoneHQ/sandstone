@@ -467,6 +467,8 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
             let mut facts: Vec<Vec<Data>> = Vec::new();
             let person = front.iter().any(|(k, v)| k == "person" && v.first().is_some_and(|v| v == "true"));
             if person { note.card = Some(Box::default()) }
+            // An event says it right after its date.
+            let when = front.iter().find(|x| matches!(x.0.as_str(), "date" | "due")).and_then(|x| moment(x.1.first()?, when::today(offset))).map(|d| d.0);
             for (k, v) in front {
                 let one = v.first().map(String::as_str).unwrap_or_default();
                 match k.as_str() {
@@ -480,6 +482,7 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
                     "created" | "date created" | "created_at" | "creation date" => note.created = seconds(one, offset).or(note.created),
                     "edited" | "updated" | "modified" | "date modified" | "last modified" | "updated_at" => note.edited = seconds(one, offset).or(note.edited),
                     "date" | "due" => note.date = moment(one, when::today(offset)).map(|d| d.0),
+                    "ends" | "end" | "repeats" | "repeat" | "until" | "except" | "reminder" if let Some(d) = when && note.times.read_line(&k, &v.join(", "), d, when::today(offset)) => {}
                     "pinned" => note.pinned = one == "true" || one == "yes",
                     "status" => note.status = usual(one),
                     // Settings of the other app say nothing here.

@@ -511,6 +511,7 @@ impl App {
         let was = self.note(id)?.clone();
         let mut head = was.clone();
         f(&mut head);
+        if head.times == was.times { head.times = was.times.after(was.date, head.date) }
         one_space(&mut head, &self.folders);
         if head.space != was.space && !self.has_space(head.space) { return None }
         if !self.may_edit(&was) || !self.may_edit(&head) || (was.space, was.folder) != (head.space, head.folder) && !self.may_take(&was) {
@@ -543,6 +544,7 @@ impl App {
             }
             let mut head = h.clone();
             f(&mut head);
+            if head.times == h.times { head.times = h.times.after(h.date, head.date) }
             one_space(&mut head, &self.folders);
             if head.space != h.space && !self.has_space(head.space) { continue }
             if !self.may_edit(h) || !self.may_edit(&head) || (h.space, h.folder) != (head.space, head.folder) && !self.may_take(h) {

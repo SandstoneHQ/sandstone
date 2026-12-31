@@ -18,6 +18,11 @@ use crate::{icons, tags, ui};
 pub struct Dating {
     pub day: rune::TextEdit,
     pub time: rune::TextEdit,
+    /// When it ends, of an event.
+    pub end: rune::TextEdit,
+    /// Of one that comes back: the time that the window is about, and which of them a change is for.
+    pub start: Option<i64>,
+    pub which: crate::event::Which,
     /// The month shown, as months since year 0.
     pub month: i64,
 }
@@ -37,7 +42,7 @@ pub fn date(s: &mut App, id: u64, at: At, tx: &mut Tx) {
 }
 
 pub fn dating(s: &App, id: u64) -> Dating {
-    Dating::of(s.note(id).and_then(|h| h.date), when::today(s.offset))
+    s.note(id).map_or_else(|| Dating::of(None, when::today(s.offset)), |h| crate::event::dating(s, h))
 }
 
 impl Dating {
@@ -45,6 +50,9 @@ impl Dating {
         Dating {
             day: ui::typing(&have.map(|d| when::day_words(d.day, today)).unwrap_or_default()),
             time: rune::TextEdit::new(have.and_then(|d| d.minute).map(when::clock).unwrap_or_default()),
+            end: rune::TextEdit::default(),
+            start: None,
+            which: crate::event::Which::All,
             month: month_of(have.map_or(today, |d| d.day)),
         }
     }
@@ -77,8 +85,10 @@ pub fn view(s: &App, t: Theme, h: &Head, about: String) -> El {
             .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Status { id, at: At::Key("status".into()) }, tx))
             .max_w(260.0).child(ring(c.stage, 14.0, t)).child(text(c.name.clone()).font(theme::UI).color(t.soft).min_w(0.0).shrink().truncate())
     });
-    let date = h.date.map(|d| {
-        let words = when::date_words(d, when::today(s.offset));
+    let date = crate::event::shown(s, h).map(|d| {
+        let today = when::today(s.offset);
+        let words = h.times.words(d, today);
+        let words = h.times.every_words(today).map_or(words.clone(), |e| format!("{words} \u{b7} {}", crate::times::small(&e)));
         open(matches!(&s.menu, Some(Menu::Date { at: At::Key(k), .. }) if k == "date"), button("date".into(), format!("Date, {words}")))
             .on_press(move |s: &mut App, tx: &mut Tx| date(s, id, At::Key("date".into()), tx))
             .child(text(words).font(theme::UI).color(t.soft))
@@ -160,7 +170,7 @@ pub fn rows(s: &App, t: Theme, h: &Head) -> El {
     }
     if h.date.is_some() || edits {
         let name = date_name(s, h);
-        let words = h.date.map(|d| when::date_words(d, when::today(s.offset)));
+        let words = crate::event::shown(s, h).map(|d| h.times.words(d, when::today(s.offset)));
         let e = value("date", format!("{name}, {}", words.as_deref().unwrap_or("none")), matches!(&s.menu, Some(Menu::Date { at: At::Key(k), .. }) if k == "date"));
         let late = late(s, h);
         let e = match words {
@@ -168,6 +178,17 @@ pub fn rows(s: &App, t: Theme, h: &Head) -> El {
             None => e.child(none("Add a date")),
         };
         out.push(line(&icons::CALENDAR, name, press(e, |s, id, tx| date(s, id, At::Key("date".into()), tx))));
+    }
+    if crate::event::happens(s, h) {
+        let words = h.times.every_words(when::today(s.offset));
+        if words.is_some() || edits {
+            let e = value("repeats", format!("Repeats, {}", words.as_deref().unwrap_or("never")), matches!(&s.menu, Some(Menu::Repeat { at: At::Key(k), .. }) if k == "repeats"));
+            let e = match words { Some(w) => e.child(text(w).font(theme::UI_ON).color(t.ink).min_w(0.0).truncate()), None => e.child(none("Never")) };
+            out.push(line(&icons::RENEW, "Repeats", press(e, |s, id, tx| crate::event::repeat(s, id, At::Key("repeats".into()), tx))));
+        }
+        let words = h.times.remind.words(h.date.is_some_and(|d| d.minute.is_some()));
+        let e = value("reminder", format!("Reminder, {words}"), matches!(&s.menu, Some(Menu::Bell { at: At::Key(k), .. }) if k == "reminder")).child(text(words).font(theme::UI_ON).color(t.ink).min_w(0.0).truncate());
+        out.push(line(&icons::BELL, "Reminder", press(e, |s, id, tx| crate::event::bell(s, id, At::Key("reminder".into()), tx))));
     }
     let given = crate::given::on(s, h);
     if !given.is_empty() || edits && crate::given::may(s, h) {
@@ -196,7 +217,7 @@ pub fn rows(s: &App, t: Theme, h: &Head) -> El {
 
 // The windows.
 
-fn small(t: Theme, w: f32, label: &str) -> El {
+pub(crate) fn small(t: Theme, w: f32, label: &str) -> El {
     sheet(t).w(w).px(14.0).py(14.0).gap(10.0).role("dialog").label(label.to_owned())
 }
 
@@ -262,27 +283,17 @@ fn dated(s: &mut App, tx: &mut Tx) {
     // A time half typed changes nothing yet.
     let date = Some(Date { day, minute: if time.is_empty() { None } else { minute.or(had) } });
     match s.menu {
-        Some(Menu::Date { id, .. }) => s.set_date(id, date),
+        Some(Menu::Date { id, .. }) => if let Some(d) = date { crate::event::set(s, id, d, tx) },
         Some(Menu::Plan { note, block, .. }) => crate::planned::set_day(s, note, block, date, tx),
         Some(Menu::Due { folder, .. }) => s.change_folder(folder, |f| f.due = i32::try_from(day).ok()),
         _ => {}
     }
 }
 
-pub fn date_menu(s: &App, t: Theme, id: u64, d: &Dating) -> El {
-    let now = s.note(id).and_then(|h| h.date);
-    let (name, off) = if s.note(id).is_some_and(|h| date_name(s, h) == "Due date") { ("Due date", "Remove due date") } else { ("Date", "Remove date") };
-    small(t, 289.0, name).child(calendar(s, t, d, now.map(|d| d.day), true))
-        .children(now.is_some().then(|| ui::plain(t, "no-date", off).w_full().on_press(move |s: &mut App, tx: &mut Tx| {
-            popup::close(s, tx);
-            s.set_date(id, None);
-        })))
-}
-
-/// The same for a whole project, which has no hour.
+/// The date of a whole project, which has no hour.
 pub fn due_menu(s: &App, t: Theme, folder: u64, d: &Dating) -> El {
     let now = s.folder(folder).and_then(|f| f.due);
-    small(t, 289.0, "Due date").child(calendar(s, t, d, now.map(i64::from), false))
+    small(t, 289.0, "Due date").child(calendar(s, t, d, now.map(|d| (i64::from(d), i64::from(d))), false, None))
         .children(now.is_some().then(|| ui::plain(t, "no-date", "Remove due date").w_full().on_press(move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
             s.change_folder(folder, |f| f.due = None);
@@ -294,8 +305,8 @@ pub fn due(s: &mut App, folder: u64, at: At, tx: &mut Tx) {
     popup::open(s, Menu::Due { folder, at, d }, tx);
 }
 
-/// Fields for a day and a time, and a month to pick from. `now` is the day it has.
-pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>, hours: bool) -> El {
+/// Fields for a day and a time, and a month to pick from. `now` is the first and the last day it has, and `ends` what asks for that.
+pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<(i64, i64)>, hours: bool, ends: Option<El>) -> El {
     let today = when::today(s.offset);
     let day = ui::input(&d.day, "day", "14 Nov, tomorrow", t)
         .on_edit_opt(|s: &mut App| typed(s).map(|d| &mut d.day))
@@ -313,7 +324,7 @@ pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>, hours: bool) ->
     let (y, m) = (d.month.div_euclid(12), d.month.rem_euclid(12) + 1);
     let first = when::day(y, m, 1).unwrap_or(today);
     let start = first - when::weekday(first) as i64;
-    let cell = || if t.phone { el().grow(1.0).min_w(0.0).h(44.0).center() } else { el().w(37.0).h(32.0).center() };
+    let cell = || if t.phone { el().grow(1.0).min_w(0.0).h(44.0).center() } else { el().grow(1.0).min_w(0.0).h(32.0).center() };
     let mut grid = col().w_full().child(row().w_full().children(when::DAYS.iter().map(|n| cell().h(24.0).child(ui::small(t, &n[..2])))));
     for week in 0..6 {
         let days = (0..7).map(|i| start + week * 7 + i);
@@ -321,13 +332,15 @@ pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>, hours: bool) ->
             break;
         }
         grid = grid.child(row().w_full().children(days.map(|x| {
-            let on = now == Some(x);
+            let on = now.is_some_and(|n| x == n.0 || x == n.1);
+            let among = now.is_some_and(|n| n.0 < x && x < n.1);
             let (_, mm, n) = when::date(x);
             let c = if on { t.paper } else if x == today { t.accent } else if mm == m { t.ink } else { t.soft };
             let mut b = el().size(if t.phone { 38.0 } else { 30.0 }, if t.phone { 38.0 } else { 30.0 }).radius(19.0).center().child(text(n.to_string()).font(if on || x == today { theme::UI_STRONG } else { theme::UI }).color(c));
-            b = if on { b.fill(t.ink) } else { b.hover_fill(t.wash) };
+            b = if on { b.fill(t.ink) } else if among { b.fill(t.chosen) } else { b.hover_fill(t.wash) };
             cell().key(format!("day{x}")).role("button").label(when::day_words(x, today)).preserve_focus_on_press(true)
                 .on_press(move |s: &mut App, tx: &mut Tx| {
+                    if crate::event::pressed_end(s, x, tx) { return }
                     if let Some(d) = typed(s) {
                         d.day = ui::typing(&when::day_words(x, today));
                     }
@@ -341,6 +354,7 @@ pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>, hours: bool) ->
             .child(ui::boxed(t, None, d.day.focused, day).grow(1.0).min_w(0.0))
             .children(hours.then(|| ui::boxed(t, None, d.time.focused, time).w(76.0))))
         .children(unclear.then(|| ui::small(t, "Try 14 Nov, tomorrow or fri")))
+        .children(ends)
         .child(row().w_full().items_center().pl(8.0)
             .child(text(format!("{} {y}", when::month_name(m))).font(theme::UI_STRONG).color(t.ink).grow(1.0))
             .child(step("month-back", -1, "Previous month")).child(step("month-on", 1, "Next month")))

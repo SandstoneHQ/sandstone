@@ -189,7 +189,7 @@ fn place(s: &mut App, space: Id) -> (u64, bool) {
 }
 
 /// The words of a note before anybody filled in who does what and when.
-fn clean(all: Vec<(Data, f64)>, today: i32) -> Vec<(Data, f64)> {
+pub(crate) fn clean(all: Vec<(Data, f64)>, today: i32) -> Vec<(Data, f64)> {
     all.into_iter().map(|(d, pos)| {
         let mut d = Data { id: new_id(), ..d };
         if let Kind::Todo { done, plan, .. } = &mut d.kind { (*done, *plan) = (false, starter::fresh(*plan, None, 0, today)) }

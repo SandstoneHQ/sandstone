@@ -10,7 +10,8 @@ use super::outside::here;
 use super::ics::moment;
 use crate::app::App;
 use crate::library::title;
-use crate::store::Write;
+use crate::store::{Head, Write};
+use crate::when;
 use crate::sync::line::Now;
 use crate::sync::wire::Link;
 
@@ -42,16 +43,28 @@ fn goes(s: &App, space: crate::spaces::Id) -> bool {
 /// Every note with a day. A time is sent as the moment it is here, so nobody else has to know where that is.
 pub fn dates(s: &App) -> Value {
     let aside = s.left_out(None);
-    let mut all: Vec<&crate::store::Head> = s.notes.iter().filter(|h| h.trashed.is_none() && !aside.has(h) && h.date.is_some() && goes(s, h.space)).collect();
+    let mut all: Vec<&Head> = s.notes.iter().filter(|h| h.trashed.is_none() && !aside.has(h) && h.date.is_some() && goes(s, h.space)).collect();
     all.sort_by_key(|h| (h.date, h.id));
     // The newest are what somebody looks for.
     let skip = all.len().saturating_sub(MOST);
-    Value::from(all[skip..].iter().filter_map(|h| {
-        let d = h.date?;
+    // Of what comes back, all times from last year to the next. Whole years, so that what is sent isn't different every day.
+    let year = when::date(when::today(s.offset)).0;
+    let span = (when::day(year - 1, 1, 1).unwrap_or(0), when::day(year + 1, 12, 31).unwrap_or(0));
+    let mut room = MOST;
+    Value::from(all[skip..].iter().flat_map(|h| {
+        let Some(d) = h.date else { return Vec::new() };
         let words: String = title(h).chars().take(300).collect();
-        let mut v = vec![("note".to_owned(), Value::from(h.id.to_string())), ("title".to_owned(), Value::from(words)), ("day".to_owned(), Value::from(d.day))];
-        v.extend(d.minute.map(|m| ("at".to_owned(), Value::from(moment(d.day * 86_400 + i64::from(m) * 60, &here)))));
-        Some(Value::from(v.into_iter().collect::<Vec<(String, Value)>>()))
+        // Each time by itself: a rule would be an hour off for half of the year, because the clock here is set twice.
+        let starts = if h.times.again() { h.times.starts(d, d.day.max(span.0), span.1.max(d.day)) } else { vec![d.day] };
+        let starts: Vec<i64> = starts.into_iter().take(room.min(800)).collect();
+        room -= starts.len();
+        starts.into_iter().map(|day| {
+            let mut v = vec![("note".to_owned(), Value::from(h.id.to_string())), ("title".to_owned(), Value::from(words.as_str())), ("day".to_owned(), Value::from(day))];
+            v.extend(d.minute.map(|m| ("at".to_owned(), Value::from(moment(day * 86_400 + i64::from(m) * 60, &here)))));
+            if h.times.long > 0 { v.push(("long".to_owned(), Value::from(i64::from(h.times.long)))) }
+            if day != d.day { v.push(("again".to_owned(), Value::from(true))) }
+            Value::from(v)
+        }).collect()
     }).collect::<Vec<_>>())
 }
 

@@ -108,9 +108,7 @@ pub fn here(utc: i64) -> i64 {
 fn days(c: &Calendar, span: (i64, i64)) -> BTreeMap<i64, Vec<Time>> {
     let mut out: BTreeMap<i64, Vec<Time>> = BTreeMap::new();
     for t in c.between(span.0, span.1, &here) {
-        // One that ends at midnight isn't on the next day.
-        let last = if t.end.day > t.start.day && t.end.minute == Some(0) { t.end.day - 1 } else { t.end.day };
-        for d in t.start.day.max(span.0)..=last.min(span.1) {
+        for d in t.start.day.max(span.0)..=t.last_day().min(span.1) {
             out.entry(d).or_default().push(t);
         }
     }
@@ -434,7 +432,7 @@ pub fn write(s: &mut App, id: u64, t: Time, tx: &mut Tx) {
     blocks.push(Data::new(Kind::Text, ""));
     let mark = mark(e, &t);
     let place = (s.home(), None);
-    let Some(note) = s.note_with(place, blocks, |h| h.date = Some(t.start), tx) else { return };
+    let Some(note) = s.note_with(place, blocks, |h| (h.date, h.times.long) = (Some(t.start), t.long()), tx) else { return };
     s.apps.outside.made.insert(mark, note);
     // Those whose note is gone are of no use.
     let all: Vec<String> = s.apps.outside.made.iter().filter(|(_, n)| s.note(**n).is_some()).map(|(k, n)| format!("{k:x} {n:x}")).collect();

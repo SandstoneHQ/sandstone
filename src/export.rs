@@ -251,7 +251,10 @@ fn shown(x: Inset, all: &All, path: &dyn Fn(u64) -> Option<String>) -> String {
     let mut rows: Vec<(String, &Head)> = Vec::new();
     for h in all.notes.iter().filter(|h| inside(h)) {
         if x.app == Id::Calendar {
-            if let Some(d) = h.date {
+            if let Some(first) = h.date {
+                // What comes back is there with its next time.
+                let today = when::today(all.offset);
+                let d = when::Date { day: h.times.next(first, today).filter(|_| h.times.again()).unwrap_or(first.day), ..first };
                 let (y, m, day) = when::date(d.day);
                 rows.push((format!("{y:04}-{m:02}-{day:02}{}", d.minute.map(|m| format!(" {:02}:{:02}", m / 60, m % 60)).unwrap_or_default()), h));
             }
@@ -331,6 +334,7 @@ fn page(h: &Head, blocks: &[Data], all: &All, away: &dyn Fn(Away) -> Option<Stri
         out.push_str(&format!("date: {y:04}-{m:02}-{day:02}"));
         if let Some(m) = d.minute { out.push_str(&format!(" {:02}:{:02}", m / 60, m % 60)) }
         out.push('\n');
+        out.push_str(&h.times.lines(d));
     }
     if let Some(c) = column(h, all) { out.push_str(&format!("status: {}\n", quoted(&c.name))) }
     if h.pinned { out.push_str("pinned: true\n") }

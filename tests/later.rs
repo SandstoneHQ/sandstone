@@ -330,7 +330,7 @@ fn what_came_before_the_update_is_there_after_it() {
     let db = rusqlite::Connection::open(&file).unwrap();
     let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('notes', 'folders')").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     for t in all { db.execute_batch(&format!("DROP TRIGGER {t}")).unwrap() }
-    db.execute_batch("ALTER TABLE folders DROP COLUMN due; ALTER TABLE folders DROP COLUMN templates; ALTER TABLE notes DROP COLUMN said; DROP TABLE unread; PRAGMA user_version = 23").unwrap();
+    db.execute_batch("ALTER TABLE folders DROP COLUMN due; ALTER TABLE folders DROP COLUMN templates; ALTER TABLE notes DROP COLUMN said; ALTER TABLE notes DROP COLUMN times; DROP TABLE unread; PRAGMA user_version = 23").unwrap();
     drop(db);
     // It is updated, and somebody renames the project and writes in the update right away.
     b = Device::of(&s, App::at(&file));
@@ -351,3 +351,42 @@ fn what_came_before_the_update_is_there_after_it() {
 }
 
 fn there_folders(d: &Device, f: u64, kept: u64) -> bool { d.app().folder(f).is_some_and(|x| x.due == Some(30_000)) && d.app().folder(kept).is_some_and(|x| x.templates) }
+
+/// How long an event goes on, how it repeats and when it reminds come to the other device, and also to one that heard of it before its update.
+#[test]
+fn an_event_is_the_same_on_every_device_and_after_an_update() {
+    use sandstone::times::{Remind, Times};
+    let Some((s, mut a, mut b, [_, note, _])) = hers("events") else { return };
+    let n = note as u64;
+    let want = Times { long: 90, every: sandstone::plan::Every::read("w1.1"), until: Some(21_000), skip: vec![20_822], remind: Remind::Before(30) };
+    let t = want.clone();
+    a.p.rt.state.place(n, |h| h.date = Some(sandstone::when::Date { day: 20_815, minute: Some(600) }));
+    a.p.rt.state.place(n, move |h| h.times = t);
+    poke(&mut a);
+    let has = |d: &Device, t: &Times| d.app().note(n).is_some_and(|h| h.times == *t && h.date.is_some());
+    until(&mut [&mut a, &mut b], "both have it", |d| d.iter().all(|d| d.done() && has(d, &want)));
+    // One changes the end and the other the reminder, at the same moment.
+    a.p.rt.state.place(n, |h| h.times.long = 60);
+    b.p.rt.state.place(n, |h| h.times.remind = Remind::Never);
+    poke(&mut a);
+    poke(&mut b);
+    let want = Times { long: 60, remind: Remind::Never, ..want };
+    until(&mut [&mut a, &mut b], "both changes stay", |d| d.iter().all(|d| d.done() && has(d, &want)));
+    // The file of the other one as 1.1.5 left it.
+    let file = s.dir.join("b.notes");
+    let was = Device::of(&s, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap())));
+    let secret = std::mem::replace(&mut b, was).secret;
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'notes'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    for t in all { db.execute_batch(&format!("DROP TRIGGER {t}")).unwrap() }
+    db.execute_batch("ALTER TABLE notes DROP COLUMN times; PRAGMA user_version = 25").unwrap();
+    drop(db);
+    b = Device::of(&s, App::at(&file));
+    b.secret = secret;
+    b.p.rt.state.pin(n);
+    writes(&mut b, "Diary", " and more");
+    until(&mut [&mut a, &mut b], "it is all there", |d| d.iter().all(|d| d.done() && has(d, &want) && d.app().note(n).unwrap().pinned));
+    go_on(&mut [&mut a, &mut b], 1.0);
+    same(&mut [&mut a, &mut b]);
+    for d in [&a, &b] { assert!(has(d, &want)) }
+}

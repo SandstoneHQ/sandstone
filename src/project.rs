@@ -182,7 +182,11 @@ pub fn facts(s: &App, folder: u64) -> Facts {
     let today = s.wall().day();
     let heads: HashMap<u64, &Head> = s.notes_in(Some(folder)).map(|h| (h.id, h)).collect();
     let guests: HashSet<i64> = s.folder(folder).into_iter().flat_map(|f| s.guests_of(folder, f.space, Some(folder))).map(|g| g.0.id).collect();
-    let dates: Vec<(i32, u16, u64)> = heads.values().filter_map(|h| h.date.map(|d| (i32::try_from(d.day).unwrap_or(0), d.minute.unwrap_or(0), h.id))).collect();
+    let dates: Vec<(i32, u16, u64)> = heads.values().filter_map(|h| h.date.map(|d| {
+        // What comes back is there with its next time, and what goes on for days until its last.
+        let day = crate::times::first(h, i64::from(today), i64::MAX / 4).map_or(d.day, |x| x.0);
+        (i32::try_from(day).unwrap_or(0), d.minute.unwrap_or(0), h.id)
+    })).collect();
     let done = |id: &u64| heads.get(id).and_then(|h| s.column(h)).is_some_and(|c| c.stage == crate::stage::Stage::Done);
     let cards = heads.values().filter(|h| s.column(h).is_some());
     let (ticked, tasks) = tasks::done_in(s, |n| heads.contains_key(&n));
@@ -363,12 +367,13 @@ fn chip(t: Theme, id: u64, h: Health, on: bool, may: bool) -> El {
 fn event(s: &App, t: Theme, id: u64, day: Option<i32>) -> El {
     let Some(h) = s.note(id) else { return el() };
     let name = title(h).to_owned();
-    let at = h.date.and_then(|d| d.minute).map(|m| format!(", {}", when::clock(m))).unwrap_or_default();
+    let start = h.date.and_then(|d| h.times.on(d, i64::from(day?))).filter(|_| !h.times.is_none());
+    let at = h.date.filter(|_| start.is_none_or(|x| Some(x) == day.map(i64::from))).and_then(|d| h.times.hours(d)).map(|x| format!(", {x}")).unwrap_or_default();
     let card = s.column(h).is_some() && s.has_app(Id::Kanban);
     let when = match (day, h.date) { (Some(d), _) => format!("{}{at}", words(d, s)), (None, Some(d)) => crate::details::late_words(s, d), _ => String::new() };
     let given = crate::given::on(s, h);
     let r = row().key(format!("event{id:x}")).w_full().min_h(t.tall(38.0)).gap(11.0).items_center().radius(4.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer)
-        .role("button").label(name.clone()).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
+        .role("button").label(name.clone()).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| crate::event::look(s, id, start, tx))
         .child(el().size(17.0, 17.0).center().child(icon(if card { &icons::KANBAN } else { &icons::CALENDAR }, 16.0).color(t.soft)))
         .child(text(name).font(theme::UI_LINE).color(t.ink).grow(1.0).min_w(0.0).truncate())
         .children((!given.is_empty()).then(|| crate::given::faces(s, t, t.paper, &given, 20.0, 3).shrink_by(0.0)))

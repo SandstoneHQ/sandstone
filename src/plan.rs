@@ -112,6 +112,17 @@ fn later(day: i32, n: u16, u: Unit) -> i32 {
 }
 
 impl Every {
+    /// The same so many days later, for one that is on `first` then.
+    pub(crate) fn moved(self, by: i32, first: i64) -> Every {
+        let (_, m, day) = when::date(first);
+        match self {
+            Every::Weeks(n, on) => { let by = by.rem_euclid(7) as u32; Every::Weeks(n, (u32::from(on) << by | u32::from(on) >> (7 - by)) as u8 & 0x7f) }
+            Every::Months(n, _) => Every::Months(n, day as u8),
+            Every::Years(n, ..) => Every::Years(n, m as u8, day as u8),
+            e => e,
+        }
+    }
+
     /// The next time after `day`, which is one of its days.
     pub(crate) fn next(self, day: i32) -> i32 {
         match self {
@@ -182,7 +193,7 @@ impl Every {
         }
     }
 
-    fn write(self) -> String {
+    pub(crate) fn write(self) -> String {
         match self {
             Every::Days(n) => format!("d{n}"),
             Every::Weeks(n, on) => format!("w{n}.{on}"),
@@ -193,7 +204,7 @@ impl Every {
         }
     }
 
-    fn read(s: &str) -> Option<Every> {
+    pub fn read(s: &str) -> Option<Every> {
         let mut p = s.get(1..)?.split('.');
         let n: u16 = p.next()?.parse().ok().filter(|n| (1..=999).contains(n))?;
         let mut small = |min: u8, max: u8| p.next()?.parse::<u8>().ok().filter(|x| (min..=max).contains(x));

@@ -881,6 +881,49 @@ fn everything_goes_out_and_comes_back_the_same() {
     assert_ne!(again, to);
 }
 
+/// How an event ends, repeats and reminds is written so that somebody can read it, and is the same once it is brought in again.
+#[test]
+fn events_go_out_and_come_back_the_same() {
+    use sandstone::plan::Every;
+    use sandstone::times::{Remind, Times};
+    let at = Place::new("events");
+    let mut p = empty();
+    let day = 20_815;
+    let all: Vec<(&str, Date, Times)> = vec![
+        ("Team meeting", Date { day, minute: Some(600) }, Times { long: 90, every: Every::read("w2.17"), until: Some(20_900), skip: vec![20_829, 20_833], remind: Remind::Before(30) }),
+        ("Lisbon", Date { day, minute: None }, Times { long: 3 * 1440, remind: Remind::Before(1440), ..Default::default() }),
+        ("Over midnight", Date { day, minute: Some(1380) }, Times { long: 180, remind: Remind::Never, ..Default::default() }),
+        ("Rent", Date { day: 20_849, minute: None }, Times { every: Every::read("m1.31"), ..Default::default() }),
+        ("Birthday", Date { day, minute: None }, Times { every: Every::read("y1"), ..Default::default() }),
+        ("Lunch", Date { day, minute: Some(780) }, Times::default()),
+    ];
+    for (title, date, times) in &all {
+        let (title, date, times) = ((*title).to_owned(), *date, times.clone());
+        p.rt.update(move |s, tx| {
+            s.note_at((None, None), |_| {}, tx);
+            let id = s.open.as_ref().unwrap().id;
+            s.doc = sandstone::doc::Doc::new(vec![Data::new(Kind::Title, title), text("Bring the plans")]);
+            s.changed(tx);
+            s.save_now();
+            s.place(id, move |h| h.date = Some(date));
+            s.place(id, move |h| h.times = times);
+        });
+        p.frames(2);
+    }
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    let to = export(&mut p, &at.0);
+    let mut q = empty();
+    bring(&mut q, MARKDOWN, &[&to]);
+    for (title, date, times) in &all {
+        let words = fs::read_to_string(to.join(format!("{title}.md"))).unwrap();
+        let h = head(&q, title);
+        assert_eq!((h.date, &h.times), (Some(*date), times), "{title}\n{words}");
+    }
+    let words = fs::read_to_string(to.join("Team meeting.md")).unwrap();
+    assert!(words.contains("ends: ") && words.contains("repeats: every 2 weeks") && words.contains("until: ") && words.contains("except:") && words.contains("reminder: "), "{words}");
+    println!("{words}");
+}
+
 #[test]
 fn pictures_and_files_go_out_and_come_back() {
     let at = Place::new("files");

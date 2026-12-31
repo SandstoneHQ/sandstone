@@ -6,9 +6,9 @@ icon-truck
 # Before the move
 - [ ] End the old contract | 45
 - [ ] Book a van or a company | 35
-- [ ] Give away what you don't need | 30
+- [ ] Give away what you don’t need | 30
 - [ ] Buy boxes, tape and a thick pen | 21
-- [ ] Pack what you don't need now | 14
+- [ ] Pack what you don’t need now | 14
 - [ ] Set up electricity and internet | 14
 - [ ] Ask friends to help | 14
 - [ ] Pack the rest | 3

@@ -19,11 +19,10 @@ use super::{Drop, Id, On, Place, dot, own_key};
 use crate::app::App;
 use crate::drag::{self, What};
 use crate::doc::{Changes, Data, Kind};
-use crate::library::{Undo, title};
+use crate::library::title;
 use crate::list::{lit, tool};
 use crate::pieces::draw::{self, Ears};
 use crate::pieces::{Is, Mark, Piece, Tint};
-use crate::plan;
 use crate::plug;
 use crate::plug::view::Ear;
 use crate::menu::{line, sheet};
@@ -32,7 +31,7 @@ use crate::store::{Head, Save};
 use crate::sync::book::Own;
 use crate::theme::{self, Theme};
 use crate::when::{self, Date};
-use crate::{icons, ui};
+use crate::{icons, times, ui};
 
 /// The list at the right, and the narrowest page that has room for it.
 const SIDE: f32 = 232.0;
@@ -111,16 +110,11 @@ pub(crate) fn hidden_before(old: &str, at: i64) -> Vec<Own> {
     old.split_whitespace().filter_map(|w| if w == TASKS { Some(one(TASKS.into(), "false")) } else { Some(one(HIDDEN.to_owned() + &place_id(place_of(w)?), "true")) }).collect()
 }
 
-/// The notes with a date, by day, in the order of the day.
-pub fn dated<'a>(s: &'a App, folder: Option<u64>, off: &HashSet<Place>) -> BTreeMap<i64, Vec<&'a Head>> {
-    let mut out: BTreeMap<i64, Vec<&'a Head>> = BTreeMap::new();
-    for h in s.notes_in(folder) {
-        if let Some(d) = h.date.filter(|_| folder.is_some() || !off.contains(&(h.space, h.folder))) {
-            out.entry(d.day).or_default().push(h);
-        }
-    }
-    for day in out.values_mut() {
-        day.sort_by(|a, b| a.date.map(|d| d.minute).cmp(&b.date.map(|d| d.minute)).then_with(|| title(a).cmp(title(b))));
+/// The notes on each of these days, with the day on which that time of them begins.
+pub fn dated<'a>(s: &'a App, folder: Option<u64>, off: &HashSet<Place>, days: &RangeInclusive<i64>) -> Days<'a> {
+    let mut out: Days = BTreeMap::new();
+    for h in s.notes_in(folder).filter(|h| h.date.is_some() && (folder.is_some() || !off.contains(&(h.space, h.folder)))) {
+        for (day, start) in times::days(h, *days.start(), *days.end()) { out.entry(day).or_default().push(Item::Note(h, start)) }
     }
     out
 }
@@ -128,7 +122,8 @@ pub fn dated<'a>(s: &'a App, folder: Option<u64>, off: &HashSet<Place>) -> BTree
 /// Something on a day: a note, a task in one, an event of another calendar, or something of a plugin's own.
 #[derive(Clone, Copy)]
 pub enum Item<'a> {
-    Note(&'a Head),
+    /// And the day on which this time of it begins.
+    Note(&'a Head, i64),
     Task(Dated<'a>, &'a Head),
     Event(&'a outside::One, &'a ics::Time),
     /// Which one it is of those in this place.
@@ -138,7 +133,7 @@ pub enum Item<'a> {
 impl<'a> Item<'a> {
     fn name(self) -> String {
         match self {
-            Item::Note(h) => title(h).to_owned(),
+            Item::Note(h, _) => title(h).to_owned(),
             Item::Task(d, _) => d.tick.data.text.trim().to_owned(),
             Item::Event(x, t) => x.event(t).map(|e| e.title.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Busy".into()),
             Item::Own(p, ..) => if let Is::Entry { words, .. } = &p.is { words.clone() } else { String::new() },
@@ -147,7 +142,7 @@ impl<'a> Item<'a> {
 
     fn color(self, s: &App, t: Theme) -> Color {
         match self {
-            Item::Note(h) => s.tint(h.folder, t),
+            Item::Note(h, _) => s.tint(h.folder, t),
             Item::Task(d, _) if d.late => t.red,
             Item::Task(_, h) => s.tint(h.folder, t),
             Item::Event(x, _) => x.color(t),
@@ -157,13 +152,14 @@ impl<'a> Item<'a> {
 
     /// When it is, on one of its days. One that goes on for days has its time only on the first.
     fn minute(self, day: i64) -> Option<u16> {
-        match self { Item::Note(h) => h.date?.minute, Item::Task(d, _) => d.minute, Item::Event(_, t) => t.start.minute.filter(|_| t.start.day == day), Item::Own(..) => None }
+        match self { Item::Note(h, start) => h.date?.minute.filter(|_| start == day), Item::Task(d, _) => d.minute, Item::Event(_, t) => t.start.minute.filter(|_| t.start.day == day), Item::Own(..) => None }
     }
 
     /// What names it on the screen. An event is there again on another day.
     fn key(self, day: i64) -> String {
         match self {
-            Item::Note(h) => format!("n{:x}", h.id),
+            Item::Note(h, start) if start == day && h.date.is_some_and(|d| d.day == start) => format!("n{:x}", h.id),
+            Item::Note(h, _) => format!("n{:x}-{day}", h.id),
             Item::Task(d, _) if d.again => format!("ct{:x}-{day}", d.tick.data.id),
             Item::Task(d, _) => format!("ct{:x}", d.tick.data.id),
             Item::Own(.., i) => format!("own{i}-{day}"),
@@ -171,26 +167,46 @@ impl<'a> Item<'a> {
         }
     }
 
+    /// Its first and its last day, when it goes on over several.
+    fn span(self) -> Option<(i64, i64)> {
+        let (from, to) = match self {
+            Item::Note(h, start) => (start, start + h.times.over(h.date?)),
+            Item::Event(_, t) => (t.start.day, t.last_day()),
+            _ => return None,
+        };
+        (to > from).then_some((from, to))
+    }
+
+    /// Whether it is the same time of the same thing, on another day.
+    fn is(self, other: Item) -> bool {
+        match (self, other) {
+            (Item::Note(a, x), Item::Note(b, y)) => a.id == b.id && x == y,
+            (Item::Event(a, x), Item::Event(b, y)) => a.kept.id == b.kept.id && x == y,
+            _ => false,
+        }
+    }
+
     fn open(self, at: At) -> impl Fn(&mut App, &mut Tx) + Clone + 'static {
-        let (note, block) = match self { Item::Note(h) => (h.id, None), Item::Task(d, _) => (d.tick.note, Some(d.tick.data.id)), Item::Event(..) | Item::Own(..) => (0, None) };
+        let (note, block) = match self { Item::Note(h, _) => (h.id, None), Item::Task(d, _) => (d.tick.note, Some(d.tick.data.id)), Item::Event(..) | Item::Own(..) => (0, None) };
         let own = if let Item::Own(p, ear, _) = self { Some((ear.clone(), p.press.clone())) } else { None };
         let event = if let Item::Event(x, t) = self { Some((x.kept.id, *t)) } else { None };
+        let start = if let Item::Note(_, start) = self { Some(start) } else { None };
         move |s: &mut App, tx: &mut Tx| match (event, block) {
             _ if let Some((ear, what)) = &own => if !what.is_empty() { ear.pressed(s, what, tx) },
             (Some((id, time)), _) => popup::open(s, Menu::Event { id, time, at: at.clone() }, tx),
             (_, Some(block)) => tasks::go(s, note, block, tx),
-            _ => s.look_into(note, tx),
+            _ => crate::event::look(s, note, start, tx),
         }
     }
 }
 
-type Days<'a> = BTreeMap<i64, Vec<Item<'a>>>;
+pub type Days<'a> = BTreeMap<i64, Vec<Item<'a>>>;
 
 /// In the order of a day: what is all day, then by the hour. At the same time notes are first and what a plugin made last.
 fn in_order(a: &Item, b: &Item, day: i64) -> std::cmp::Ordering {
-    let kind = |x: &Item| match x { Item::Note(_) => 0, Item::Event(..) => 1, Item::Task(..) => 2, Item::Own(..) => 3 };
+    let kind = |x: &Item| match x { Item::Note(..) => 0, Item::Event(..) => 1, Item::Task(..) => 2, Item::Own(..) => 3 };
     a.minute(day).cmp(&b.minute(day)).then(kind(a).cmp(&kind(b))).then_with(|| match (a, b) {
-        (Item::Note(a), Item::Note(b)) => title(a).cmp(title(b)),
+        (Item::Note(a, _), Item::Note(b, _)) => title(a).cmp(title(b)),
         // As they are in their notes.
         (Item::Task(a, _), Item::Task(b, _)) => std::ptr::from_ref(a.tick).cmp(&std::ptr::from_ref(b.tick)),
         _ => std::cmp::Ordering::Equal,
@@ -206,7 +222,7 @@ pub fn first_day(s: &App, by: i64) -> i64 {
 /// Everything there is on each day of the month around `near`, and soon, of a folder or of all that the calendar shows.
 pub fn days(s: &App, folder: Option<u64>, near: i64) -> Days<'_> {
     let (off, with_tasks) = hidden(s);
-    let mut out: Days = dated(s, folder, &off).into_iter().map(|(d, all)| (d, all.into_iter().map(Item::Note).collect())).collect();
+    let mut out: Days = dated(s, folder, &off, &(near - 40..=near + 45));
     if folder.is_none() {
         let (today, near) = (when::today(s.offset), near - 40..=near + 45);
         let mut all = outside::on(s, *near.start(), *near.end());
@@ -234,7 +250,7 @@ fn dates(p: &Piece) -> impl Iterator<Item = (&Piece, &[(i32, Mark)])> {
 fn marked<'a>(s: &'a App, p: &'a Piece, ear: &'a Ear, days: &RangeInclusive<i64>) -> Days<'a> {
     let here = || dates(p).enumerate().flat_map(|(n, (k, all))| all.iter().map(move |(d, m)| (i64::from(*d), *m, k, n))).filter(|x| days.contains(&x.0));
     let k = &s.apps.tasks;
-    let of = |m: Mark| match m { Mark::Note(id) => Some(id), Mark::Task(id) | Mark::Again(id) => k.place(id).map(|i| k.all[i].note), _ => None };
+    let of = |m: Mark| match m { Mark::Note(id) => Some(id), Mark::Task(id) => k.place(id).map(|i| k.all[i].note), Mark::Again(id) => Some(k.place(id).map_or(id, |i| k.all[i].note)), _ => None };
     // Looked up one by one, a full month would go through all notes for each thing in it.
     let mut notes: HashMap<u64, Option<&Head>> = here().filter_map(|x| Some((of(x.1)?, None))).collect();
     let own = plug::app_of(&ear.id).is_some();
@@ -248,9 +264,18 @@ fn marked<'a>(s: &'a App, p: &'a Piece, ear: &'a Ear, days: &RangeInclusive<i64>
     let events = s.plugs.get(&ear.id).is_some_and(|p| p.may(&plug::about::Want::Calendars));
     let now = s.wall();
     let mut out: Days = BTreeMap::new();
+    // One that comes back or goes on for days is known here on each of them, also when it was changed just now.
+    let mut whole: HashSet<u64> = HashSet::new();
+    let long = |id: u64| note(id).filter(|h| !h.times.is_none());
     for (day, m, of, n) in here() {
         let x = match m {
-            Mark::Note(id) => note(id).map(Item::Note),
+            Mark::Note(id) | Mark::Again(id) if let Some(h) = long(id) => {
+                if whole.insert(id) {
+                    for (day, start) in times::days(h, *days.start(), *days.end()) { out.entry(day).or_default().push(Item::Note(h, start)) }
+                }
+                None
+            }
+            Mark::Note(id) => note(id).map(|h| Item::Note(h, day)),
             Mark::Task(id) | Mark::Again(id) => tasks::on_day(s, id, day, matches!(m, Mark::Again(_)), now).and_then(|d| Some(Item::Task(d, note(d.tick.note)?))),
             Mark::Event { of, event, start } => if events { outside::find(s, of, event, i64::from(start), day).map(|(x, t)| Item::Event(x, t)) } else { None },
             Mark::Own(i) => of.kids.get(i).map(|p| Item::Own(p, ear, n * crate::pieces::MOST + i)),
@@ -271,7 +296,8 @@ fn next<'a>(s: &'a App, p: &'a Piece, ear: &'a Ear, most: usize) -> Vec<(i64, It
         // Some may be gone, so a few more than that at once.
         let (from, to) = (days[0], days[(2 * most).min(days.len()) - 1]);
         let all = marked(s, p, ear, &(from..=to));
-        let once = |d: i64, x: &Item| match x { Item::Note(_) | Item::Own(..) => true, Item::Task(x, _) => !x.again, Item::Event(_, t) => t.start.day == d || d == today };
+        // What comes back is there once, with its next time.
+        let once = |d: i64, x: &Item| match x { Item::Note(h, start) => times::first(h, today, to).is_some_and(|x| x == (d, *start)), Item::Own(..) => true, Item::Task(x, _) => !x.again, Item::Event(_, t) => t.start.day == d || d == today };
         // What goes on for days is there once.
         out.extend(all.into_iter().flat_map(|(d, all)| all.into_iter().map(move |x| (d, x))).filter(|(d, x)| once(*d, x)));
         days.retain(|d| *d > to);
@@ -296,15 +322,6 @@ pub fn places(s: &App, may: impl Fn(Place) -> bool) -> Vec<(Place, bool, bool)> 
         if a || b { let x = have.entry((h.space, h.folder)).or_default(); *x = (x.0 || a, x.1 || b) }
     }
     order(s).into_iter().filter_map(|p| have.get(&p).filter(|_| may(p)).map(|x| (p, x.0, x.1))).collect()
-}
-
-/// Gives a dragged note another day, at the same time.
-pub fn dropped(s: &mut App, id: u64, day: i64, tx: &mut Tx) {
-    if s.note(id).and_then(|h| h.date).is_some_and(|d| d.day == day) {
-        return;
-    }
-    let was = s.place(id, |h| h.date = Some(Date { day, minute: h.date.and_then(|d| d.minute) }));
-    s.say(format!("Moved to {}", when::day_words(day, when::today(s.offset))), was.map(|w| Undo::notes(vec![w])), tx);
 }
 
 /// The day under the pointer.
@@ -339,7 +356,7 @@ pub fn on_page(s: &App) -> bool {
 
 /// This note is in the month that a plugin drew in this block.
 pub fn has(s: &App, block: u64, note: u64) -> bool {
-    from(s, Some(block)).is_some_and(|(p, _)| dates(p).any(|x| x.1.iter().any(|m| m.1 == Mark::Note(note))))
+    from(s, Some(block)).is_some_and(|(p, _)| dates(p).any(|x| x.1.iter().any(|m| matches!(m.1, Mark::Note(n) | Mark::Again(n) if n == note))))
 }
 
 /// Whose month a day is in: that of a block with this folder, or one that a plugin drew, by its number and where that is.
@@ -478,8 +495,41 @@ pub fn grid(s: &App, t: Theme, all: &Days, (w, h): (f32, f32), skip: i64, sheet:
     }));
     col().child(names).children((skip..weeks).map(|week| {
         let tall = if week + 1 == weeks { tall + left } else { tall };
-        row().w_full().children((0..7).map(|i| day(s, t, all, start + week * 7 + i, today, (cell_w(i), tall), (i, week + 1 == weeks), sheet)))
+        let first = start + week * 7;
+        let bars = bars(all, first);
+        // How many lines of bars each day has room for. A name lies over all days of its bar, and lets everything through to them.
+        let lines: Vec<usize> = (0..7).map(|i| Room::of(all, first + i, i, tall, &bars).lines).collect();
+        let names = bars.iter().enumerate().flat_map(|(n, line)| {
+            let there = |i: usize| line[i].filter(|_| n < lines[i]);
+            let same = |i: usize| i > 0 && matches!((there(i - 1), there(i)), (Some(a), Some(b)) if a.span().is_some_and(|x| (x.0..=x.1).contains(&(first + i as i64 - 1))) && a.key(0) == b.key(0) && a.span() == b.span());
+            (0..7).filter(|i| there(*i).is_some() && !same(*i)).map(|i| {
+                let end = (i + 1..7).take_while(|k| same(*k)).last().unwrap_or(i);
+                let left: f32 = (0..i as i64).map(cell_w).sum();
+                let wide: f32 = (i as i64..=end as i64).map(cell_w).sum();
+                (n, i, left, wide)
+            }).collect::<Vec<_>>()
+        }).filter_map(|(n, i, left, wide)| Some(bar_name(s, t, bars[n][i]?, first + i as i64, (left + 5.0, 31.0 + n as f32 * ENTRY, wide - 11.0), when::date(first + i as i64).1 != sheet.month.1))).collect::<Vec<_>>();
+        row().w_full().children((0..7).map(|i| day(s, t, all, start + week * 7 + i, today, (cell_w(i), tall), (i, week + 1 == weeks), &bars, sheet))).children(names)
     }))
+}
+
+/// What goes on over several days, in the lines of the week that begins on `from`. Each keeps its line on all of its days, so that it
+/// is one bar.
+fn bars<'a>(all: &Days<'a>, from: i64) -> Vec<[Option<Item<'a>>; 7]> {
+    let mut found: Vec<(i64, i64, Item)> = Vec::new();
+    for x in (from..from + 7).filter_map(|d| all.get(&d)).flatten() {
+        if let Some((a, b)) = x.span() && !found.iter().any(|f| f.2.is(*x)) { found.push((a, b, *x)) }
+    }
+    // What began first is on top, and of those the longest.
+    found.sort_by(|a, b| (a.0, std::cmp::Reverse(a.1)).cmp(&(b.0, std::cmp::Reverse(b.1))).then_with(|| a.2.name().cmp(&b.2.name())));
+    let mut out: Vec<[Option<Item>; 7]> = Vec::new();
+    for (_, _, x) in found {
+        let on: Vec<usize> = (0..7).filter(|i| all.get(&(from + *i as i64)).is_some_and(|d| d.iter().any(|y| y.is(x)))).collect();
+        let free = out.iter().position(|l| on.iter().all(|i| l[*i].is_none())).unwrap_or(out.len());
+        if free == out.len() { out.push([None; 7]) }
+        for i in on { out[free][i] = Some(x) }
+    }
+    out
 }
 
 /// The same for a phone: a dot for each note, and a press on a day shows what they are.
@@ -511,15 +561,14 @@ fn small_grid(s: &App, t: Theme, all: &Days, w: f32, days: std::ops::Range<i64>,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i, last): (i64, bool), sheet: Sheet) -> El {
+fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i, last): (i64, bool), bars: &[[Option<Item>; 7]], sheet: Sheet) -> El {
     let (on, m) = (sheet.on, sheet.month.1);
     let live = on.live;
     let (_, mm, n) = when::date(d);
     let out = mm != m;
-    let some: &[Item] = all.get(&d).map_or(&[], Vec::as_slice);
-    let fit = (((h - 36.0) / ENTRY).floor() as usize).max(2);
-    let shown = if some.len() > fit { fit - 1 } else { some.len() };
-    let space = Space::of(some, d, h - 38.0);
+    let line = |n: usize| bars[n][i as usize];
+    let Room { some, lines, shown, left } = Room::of(all, d, i, h, bars);
+    let space = Space::of(&some, d, h - 38.0 - lines as f32 * ENTRY);
     let words = when::day_words(d, today);
     // The first of another month says which one it is.
     let named = out && (n == 1 || d == sheet.weeks().0);
@@ -533,10 +582,10 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
             .focusable(true).focus_ring(2.0, 0.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, sheet.whose, At::Key(cell.clone()), tx));
     }
-    let more = (some.len() > shown).then(|| {
+    let more = (left > 0).then(|| {
         let key = on.key(format_args!("more{d}"));
         let open = matches!(&s.menu, Some(Menu::Day { day, at: At::Key(k), .. }) if *day == d && *k == key);
-        let words = format!("{} more", some.len() - shown);
+        let words = format!("{left} more");
         row().key(key.clone()).w_full().h(20.0).mt(2.0).px(7.0).items_center().radius(6.0).hover_fill(t.chosen).fill(if open { t.chosen } else { Color::TRANSPARENT })
             .role("button").label(words.clone()).focusable(live).focus_ring(2.0, 0.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Day { day: d, whose: sheet.whose, at: At::Key(key.clone()) }, tx))
@@ -546,7 +595,9 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     let fill = if to { t.chosen } else if out { t.ink.alpha(if t.dark { 0.045 } else { 0.03 }) } else { Color::TRANSPARENT };
     let mut c = col().key(on.key(format_args!("cell{d}"))).w(w).min_w(w).grow(if i == 6 { 1.0 } else { 0.0 }).h(h).px(5.0).pt(5.0).fill(fill)
         .border_sides([0.0, if i == 6 { 0.0 } else { 1.0 }, if last { 0.0 } else { 1.0 }, 0.0], t.hair)
-        .child(row().key("number").child(b)).children(some[..shown].iter().map(|n| match n { Item::Note(h) => entry(s, t, h, (w, space), out, on), Item::Task(x, h) => task(s, t, *x, h, (w, space), out, on), Item::Event(..) | Item::Own(..) => event(s, t, *n, d, (w, space), out, on) })).children(more);
+        .child(row().key("number").child(b))
+        .children((0..lines).map(|n| line(n).map_or_else(|| el().h(22.0).mt(2.0), |x| bar(s, t, x, d, i, out, on))))
+        .children(some[..shown].iter().map(|n| match n { Item::Note(h, start) => entry(s, t, h, *start, (w, space), out, on), Item::Task(x, h) => task(s, t, *x, h, (w, space), out, on), Item::Event(..) | Item::Own(..) => event(s, t, *n, d, (w, space), out, on) })).children(more);
     if live {
         // Also beside the number: the whole day is there to be pressed.
         let at = on.key(format_args!("cell{d}"));
@@ -557,6 +608,37 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
         c = c.child(el().key("drop").absolute(0.0, 0.0).w(w - 1.0).h(h - 1.0).border(2.0, t.ink));
     }
     c
+}
+
+/// What of a day fits in it: bars first, with the lines that they leave free, and then what is only on this day.
+struct Room<'a> {
+    some: Vec<Item<'a>>,
+    lines: usize,
+    shown: usize,
+    left: usize,
+}
+
+impl<'a> Room<'a> {
+    fn of(all: &Days<'a>, d: i64, i: i64, h: f32, bars: &[[Option<Item>; 7]]) -> Room<'a> {
+        let there = |n: usize| bars[n][i as usize].is_some();
+        let lines = (0..bars.len()).rev().find(|n| there(*n)).map_or(0, |n| n + 1);
+        let some: Vec<Item> = all.get(&d).into_iter().flatten().copied().filter(|x| x.span().is_none()).collect();
+        let fit = (((h - 36.0) / ENTRY).floor() as usize).max(2);
+        let rows = if lines + some.len() > fit { fit - 1 } else { lines + some.len() };
+        let (lines, hidden) = (lines.min(rows), (lines.min(rows)..lines).filter(|n| there(*n)).count());
+        let shown = rows - lines;
+        Room { left: hidden + some.len() - shown, some, lines, shown }
+    }
+}
+
+/// The name of a bar, as long as the bar is.
+fn bar_name(s: &App, t: Theme, x: Item, d: i64, (left, top, w): (f32, f32, f32), out: bool) -> El {
+    let time = x.span().filter(|n| n.0 == d).and_then(|_| x.minute(d)).map(when::clock).filter(|_| w >= 110.0);
+    let note = matches!(x, Item::Note(..));
+    let held = matches!((&s.hand, x), (Some(h), Item::Note(n, _)) if h.what == What::Note(n.id));
+    row().key(format!("name-{}", x.key(d))).absolute(left, top).w(w).h(22.0).px(7.0).gap(6.0).items_center().inert().opacity(if held { 0.4 } else if out { 0.75 } else { 1.0 })
+        .children(time.map(|x| text(x).font(theme::UI_SMALL).color(t.ink).opacity(0.75)))
+        .child(text(x.name()).font(if note { theme::UI_LABEL } else { theme::UI }).color(t.ink).grow(1.0).min_w(0.0).truncate())
 }
 
 /// How much of the things on a day fits in it.
@@ -592,15 +674,57 @@ impl Space {
     }
 }
 
-fn entry(s: &App, t: Theme, h: &Head, (w, space): (f32, Space), out: bool, on: On) -> El {
+fn note_of(x: Item) -> bool { matches!(x, Item::Note(..)) }
+
+/// The part of something longer that is on this day. It goes to the edge of the day on the side where it goes on.
+fn bar(s: &App, t: Theme, x: Item, d: i64, i: i64, out: bool, on: On) -> El {
+    let (from, to) = x.span().unwrap_or((d, d));
+    let (before, after) = (d > from && i > 0, d < to && i < 6);
+    // The part that the keyboard reaches is where it begins, and again in each week.
+    let named = d == from || i == 0;
+    let c = x.color(s, t);
+    let held = matches!((&s.hand, x), (Some(h), Item::Note(n, _)) if h.what == What::Note(n.id));
+    let round = |on: bool| if on { 0.0 } else { 6.0 };
+    let key = on.key(x.key(d));
+    let name = x.name();
+    let corners = [round(before), round(after), round(after), round(before)];
+    // The line between two days would show through.
+    let under = el().h(22.0).mt(2.0).ml(if before { -5.0 } else { 0.0 }).mr(if after { -5.0 } else { 0.0 }).corners(corners)
+        .fill(if note_of(x) { if out { t.paper.mix(t.ink, if t.dark { 0.045 } else { 0.03 }) } else { t.paper } } else { Color::TRANSPARENT });
+    let e = row().key(key.clone()).w_full().h(22.0).corners(corners)
+        .opacity(if held { 0.4 } else if out { 0.75 } else { 1.0 });
+    let note = note_of(x);
+    // What isn't a note has an edge instead of being filled, as everywhere in the month.
+    let e = if note { e.fill(c.alpha(if t.dark { 0.28 } else { 0.15 })).hover_fill(c.alpha(if t.dark { 0.58 } else { 0.26 })) } else {
+        e.border_sides([1.0, if after { 0.0 } else { 1.0 }, 1.0, if before { 0.0 } else { 1.0 }], c.alpha(if t.dark { 0.55 } else { 0.4 })).hover_fill(c.alpha(if t.dark { 0.3 } else { 0.12 }))
+    };
+    if !on.live { return under.child(e) }
+    let today = when::today(s.offset);
+    let label = match x {
+        Item::Note(h, start) => format!("{name}, {}", h.times.words(Date { day: start, minute: h.date.and_then(|d| d.minute) }, today)),
+        _ => format!("{name}, {} to {}", when::day_words(from, today), when::day_words(to, today)),
+    };
+    // Only one part of it is reached with the keyboard.
+    let e = e.role("button").label(label.clone()).help(label).focusable(named).focus_ring(2.0, 0.0, t.ink).on_press(x.open(At::Key(key)));
+    let Item::Note(h, start) = x else { return under.child(e) };
+    let id = h.id;
+    let e = e.on_secondary_press(move |s: &mut App, p, tx| {
+            s.time = Some((id, start));
+            popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx);
+        });
+    under.child(crate::event::source(t, e, id, start, d, name))
+}
+
+fn entry(s: &App, t: Theme, h: &Head, start: i64, (w, space): (f32, Space), out: bool, on: On) -> El {
     let live = on.live;
     let id = h.id;
     let c = s.tint(h.folder, t);
     let name = title(h).to_owned();
     let time = h.date.and_then(|d| d.minute).map(when::clock);
-    let label = time.as_ref().map_or(name.clone(), |x| format!("{name}, {x}"));
+    let label = h.date.and_then(|d| h.times.hours(d)).map_or(name.clone(), |x| format!("{name}, {x}"));
     let held = matches!(&s.hand, Some(h) if h.what == What::Note(id));
-    let e = space.shape(row()).key(on.key(format_args!("n{id:x}"))).w_full().mt(2.0).px(7.0).radius(6.0)
+    let x = Item::Note(h, start);
+    let e = space.shape(row()).key(on.key(x.key(start))).w_full().mt(2.0).px(7.0).radius(6.0)
         .fill(c.alpha(if t.dark { 0.28 } else { 0.15 })).hover_fill(c.alpha(if t.dark { 0.58 } else { 0.26 }))
         .opacity(if held { 0.4 } else if out { 0.75 } else { 1.0 })
         .child(space.words(t, text(name.clone()).font(theme::UI_LABEL).color(t.ink), time, w));
@@ -608,9 +732,12 @@ fn entry(s: &App, t: Theme, h: &Head, (w, space): (f32, Space), out: bool, on: O
         return e;
     }
     let e = e.role("button").label(label.clone()).help(label).focusable(true).focus_ring(2.0, 0.0, t.ink)
-        .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
-        .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx));
-    drag::source(t, e, What::Note(id), move |_| name.clone())
+        .on_press(x.open(At::Key(String::new())))
+        .on_secondary_press(move |s: &mut App, p, tx| {
+            s.time = Some((id, start));
+            popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx);
+        });
+    crate::event::source(t, e, id, start, start, name)
 }
 
 /// The box of a task, which ticks it.
@@ -680,8 +807,11 @@ fn soon(s: &App, t: Theme, next: Vec<(i64, Item)>, on: On) -> El {
     let none = next.is_empty().then(|| text("Nothing with a date").font(theme::UI).color(t.soft).pt(4.0));
     col().w_full().child(ui::label(t, "Coming up").pt(14.0).pb(4.0)).children(none).children(next.into_iter().map(|(d, x)| {
         let name = x.name();
-        let when = when::date_words(Date { day: d, minute: x.minute(d) }, today);
-        let key = on.key(match x { Item::Note(h) => format!("soon{:x}", h.id), _ => format!("soon-{}", x.key(d)) });
+        let when = match x {
+            Item::Note(h, start) => h.times.words(Date { day: start, minute: h.date.and_then(|d| d.minute) }, today),
+            _ => when::date_words(Date { day: d, minute: x.minute(d) }, today),
+        };
+        let key = on.key(match x { Item::Note(h, _) => format!("soon{:x}", h.id), _ => format!("soon-{}", x.key(d)) });
         let r = row().key(key.clone());
         let r = if t.phone || on.block.is_some() { r.w_full().mr(-9.0) } else { r.w(SIDE - 20.0) };
         let r = r.ml(-9.0).px(9.0).py(7.0).gap(9.0).items_start().radius(8.0).hover_fill(t.wash)
@@ -692,7 +822,7 @@ fn soon(s: &App, t: Theme, next: Vec<(i64, Item)>, on: On) -> El {
         if !on.live { return r }
         // From here it goes to a day as well. On a phone the days themselves are too small to take something from.
         match x {
-            Item::Note(h) => drag::source(t, r.opacity(if s.hand.as_ref().is_some_and(|x| x.what == What::Note(h.id)) { 0.4 } else { 1.0 }), What::Note(h.id), move |_| name.clone()),
+            Item::Note(h, start) => crate::event::source(t, r.opacity(if s.hand.as_ref().is_some_and(|x| x.what == What::Note(h.id)) { 0.4 } else { 1.0 }), h.id, start, start, name),
             Item::Task(d, h) if on.block.is_none() && s.may_edit(h) => {
                 let id = d.tick.data.id;
                 drag::source(t, r.opacity(if s.hand.as_ref().is_some_and(|x| x.what == What::Task(id)) { 0.4 } else { 1.0 }), What::Task(id), move |_| name.clone())
@@ -730,29 +860,37 @@ pub fn day_menu(s: &App, t: Theme, day: i64, whose: Whose) -> Option<El> {
             marked(s, p.month(at)?, &ear, &(day..=day))
         }
     };
-    let words = when::day_words(day, when::today(s.offset));
+    let today = when::today(s.offset);
+    let words = when::day_words(day, today);
     // In a window a press on the day itself does this.
     let from = match &s.menu { Some(Menu::Day { at, .. }) => at.clone(), _ => At::Key(format!("day{day}")) };
     let new = t.phone.then(|| popup::act("day-new", &icons::PLUS, "New event", t, move |s, tx| new_on(s, day, whose, from.clone(), tx)));
-    Some(popup::list(t, &words).w(280.0).child(ui::label(t, words.clone()).px(9.0).py(6.0)).child(line(t))
+    Some(popup::list(t, &words).w(320.0).child(ui::label(t, words.clone()).px(9.0).py(6.0)).child(line(t))
         .child(col().key("day-list").w_full().max_h(t.most(320.0)).scroll(rune::ScrollSpec { stick_bottom: false })
             .child(col().w_full().children(all.get(&day).into_iter().flatten().map(|x| {
                 let name = x.name();
-                let key = match x { Item::Note(h) => format!("on{:x}", h.id), _ => format!("on-{}", x.key(day)) };
+                let key = match x { Item::Note(h, _) => format!("on{:x}", h.id), _ => format!("on-{}", x.key(day)) };
                 let first = if let Item::Task(d, h) = x { check(s, t, *d, h, format!("{key}-box"), 15.0, true) } else { dot(x.color(s, t), 8.0) };
                 let words = if let Item::Task(d, _) = x { words_of(t, *d, &name, t.ui()) } else { text(name.clone()).font(t.ui()).color(t.ink) };
                 // The menu it is in goes, so the next one is where that was.
                 let open = x.open(match &s.menu { Some(Menu::Day { at, .. }) => at.clone(), _ => At::Key(key.clone()) });
-                row().key(key).w_full().h(t.row(32.0)).px(if t.phone { 14.0 } else { 9.0 }).gap(10.0).items_center().radius(8.0).hover_fill(t.chosen)
+                row().key(key).w_full().h(t.row(32.0)).px(if t.phone { 11.0 } else { 9.0 }).gap(if t.phone { 15.0 } else { 10.0 }).items_center().radius(8.0).hover_fill(t.chosen)
                     .role("menuitem").label(name.clone()).focusable(true).focus_ring(2.0, -2.0, t.ink)
                     .on_press(move |s: &mut App, tx: &mut Tx| {
                         popup::close(s, tx);
                         open(s, tx);
                     })
-                    .child(first).child(words.grow(1.0).min_w(0.0).truncate())
-                    .children(x.minute(day).map(|x| ui::small(t, when::clock(x))))
+                    .child(if t.phone { el().w(17.0).center().child(first) } else { first }).child(words.grow(1.0).min_w(0.0).truncate())
+                    .children(when_on(*x, day, today).map(|w| ui::small(t, w).shrink_by(0.0)))
             }))))
         .children(new))
+}
+
+/// "09:15 to 09:30", or until when it goes on when that is another day.
+fn when_on(x: Item, day: i64, today: i64) -> Option<String> {
+    let last = x.span().filter(|n| n.1 > day).map(|n| format!("until {}", when::day_words(n.1, today)));
+    let hours = match x { Item::Note(h, start) if start == day && last.is_none() => h.date.and_then(|d| h.times.hours(d)), _ => x.minute(day).map(when::clock) };
+    match (hours, last) { (Some(a), Some(b)) => Some(format!("{a}, {b}")), (a, b) => a.or(b) }
 }
 
 /// Asks what is on this day. A plugin that listens for it does something else.
@@ -781,11 +919,9 @@ pub fn add(s: &mut App, words: &str, day: i64, whose: Whose, tx: &mut Tx) {
     };
     let (space, folder) = of.and_then(|f| s.folder(f)).map_or((s.home(), None), |f| (f.space, Some(f.id)));
     if !s.may_add(space, folder) { return s.refuse() }
-    // Said without a day, an hour is on the day that was pressed.
-    let said = plan::read(words, plan::Now { at: day * 86_400 - s.offset, offset: s.offset }, &[]).filter(|x| x.plan.every.is_none() && !words[..x.at].trim().is_empty());
-    let (name, date) = said.map_or((words, Date { day, minute: None }), |x| (words[..x.at].trim(), Date { day: x.plan.day.map_or(day, i64::from), minute: x.plan.minute }));
+    let (name, date, times) = crate::event::read(words, day, s.offset);
     let now = when::now();
-    let head = Head { id: crate::doc::new_id(), title: name.into(), created: now, edited: now, space, folder, date: Some(date), ..Head::default() };
+    let head = Head { id: crate::doc::new_id(), title: name.clone(), created: now, edited: now, space, folder, date: Some(date), times, ..Head::default() };
     s.notes.insert(0, head.clone());
     s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, name), 0.0), (Data::new(Kind::Text, ""), 1.0)], removed: Vec::new() } });
     s.saver.index();

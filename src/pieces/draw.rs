@@ -245,7 +245,7 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
     // Lines and shapes cover the sheet they are on.
     let covers = matches!(p.is, Is::Line { .. } | Is::Shape(_));
     match p.w { Len::Points(n) if !covers => e = e.w(n * k), Len::Part(n) if !covers => e = e.w_frac(n), _ => {} }
-    match p.h { Len::Points(n) if !covers => e = e.h(n * k), Len::Part(n) if !covers => e = e.h_frac(n), _ => {} }
+    match p.h { Len::Points(n) if !covers => e = e.h(if matches!(p.is, Is::Button { .. }) { t.tap(n * k) } else { n * k }), Len::Part(n) if !covers => e = e.h_frac(n), _ => {} }
     if p.least > 0.0 { e = e.min_h(p.least * k) }
     // With a width as well, that is the least before it goes to the next line.
     if p.grow > 0.0 { e = e.grow(p.grow).min_w(0.0); if let Len::Points(n) = p.w { e = e.flex_basis(n * k) } }

@@ -35,6 +35,8 @@ pub enum What {
 #[derive(Clone, Debug)]
 pub struct Hand {
     pub what: What,
+    /// Of an event in a month: the day on which that time of it begins, and the one it was taken from.
+    pub time: Option<(i64, i64)>,
     pub words: String,
     pub at: [f32; 2],
     /// How far right of where it began.
@@ -63,11 +65,14 @@ const TURN: f64 = 0.8;
 const FAR: f32 = 5.0;
 
 /// Makes `e` something that can be dragged. `words` are shown at the pointer.
-pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'static) -> El {
+pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'static) -> El { source_at(t, e, what, None, words) }
+
+/// The same for something in a month: the day on which it begins, and the one it was taken from.
+pub fn source_at(t: Theme, e: El, what: What, time: Option<(i64, i64)>, words: impl Fn(&App) -> String + 'static) -> El {
     let words = std::rc::Rc::new(words);
     let name = words.clone();
     // A finger that moves is scrolling, so it rests on something first to take it.
-    let e = e.long_press_delay(HOLD).on_long_press_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| held(s, d, what, &*name, tx));
+    let e = e.long_press_delay(HOLD).on_long_press_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| held(s, d, what, time, &*name, tx));
     if t.phone {
         return e;
     }
@@ -84,7 +89,7 @@ pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'sta
             Phase::Move => match &mut s.hand {
                 Some(h) => (h.at, h.dx) = (at, d.dx),
                 None if d.dx.hypot(d.dy) < FAR => return tx.live_only(),
-                None => s.hand = Some(Hand { what, words: words(s), at, dx: d.dx, down: false, still: false, finger: None, rolled: 0.0, turned: 0.0 }),
+                None => s.hand = Some(Hand { what, time, words: words(s), at, dx: d.dx, down: false, still: false, finger: None, rolled: 0.0, turned: 0.0 }),
             },
             Phase::Down => return tx.live_only(),
         }
@@ -93,12 +98,12 @@ pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'sta
 }
 
 /// The same with a finger that rested on it.
-fn held(s: &mut App, d: &mut Drag, what: What, words: &dyn Fn(&App) -> String, tx: &mut Tx) {
+fn held(s: &mut App, d: &mut Drag, what: What, time: Option<(i64, i64)>, words: &dyn Fn(&App) -> String, tx: &mut Tx) {
     let at = d.window_point();
     match d.phase {
         Phase::Down => {
             tx.haptic(Haptic::Impact(ImpactStrength::Medium));
-            s.hand = Some(Hand { what, words: words(s), at, dx: 0.0, down: false, still: true, finger: Some(at), rolled: 0.0, turned: 0.0 });
+            s.hand = Some(Hand { what, time, words: words(s), at, dx: 0.0, down: false, still: true, finger: Some(at), rolled: 0.0, turned: 0.0 });
         }
         Phase::Move => {
             let Some(h) = &mut s.hand else { return tx.live_only() };
@@ -260,7 +265,7 @@ fn space(s: &App, key: &str) -> Option<crate::spaces::Id> {
 /// Puts it down, if it was let go at `at`. What was found for a point before that may only come now, when the pointer is
 /// somewhere else already, and doesn't count.
 pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
-    let Some(Hand { what, down: true, at: now, .. }) = s.hand else { return };
+    let Some(Hand { what, time, down: true, at: now, .. }) = s.hand else { return };
     if at != now {
         return;
     }
@@ -278,7 +283,7 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         What::Note(id) if s.drop_day.is_some() => if let Some(day) = s.drop_day { tray::put_card_day(s, id, day, tx) },
         What::Note(id) if s.apps.drop.is_some() => match s.apps.drop.take() {
             Some(Drop::Lane(i, before)) => lanes::put(s, s.apps.over, id, i, before, tx),
-            Some(Drop::Day(d)) => calendar::dropped(s, id, d, tx),
+            Some(Drop::Day(d)) => crate::event::dropped(s, id, time, d, At::Point(at), tx),
             None => {}
         },
         What::Note(id) if s.picks.has_note(id) => match to {
@@ -296,7 +301,10 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         What::Note(id) => match to {
             Some(Scope::Inbox) => s.move_note(id, None, tx),
             Some(Scope::Folder(f)) => s.move_note(id, Some(f), tx),
-            Some(Scope::Trash) => s.trash(id, tx),
+            Some(Scope::Trash) => {
+                if let Some((start, _)) = time { s.time = Some((id, start)) }
+                crate::event::trash(s, id, At::Point(at), tx);
+            }
             _ => if let Some(space) = s.drop_space { s.move_note_to(id, space, None, tx) }
         },
     }
