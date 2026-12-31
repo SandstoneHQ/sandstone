@@ -61,7 +61,7 @@ fn bar(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
     // What the right side takes: the buttons, who else is here, and what a guest may do.
     let may = s.allowed(id, h.space, h.folder);
     let taken = start - 10.0 + crate::way::width(s, pane) + if chip.is_some() { 340.0 } else { 190.0 } + crate::beside::faces_width(s, pane < 520.0) + remarks::width(s) + if may == Level::Edit { 0.0 } else if pane < 520.0 { 30.0 } else { 95.0 };
-    let most = ((pane - taken) / parts as f32 - 24.0).clamp(48.0, 180.0);
+    let most = ((pane - taken) / parts as f32 - 24.0).clamp(34.0, 180.0);
     let mut left = row().shrink().min_w(0.0).gap(4.0).items_center().opacity(dim);
     let crumb = |key: String, name: &str| {
         el().key(key).h(26.0).min_w(0.0).shrink().px(6.0).radius(6.0).center().hover_fill(t.wash).role("button").label(name.to_owned())
@@ -191,7 +191,7 @@ fn page(s: &App, t: Theme) -> El {
     // Blocks take their new places at once: easing them would trail behind the typing.
     let page = col().key("page").instant_changes().w_full().min_h(0.0).fill(t.paper);
     // Over an app it is as tall as what is in it.
-    let page = match s.peek.is_some() { true => page.max_h(crate::peek::tall(s)), false => page.grow(1.0) };
+    let page = match s.peek.is_some() && !t.phone { true => page.max_h(crate::peek::tall(s)), false => page.grow(1.0) };
     let page = page
         .scroll(ScrollSpec { stick_bottom: false })
         .on_scroll_offset_state(move |s: &mut App, at, tx| {

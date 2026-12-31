@@ -197,10 +197,55 @@ fn what_is_written_is_not_lost_by_a_press_beside_it() {
     p.rt.pointer_up(x, y);
     p.wait(0.1);
     assert!(!there(&p, "say"));
-    // Without words there is nothing to say anything about.
-    p.rt.update(|s, tx| { remarks::start(s, tx); });
+}
+
+#[test]
+fn a_comment_on_all_of_a_note() {
+    let mut p = Page::new(note(&["The budget is fixed for now", "Second"]));
     p.frames(2);
-    assert!(says(&p, "Select the words it is about first"));
+    assert!(!there(&p, "remarks-open"), "nobody else reads it");
+    p.rt.update(|s, tx| { remarks::start(s, tx); });
+    p.wait(0.2);
+    p.typed("Ready to send?").key(Key::Enter);
+    p.wait(0.2);
+    p.typed("Tomorrow").key(Key::Enter);
+    p.wait(0.2);
+    assert!(says(&p, "Ready to send?") && says(&p, "Tomorrow") && !says(&p, "are gone") && under(&p).is_empty());
+    p.key(Key::Escape);
+    p.wait(0.2);
+    // The words change as they like, and it is still about the note.
+    p.rt.update(|s, tx| { let id = s.doc.blocks()[1].id; s.doc.caret(id, 0); s.doc.type_text("So ", tx.clock()); s.changed(tx) });
+    p.click("remarks-open");
+    p.wait(0.2);
+    assert!(says(&p, "Ready to send?") && says(&p, "1 answer"));
+    p.click("remark-all");
+    p.wait(0.2);
+    p.typed("Another one").key(Key::Enter);
+    p.wait(0.2);
+    let n = p.rt.state.open.as_ref().unwrap().id;
+    assert!(remarks::threads(&p.rt.state, n).count() == 2 && remarks::threads(&p.rt.state, n).all(|c| c.whole()));
+}
+
+/// On a card that others read the button is there from the beginning, and one press begins to write.
+#[test]
+fn the_button_is_there_where_others_read_it() {
+    for phone in [false, true] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == "dark-peek-board").unwrap().1(&mut app);
+        app.sync.comments.clear();
+        app.phone.set(phone);
+        let mut p = Page::new(sample::app());
+        p.rt = sized(app, if phone { (390.0, 844.0) } else { (1240.0, 820.0) });
+        p.calm = true;
+        p.wait(0.8);
+        assert!(p.rt.state.peek.is_some());
+        p.click("remarks-open");
+        p.wait(0.4);
+        assert!(there(&p, "say") && !there(&p, "threads"), "phone {phone}");
+        p.typed("Is this the last one?").key(Key::Enter);
+        p.wait(0.4);
+        assert!(says(&p, "Is this the last one?") && p.rt.state.peek.is_some());
+    }
 }
 
 #[test]

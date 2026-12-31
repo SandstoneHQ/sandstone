@@ -172,6 +172,9 @@ fn a_hand_over_what_can_be_pressed() {
                 for e in all.iter().filter(|e| matches!(e.role, "button" | "checkbox" | "switch" | "radio" | "menuitem" | "link" | "tab" | "option" | "treeitem") && !e.inert && !e.disabled && !e.exiting && e.visible[2] > 4.0 && e.visible[3] > 4.0) {
                     // Near its left end, where nothing else lies on it.
                     let v = e.visible;
+                    // An open comment lies on what is under it.
+                    let on = |r: [f32; 4]| v[0] + 9.0 > r[0] && v[0] < r[0] + r[2] && v[1] + v[3] > r[1] && v[1] < r[1] + r[3];
+                    if !e.path.contains("/remark") && all.iter().any(|x| x.key.as_deref() == Some("remark") && on(x.rect)) { continue }
                     rt.pointer_move(v[0] + (v[2] / 2.0).min(9.0), v[1] + v[3] / 2.0);
                     if rt.cursor() != Cursor::Pointer {
                         // The words of a note find out what is under the mouse, and are drawn again.

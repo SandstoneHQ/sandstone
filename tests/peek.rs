@@ -308,7 +308,7 @@ fn letters_go_to_the_note_and_not_to_the_board_behind_it() {
 }
 
 #[test]
-fn a_small_window_holds_all_of_it_and_a_phone_has_a_screen_for_it() {
+fn a_small_window_holds_all_of_it() {
     let mut p = start(sample::work(), (760.0, 480.0));
     go(&mut p, Id::Kanban);
     let brief = id(&p, "Design brief");
@@ -316,13 +316,6 @@ fn a_small_window_holds_all_of_it_and_a_phone_has_a_screen_for_it() {
     settle(&mut p);
     let r = rect(&p, "peek");
     assert!(r[0] >= 16.0 && r[1] >= 16.0 && r[0] + r[2] <= 744.0 && r[1] + r[3] <= 464.0, "{r:?}");
-    let mut p = start(sample::work(), (400.0, 860.0));
-    p.rt.state.phone.set(true);
-    go(&mut p, Id::Kanban);
-    let brief = id(&p, "Design brief");
-    p.rt.update(move |s, tx| s.look_into(brief, tx));
-    settle(&mut p);
-    assert!(p.rt.state.peek.is_none() && p.rt.state.apps.page == At::Notes && name(&p) == "Design brief");
 }
 
 /// A card shows what is in its note, and only what there is. Ticking a task in the pop-up is on the card behind it.

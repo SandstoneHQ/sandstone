@@ -1346,6 +1346,8 @@ pub const SCENES: &[Scene] = &[
     ("light-remark-bar", |s| { light(s); remarks(s); chosen(s) }),
     ("light-remark-guest", |s| { light(s); guest(s, Level::Comment); remarks(s); chosen(s) }),
     ("light-remarks", |s| { light(s); remarks(s); s.menu = Some(Menu::Remarks { at: At::Key("remarks-open".into()) }) }),
+    ("light-remark-all", |s| { light(s); page(s, Page::One(Id::Kanban)); together(s); s.sync.comments.clear(); s.look_into(1, &mut Tx::default()); remark(s, 75, 1, 2, 90, None, &[], "Can this go to the city on Friday?"); remark(s, 76, 1, 3, 40, Some(75), &[], "Yes, once the last two are done."); crate::remarks::show(s, 75, &mut Tx::default()) }),
+    ("dark-remark-list", |s| { dark(s); remarks(s); remark(s, 75, 1, 2, 90, None, &[], "Can this go to the city on Friday?"); s.menu = Some(Menu::Remarks { at: At::Key("remarks-open".into()) }) }),
     ("light-remark-canvas", |s| { light(s); canvas(s, 900, |s| {
         together(s);
         remark(s, 80, 900, 3, 40, None, &[("thing", "5"), ("words", "The darker bronze")], "The sample outside looks lighter. Can we see it wet?");
@@ -1420,10 +1422,10 @@ pub const SCENES: &[Scene] = &[
     ("light-folder-week", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0) }),
     ("light-kanban-about", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.menu = Some(Menu::About { app: Id::Kanban, at: At::Key("app-more".into()) }) }),
     ("light-peek-board", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.look_into(1, &mut Tx::default()) }),
-    ("dark-peek-board", |s| { dark(s); together(s); page(s, Page::One(Id::Kanban)); s.look_into(1, &mut Tx::default()) }),
+    ("dark-peek-board", |s| { dark(s); page(s, Page::One(Id::Kanban)); together(s); s.look_into(1, &mut Tx::default()) }),
     ("light-peek-calendar", |s| { light(s); page(s, Page::One(Id::Calendar)); s.look_into(104, &mut Tx::default()) }),
     ("dark-peek-calendar", |s| { dark(s); page(s, Page::One(Id::Calendar)); s.look_into(3, &mut Tx::default()) }),
-    ("light-peek-tasks", |s| { light(s); together(s); page(s, Page::One(Id::Tasks)); s.look_into(2, &mut Tx::default()) }),
+    ("light-peek-tasks", |s| { light(s); page(s, Page::One(Id::Tasks)); together(s); s.look_into(2, &mut Tx::default()) }),
     ("light-peek-more", |s| { light(s); page(s, Page::One(Id::Table)); s.look_into(1, &mut Tx::default()); s.menu = Some(Menu::More { at: At::Key("more".into()) }) }),
     ("light-kanban-all", |s| { light(s); page(s, Page::One(Id::Kanban)) }),
     ("light-kanban-drop", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.apps.drop = Some(Drop::Lane(2, Some(104))) }),

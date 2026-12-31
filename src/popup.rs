@@ -611,7 +611,7 @@ pub fn quiet_row(key: &'static str, i: &'static Icon, name: &'static str, t: The
 
 pub fn toast(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let m = s.toast.as_ref()?;
-    let name = match m.undo { Some(Undo::Agents) => "Choose", Some(Undo::SendKey) => "Send it", _ => "Undo" };
+    let name = match m.undo { Some(Undo::Agents) => "Choose", Some(Undo::SendKey) => "Send it", Some(Undo::Restart) => "Restart", _ => "Undo" };
     let undo = m.undo.is_some().then(|| {
         el().key("undo").h(t.tall(38.0)).px(2.0).center().role("button").label(name).focusable(true).focus_ring(2.0, -4.0, t.on_over)
             .preserve_focus_on_press(true)

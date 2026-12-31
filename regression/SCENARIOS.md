@@ -273,7 +273,10 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | POP-09 | What was open before | Open a note, go to the board, open a card, close it | In the notes the first one is open again | `peek::the_note_that_was_open_is_there_again_in_the_notes` |
 | POP-10 | Status, due date and tags | Change each in the note over the board, with a date in the past | All three are kept. A card’s date is called Due date, and a card that isn’t done is late in red | `peek::its_status_date_and_tags_are_changed_there` |
 | POP-11 | Keys | Letters that do something on the board, and Tab thirty times | Nothing on the board moves, and the keyboard stays in the note | `peek::letters_go_to_the_note_and_not_to_the_board_behind_it` |
-| POP-12 | A small window and a phone | Open a long note in a window of 760 by 480, and on a phone | It fits in the window with room around it. On a phone the note has the whole screen | `peek::a_small_window_holds_all_of_it_and_a_phone_has_a_screen_for_it` |
+| POP-12 | A small window | Open a long note in a window of 760 by 480 | It fits in the window with room around it | `peek::a_small_window_holds_all_of_it` |
+| POP-13 | On a phone | Press a card, then close it with Close, a press on the board above it, the way back of the phone, and a finger from the left edge | The note slides up and the top of the board stays in sight. Each of the four closes it, and the board is there as it was | `phone::a_card_slides_up_over_its_board` |
+| POP-14 | Pull it down | Pull its top down a little, then far, beginning on More | A little and it goes back up. Far and it closes, without a menu | `phone::pulling_its_top_down_closes_it` |
+| POP-15 | Write in it on a phone | Write a line, Open note, Back, open the card again | The tools are there while somebody writes. The whole note has the line, Back leads to the board, and the card has the line | `phone::what_is_written_in_it_stays_and_open_note_fills_the_screen` |
 
 ## The way back
 
@@ -1222,9 +1225,11 @@ With the real server, as Syncing. A stand-in says who has paid.
 | CM-01 | From first to last | Select words and comment on them, answer, change the answer, delete it and undo, resolve and undo. Press the words, press Esc. Open the list, resolve, and open it again from there | Each step is on the screen at once. Words with an open thread have a green line. A resolved one is under Resolved and can be opened again | `remarks::a_thread_from_first_to_last` |
 | CM-02 | After closing | Comment, close the app, open it. Then delete the note for good | The comment is there, and goes with the note | `remarks::comments_are_there_after_closing` |
 | CM-03 | Words that change | Comment on words, then write before them and in them, split the line, and delete all of it. Undo | The line stays under the right words, also when the same ones are nearby. When they are gone, the thread says so and can still be read | `remarks::a_comment_follows_its_words` |
-| CM-04 | Half an answer | Write half an answer and press somewhere else. Empty it and press again. Comment with nothing selected | Half an answer stays open, an empty one closes. Without words it says to select some | `remarks::what_is_written_is_not_lost_by_a_press_beside_it` |
+| CM-04 | Half an answer | Write half an answer and press somewhere else. Empty it and press again | Half an answer stays open, an empty one closes | `remarks::what_is_written_is_not_lost_by_a_press_beside_it` |
 | CM-05 | On a canvas | Select a card and comment on it, close, open from the mark on the card, resolve. Go to another canvas | The thread is beside the card. The mark goes when it is resolved | `remarks::on_something_on_a_canvas` `remarks::the_way_to_a_comment_comes_once_and_stays_where_it_is` |
 | CM-06 | Between people | Comment without an account, sign in, let somebody comment. They answer, comment and resolve. Delete theirs | Everybody has the same threads. Somebody else’s words can’t be changed, and only who may edit can delete them | `remarks::between_people` |
+| CM-07 | On all of a note | Comment with nothing selected, answer it, change the note, open the list, Comment on this note | It is about the whole note and no words have a line under them. The list has both | `remarks::a_comment_on_all_of_a_note` |
+| CM-08 | On a card | Open a card of a shared folder over the board, press Comments, write. The same on a phone | The button is there before the first comment, and one press begins to write | `remarks::the_button_is_there_where_others_read_it` |
 
 ## News
 
@@ -1393,6 +1398,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | UPD-13 | Files that GitHub built | Pack the app without saying which server | It talks to ours. A copy you build yourself has none until you name one | `packing::what_people_download_knows_our_server` |
 | UPD-14 | Nothing personal in the public code | Look into every file, also zipped ones, for the home folder of this computer | It is in none of them | `packing::no_file_names_the_folders_of_this_computer` |
 | UPD-15 | Every sentence says what happens | Read all that the app shows | None of the vague phrases that were in it once, such as “goes along” or “on their way” | `packing::the_app_speaks_plainly` |
+| UPD-16 | You hear that a new version waits | A new version is fetched, go to another window, come back. Again a minute later, and the next day | It says that it is ready, with Restart, when you come back and never while you write. Once a day at most | `unit::update::tests::it_says_so_when_somebody_comes_back` |
 
 ## Feedback
 

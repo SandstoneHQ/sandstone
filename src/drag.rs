@@ -144,6 +144,7 @@ fn menu(s: &mut App, what: What, at: At, tx: &mut Tx) {
 fn page(s: &App, h: &Hand) -> &'static str {
     if tray::wanted(s) && s.phone.get() { return tray::KEY }
     if s.phone.get() {
+        if s.peek.is_some() { return "page" }
         return match s.trail.here() { Stop::Home => "home", Stop::App(_) => crate::apps::SCROLL, Stop::Note(_) => "page", Stop::List(_) => "list-scroll" };
     }
     match h.what {

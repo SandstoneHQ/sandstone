@@ -205,8 +205,13 @@ fn on_a_phone_it_is_above_the_notes() {
     p.click("event3b7");
     p.wait(0.8);
     settle(&mut p);
-    assert_eq!(p.rt.state.trail.here(), Stop::Note(0x3b7));
-    for to in [Stop::App(Shown::Project(id)), Stop::List(Scope::Folder(id)), Stop::Home] {
+    // It slides up over the project, and the way back closes it first.
+    assert!(p.rt.state.chosen() == Some(0x3b7) && p.rt.state.peek.is_some());
+    p.rt.update(|s, tx| { phone::back(s, tx); });
+    p.wait(0.8);
+    assert!(p.rt.state.peek.is_none());
+    assert_eq!(p.rt.state.trail.here(), Stop::App(Shown::Project(id)));
+    for to in [Stop::List(Scope::Folder(id)), Stop::Home] {
         p.rt.update(|s, tx| { phone::back(s, tx); });
         p.wait(0.8);
         assert_eq!(p.rt.state.trail.here(), to);

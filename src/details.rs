@@ -145,13 +145,14 @@ pub fn late_words(s: &App, d: when::Date) -> String {
 pub fn rows(s: &App, t: Theme, h: &Head) -> El {
     let id = h.id;
     let edits = h.trashed.is_none() && s.may_edit(h);
+    let names = if t.phone { 118.0 } else { 132.0 };
     let line = |i: &'static rune::Icon, name: &'static str, value: El| {
-        row().w_full().min_h(34.0).items_start()
-            .child(row().w(132.0).h(34.0).gap(9.0).items_center().child(icon(i, 16.0).color(t.soft)).child(text(name).font(theme::UI).color(t.soft)))
-            .child(row().grow(1.0).min_w(0.0).min_h(34.0).items_center().child(value))
+        row().w_full().min_h(t.tall(34.0)).items_start()
+            .child(row().w(names).h(t.tall(34.0)).gap(9.0).items_center().child(icon(i, 16.0).color(t.soft)).child(text(name).font(theme::UI).color(t.soft)))
+            .child(row().grow(1.0).min_w(0.0).min_h(t.tall(34.0)).items_center().child(value))
     };
     let value = |key: &'static str, label: String, on: bool| {
-        let e = row().key(key).h(30.0).min_w(0.0).shrink().px(8.0).ml(-8.0).gap(7.0).items_center().radius(7.0).label(label);
+        let e = row().key(key).h(t.tall(30.0)).min_w(0.0).shrink().px(8.0).ml(-8.0).gap(7.0).items_center().radius(7.0).label(label);
         if !edits { return e }
         let e = if on { e.fill(t.wash).expanded(true) } else { e };
         e.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").focusable(true).focus_ring(2.0, 0.0, t.ink)
@@ -174,7 +175,7 @@ pub fn rows(s: &App, t: Theme, h: &Head) -> El {
         let e = value("date", format!("{name}, {}", words.as_deref().unwrap_or("none")), matches!(&s.menu, Some(Menu::Date { at: At::Key(k), .. }) if k == "date"));
         let late = late(s, h);
         let e = match words {
-            Some(w) => e.child(text(w).font(theme::UI_ON).color(if late { t.red } else { t.ink })).children(late.then(|| text("Late").font(theme::UI_SMALL).color(t.red))),
+            Some(w) => e.child(text(w).font(theme::UI_ON).color(if late { t.red } else { t.ink }).min_w(0.0).shrink().truncate()).children(late.then(|| text("Late").font(theme::UI_SMALL).color(t.red))),
             None => e.child(none("Add a date")),
         };
         out.push(line(&icons::CALENDAR, name, press(e, |s, id, tx| date(s, id, At::Key("date".into()), tx))));
@@ -198,19 +199,20 @@ pub fn rows(s: &App, t: Theme, h: &Head) -> El {
         out.push(line(&icons::PEOPLE, "Assigned to", press(e, |s, id, tx| popup::open(s, Menu::People { id, at: At::Key("people".into()) }, tx))));
     }
     if !h.tags.is_empty() || edits {
+        let tag_w = (s.paper_w() - 48.0 - names).clamp(80.0, 240.0);
         let tags = h.tags.iter().map(|tag| {
             let (key, name) = (format!("tag:{tag}"), tag.clone());
-            row().key(key.clone()).h(30.0).px(8.0).items_center().radius(7.0).max_w(240.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(format!("#{tag}")).focusable(true).focus_ring(2.0, 0.0, t.ink)
+            row().key(key.clone()).h(t.tall(30.0)).min_w(t.tap(30.0)).px(8.0).items_center().radius(7.0).max_w(tag_w).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(format!("#{tag}")).focusable(true).focus_ring(2.0, 0.0, t.ink)
                 .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Tag { id, tag: name.clone(), at: At::Key(key.clone()) }, tx)).child(tags::hash(t, tag, false))
         });
         let on = matches!(&s.menu, Some(Menu::Add { at: At::Key(k), .. }) if k == "add-detail");
         let add = edits.then(|| {
-            let e = row().key("add-detail").h(30.0).px(8.0).gap(6.0).items_center().radius(7.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label("Add a tag").focusable(true).focus_ring(2.0, 0.0, t.ink)
+            let e = row().key("add-detail").h(t.tall(30.0)).min_w(t.tap(30.0)).px(8.0).gap(6.0).items_center().radius(7.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label("Add a tag").focusable(true).focus_ring(2.0, 0.0, t.ink)
                 .on_press(move |s: &mut App, tx: &mut Tx| add(s, id, At::Key("add-detail".into()), tx));
             let e = if on { e.fill(t.wash).expanded(true) } else { e };
             if h.tags.is_empty() { e.child(none("Add a tag")) } else { e.child(icon(&icons::PLUS, 15.0).color(t.soft)) }
         });
-        out.push(line(&icons::TAG, "Tags", row().flex_wrap().ml(-8.0).children(tags).children(add)));
+        out.push(line(&icons::TAG, "Tags", row().w_full().flex_wrap().ml(-8.0).children(tags).children(add)));
     }
     col().key("peek-rows").w_full().mt(14.0).mb(18.0).pb(14.0).border_sides([0.0, 0.0, 1.0, 0.0], t.hair).children(out)
 }

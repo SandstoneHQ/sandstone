@@ -326,10 +326,12 @@ fn an_app_opens_a_note_and_comes_back_to_the_app() {
     let board = here(&p);
     let id = p.rt.state.notes.iter().map(|h| h.id).find(|id| p.rt.find(&format!("n{id:x}")).is_some_and(|(x, y)| x > 60.0 && x < 200.0 && y > 160.0 && y < 600.0)).expect("a card");
     tap(&mut p, &format!("n{id:x}"));
+    assert!(here(&p) == board && p.rt.state.peek.is_some() && p.rt.state.chosen() == Some(id), "over the board");
+    tap(&mut p, "peek-whole");
     assert_eq!(here(&p), Stop::Note(id));
     tap(&mut p, "back");
     assert_eq!(here(&p), board);
-    assert!(p.rt.state.in_app(Id::Kanban));
+    assert!(p.rt.state.in_app(Id::Kanban) && p.rt.state.peek.is_none());
     tap(&mut p, "back");
     assert_eq!(here(&p), Stop::Home);
     assert!(p.rt.state.in_notes());
@@ -659,4 +661,80 @@ fn a_page_without_a_note_says_so_and_leads_on() {
     assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("No note is open")));
     tap(&mut p, "nothing-new");
     assert!(p.rt.state.open.as_ref().is_some_and(|h| h.title.is_empty()));
+}
+
+/// The board on a phone with one of its cards open over it.
+fn over_a_board() -> (Page, u64) {
+    let mut p = work();
+    p.rt.update(|s, tx| { s.add_app(Id::Kanban); s.visit(sandstone::apps::Page::One(Id::Kanban), tx) });
+    p.wait(1.0);
+    let id = p.rt.state.notes.iter().find(|h| h.title == "Fire strategy").unwrap().id;
+    p.rt.update(move |s, tx| s.look_into(id, tx));
+    p.wait(1.0);
+    (p, id)
+}
+
+fn is_over(p: &Page) -> bool {
+    let board = here(p) == Stop::App(sandstone::apps::Page::One(Id::Kanban));
+    assert!(board, "{:?}", here(p));
+    p.rt.state.peek.is_some()
+}
+
+#[test]
+fn a_card_slides_up_over_its_board() {
+    let (mut p, id) = over_a_board();
+    assert!(is_over(&p) && name(&p) == "Fire strategy");
+    let r = rect(&p, "peek");
+    assert!(r[0] == 0.0 && r[2] == SIZE.0 && r[1] > 59.0 + 20.0 && (r[1] + r[3] - SIZE.1).abs() < 1.0, "{r:?}");
+    // Each way to close it: the button, the page behind it, the way back of the phone, and a finger from the edge.
+    for way in 0..4 {
+        match way {
+            0 => tap(&mut p, "peek-close"),
+            1 => touch(&mut p, 200.0, 74.0),
+            2 => {
+                p.rt.back_gesture(BackGestureEvent::Started { touch_y: 300.0, edge: BackSwipeEdge::Left });
+                assert!(p.rt.back_gesture(BackGestureEvent::Committed));
+                p.wait(0.6);
+            }
+            _ => pull(&mut p, (6.0, 500.0), (260.0, 500.0), 12, false),
+        }
+        assert!(!is_over(&p) && p.rt.state.open.is_none(), "way {way}");
+        p.rt.update(move |s, tx| s.look_into(id, tx));
+        p.wait(1.0);
+        assert!(is_over(&p), "after way {way}");
+    }
+}
+
+#[test]
+fn pulling_its_top_down_closes_it() {
+    let (mut p, _) = over_a_board();
+    let r = rect(&p, "peek");
+    let top = (r[2] / 2.0, r[1] + 8.0);
+    pull(&mut p, top, (top.0, top.1 + 60.0), 12, true);
+    assert!(is_over(&p) && rect(&p, "peek") == r, "a little is not enough");
+    // It begins on a button and is still a pull.
+    let more = p.rt.find("more").unwrap();
+    pull(&mut p, more, (more.0, more.1 + 260.0), 16, true);
+    assert!(!is_over(&p) && p.rt.state.menu.is_none());
+}
+
+#[test]
+fn what_is_written_in_it_stays_and_open_note_fills_the_screen() {
+    let (mut p, id) = over_a_board();
+    assert!(p.rt.find("tool-tasks").is_none(), "nobody writes yet");
+    let line = p.rt.state.doc.blocks()[1].id;
+    p.rt.update(move |s, tx| { s.doc.caret(line, 0); s.left = false; tx.focus(sandstone::editor::field_key(line), false) });
+    p.frames(3);
+    assert!(p.rt.find("tool-tasks").is_some());
+    p.typed("Two stairs. ");
+    p.wait(0.5);
+    tap(&mut p, "peek-whole");
+    p.wait(0.5);
+    assert!(p.rt.state.peek.is_none() && here(&p) == Stop::Note(id) && p.body().iter().any(|l| l.contains("Two stairs. ")), "{:?}", p.body());
+    tap(&mut p, "back");
+    p.wait(0.6);
+    assert!(!is_over(&p));
+    p.rt.update(move |s, tx| s.look_into(id, tx));
+    p.wait(1.0);
+    assert!(p.body().iter().any(|l| l.contains("Two stairs. ")));
 }

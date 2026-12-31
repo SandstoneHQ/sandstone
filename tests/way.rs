@@ -428,7 +428,7 @@ fn pocket() -> Page {
 fn on_a_phone_the_arrow_and_the_gesture_do_the_same() {
     let mut p = pocket();
     let back = |p: &mut Page, by_hand: bool| {
-        if by_hand { p.click("back") } else {
+        if by_hand { let k = if p.rt.state.peek.is_some() { "peek-close" } else { "back" }; p.click(k) } else {
             use rune::BackGestureEvent as E;
             for e in [E::Started { touch_y: 300.0, edge: rune::BackSwipeEdge::Left }, E::Progressed { progress: 0.6, touch_y: 300.0, edge: rune::BackSwipeEdge::Left }] { p.rt.back_gesture(e); p.frames(2); }
             p.rt.back_gesture(E::Committed);
@@ -447,7 +447,8 @@ fn on_a_phone_the_arrow_and_the_gesture_do_the_same() {
             settle(&mut p);
             p.wait(0.8);
             assert!(p.rt.state.in_notes(), "{app:?}");
-            assert_eq!(p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("back")).unwrap().label.as_deref(), Some(format!("Back to {}", app.info().name).as_str()));
+            // What an app shows slides up over it. A screen of its own says where its arrow leads.
+            if p.rt.state.peek.is_none() { assert_eq!(p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("back")).unwrap().label.as_deref(), Some(format!("Back to {}", app.info().name).as_str())); }
             back(&mut p, hand);
             assert_eq!(p.rt.state.apps.page, At::One(app));
             assert!(has(&p, &k) && !has(&p, BUTTON));

@@ -59,6 +59,8 @@ pub enum Undo {
     Agents,
     /// Nothing to undo either: it opens the window that sends a key to another device.
     SendKey,
+    /// Nor here: it puts the new version in place.
+    Restart,
     /// What an agent could do somewhere before, and one that was connected.
     Level { who: String, at: crate::agents::Spot, was: Option<crate::agents::Level> },
     Connected(String),
@@ -483,6 +485,7 @@ impl App {
             Some(Undo::Connected(id)) => crate::agents::view::reconnect(self, &id, tx),
             Some(Undo::Met(ids)) => crate::who::unmeet(self, &ids, tx),
             Some(Undo::SendKey) => crate::dash::window::give(self, tx),
+            Some(Undo::Restart) => crate::update::restart(self, tx),
             Some(Undo::Agents) => crate::agents::open(self, crate::agents::Tab::Who, tx),
             Some(Undo::Draft(w)) => crate::dash::window::back_again(self, w, tx),
             Some(Undo::Words) => {

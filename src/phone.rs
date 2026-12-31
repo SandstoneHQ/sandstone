@@ -163,6 +163,8 @@ pub fn back(s: &mut App, tx: &mut Tx) -> bool {
         past::close(s, tx);
     } else if s.seek.is_some() {
         s.seek = None;
+    } else if s.peek.is_some() {
+        crate::peek::back(s, tx);
     } else if s.trail.stops.len() > 1 {
         let left = s.trail.stops.pop();
         s.trail.moved = Some(Instant::now());
@@ -214,7 +216,7 @@ fn pull(s: &mut App, d: &mut Drag, tx: &mut Tx) {
     let far = d.dx.clamp(0.0, w);
     match d.phase {
         Phase::Down => {
-            if s.trail.stops.len() < 2 || s.web.is_some() || s.past.is_some() {
+            if s.trail.stops.len() < 2 || s.web.is_some() || s.past.is_some() || s.peek.is_some() {
                 return tx.live_only();
             }
             s.trail.pull = Some(0.0);
@@ -230,7 +232,7 @@ fn pull(s: &mut App, d: &mut Drag, tx: &mut Tx) {
                 return;
             }
             // Without a screen to pull, what lies over the note goes.
-            if was.is_some() || s.web.is_some() || s.past.is_some() {
+            if was.is_some() || s.web.is_some() || s.past.is_some() || s.peek.is_some() {
                 back(s, tx);
             }
         }
@@ -245,7 +247,7 @@ fn below(s: &App) -> Option<Stop> {
 
 /// The way back of an Android phone, which shows where it goes while the finger is still down.
 pub fn gesture(s: &mut App, e: BackGestureEvent, tx: &mut Tx) -> bool {
-    let over = s.menu.is_some() || s.find.is_some() || s.quick.here || s.over.is_some() || s.web.is_some() || s.past.is_some() || s.seek.is_some() || s.remarks.open.is_some();
+    let over = s.menu.is_some() || s.find.is_some() || s.quick.here || s.over.is_some() || s.web.is_some() || s.past.is_some() || s.seek.is_some() || s.remarks.open.is_some() || s.peek.is_some();
     match e {
         // Not taken, the phone leaves the app.
         BackGestureEvent::Started { .. } => return over || s.trail.stops.len() > 1,
@@ -312,12 +314,13 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             .instant_entrances().transition(come).offset(x, 0.0).offset_motion(if s.trail.pull.is_some() { Spring::NONE } else { COMES })
             .children(what).hidden(i + 1 < top);
         let e = if on && i > 0 { e.shadow(0.0, 18.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.1 })) } else { e };
-        if on { e } else { e.inert().a11y_hidden() }
+        if on && s.peek.is_none() { e } else { e.inert().a11y_hidden() }
     };
     // Search and New note stay where they are while lists come and go, and a note comes over them.
     let note = |i: &usize| matches!(stops[*i], Stop::Note(_));
     let root = root.children((0..=top).filter(|i| !note(i)).map(screen)).children((!crate::plug::stage::is_page(s) || matches!(stops[top], Stop::Note(_))).then(|| dock(t, win, room))).children((0..=top).filter(note).map(screen));
     let root = if crate::plug::stage::is_page(s) { root.on_paste(|s: &mut App, text, tx| { crate::plug::stage::paste(s, text, tx); }) } else { root };
+    let root = root.children(crate::peek::view(s, win));
     let root = match &s.link {
         Some(bar) => root.child(editor::link_bar(s, bar, t)),
         None => root,

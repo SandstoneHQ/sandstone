@@ -35,6 +35,23 @@ pub struct Updates {
     pub ready: Option<String>,
     asked: Option<Ticket>,
     trouble: Option<String>,
+    back: Back,
+}
+
+/// Says that a new version waits, when somebody comes back to the window, and not more than once a day.
+#[derive(Default)]
+struct Back {
+    away: bool,
+    told: i64,
+}
+
+impl Back {
+    fn tells(&mut self, ready: bool, here: bool, now: i64) -> bool {
+        let back = std::mem::replace(&mut self.away, !here) && here;
+        let yes = ready && back && now - self.told >= 86_400;
+        if yes { self.told = now }
+        yes
+    }
 }
 
 fn home() -> PathBuf {
@@ -138,7 +155,7 @@ impl Updates {
     pub fn start(waker: Waker) -> Updates {
         let store = Arc::new(FileUpdateStore::new(folder().join("store.json")));
         let service = UpdaterService::start(&config(), Box::new(platform), Some(store), None, None, Some(waker));
-        Updates { service, ready: None, asked: None, trouble: None }
+        Updates { service, ready: None, asked: None, trouble: None, back: Back::default() }
     }
 
     pub fn quitting(&mut self) {
@@ -200,9 +217,35 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
             Some(v) => format!("Sandstone {v} is ready"),
             None => format!("Sandstone {VERSION} is the newest"),
         },
-        None => return changed,
+        None => {
+            let free = s.over.is_none() && s.menu.is_none() && s.toast.is_none();
+            if !u.back.tells(u.ready.is_some() && free, s.focused.get(), crate::when::now()) { return changed }
+            let words = format!("Sandstone {} is ready", u.ready.as_deref().unwrap_or_default());
+            s.say_for(words, Some(crate::library::Undo::Restart), 20.0, tx);
+            return true;
+        }
     };
     u.asked = None;
     s.say(words, None, tx);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Back;
+
+    #[test]
+    fn it_says_so_when_somebody_comes_back() {
+        let mut b = Back::default();
+        let at = 2_000_000;
+        assert!(!b.tells(true, true, at), "not in the middle of writing");
+        assert!(!b.tells(true, false, at + 10));
+        assert!(b.tells(true, true, at + 20));
+        assert!(!b.tells(true, true, at + 30));
+        // Once a day is enough.
+        assert!(!b.tells(true, false, at + 40) && !b.tells(true, true, at + 50));
+        assert!(!b.tells(true, false, at + 90_000) && b.tells(true, true, at + 90_010));
+        // Nothing waits.
+        assert!(!b.tells(false, false, at + 200_000) && !b.tells(false, true, at + 200_010));
+    }
 }

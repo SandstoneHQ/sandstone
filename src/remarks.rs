@@ -1,4 +1,4 @@
-//! Comments on words of a note, or on something on a canvas. The first one of a thread knows the words it is about
+//! Comments on words of a note, on all of it, or on something on a canvas. The first one of a thread knows the words it is about
 //! and a few on each side of them, because the note goes on changing under it. The rest are answers to it.
 
 use std::ops::Range;
@@ -63,12 +63,12 @@ impl Comment {
         self.said("text")
     }
 
-    /// The words it is about.
     /// Those it names, by the numbers of their accounts.
     pub fn names(&self) -> Vec<i64> {
         self.said("named").split(' ').filter_map(|x| x.parse().ok()).collect()
     }
 
+    /// The words it is about.
     pub fn words(&self) -> String {
         self.said("words")
     }
@@ -81,6 +81,11 @@ impl Comment {
     /// What it is about on a canvas.
     pub fn thing(&self) -> Option<u64> {
         self.id_at("thing")
+    }
+
+    /// It is about all of the note.
+    pub fn whole(&self) -> bool {
+        self.thing().is_none() && self.words().is_empty()
     }
 
     pub fn done(&self) -> bool {
@@ -254,7 +259,7 @@ pub fn go(s: &mut App, root: u64, tx: &mut Tx) {
     s.hang_stale = true;
 }
 
-/// A comment on what is selected.
+/// A comment on what is selected, and without words that are, on all of the note.
 pub fn start(s: &mut App, tx: &mut Tx) -> bool {
     let Some((note, level)) = here(s) else { return false };
     if level < Level::Comment {
@@ -272,16 +277,23 @@ pub fn start(s: &mut App, tx: &mut Tx) -> bool {
         about.data.insert("words".into(), quoted(&called));
     } else if let Some(data) = selected(s) {
         about.data = data;
-    } else {
-        s.say("Select the words it is about first", None, tx);
-        return true;
     }
+    begin(s, about, tx);
+    true
+}
+
+/// A comment on all of the note.
+fn on_all(s: &mut App, tx: &mut Tx) {
+    popup::close(s, tx);
+    if let Some((note, _)) = here(s).filter(|x| x.1 >= Level::Comment) { begin(s, Comment { note, ..Comment::default() }, tx) }
+}
+
+fn begin(s: &mut App, about: Comment, tx: &mut Tx) {
     let spot = find(s, &about);
     editor::let_go(s);
     s.remarks.open = Some(Open { root: None, about, edit: ui::typing(""), changing: None, spot, pick: 0, quiet: None, rect: None });
     place(s, tx);
     tx.focus_when_shown("say", false);
-    true
 }
 
 /// The selected words, and what is needed to find them again. Of more than one line, those of the first.
@@ -443,17 +455,25 @@ fn remove(s: &mut App, id: u64, tx: &mut Tx) {
 
 // Drawing.
 
-/// The button in the bar, while there is something to read.
+/// The button is in the bar where others read the note too, and wherever there is a comment.
+fn shown(s: &App) -> bool {
+    let Some((note, may)) = here(s) else { return false };
+    let ours = s.canvas_here().is_none() && may >= Level::Comment && s.can_sync() && s.open.as_ref().is_some_and(|h| h.space.is_some());
+    // In the smallest window it waits until there is something to read.
+    let room = s.phone.get() || s.peek.is_some() || s.pane.get() == 0.0 || s.pane.get() >= 360.0;
+    ours && room || s.remarks.open.as_ref().is_some_and(|o| o.about.whole()) || threads(s, note).next().is_some()
+}
+
+/// The button in the bar.
 pub fn button(s: &App, t: Theme) -> Option<El> {
-    let (note, _) = here(s)?;
+    let (note, _) = here(s).filter(|_| shown(s))?;
     let n = threads(s, note).filter(|c| !c.done()).count();
-    if n == 0 && threads(s, note).next().is_none() {
-        return None;
-    }
-    let b = row().key("remarks-open").h(t.tall(30.0)).px(7.0).gap(5.0).radius(8.0).items_center().hover_fill(t.wash).press_fill(t.chosen).role("button").label("Comments").help("Comments")
+    let none = threads(s, note).next().is_none();
+    let b = row().key("remarks-open").h(t.tall(30.0)).min_w(t.tall(30.0)).justify_center().px(7.0).gap(5.0).radius(8.0).items_center().hover_fill(t.wash).press_fill(t.chosen).role("button").label("Comments").help("Comments")
         .focusable(true).focus_ring(2.0, 0.0, t.ink).preserve_focus_on_press(true)
         .child(icon(&icons::COMMENT, 17.0).color(t.soft)).children((n > 0).then(|| text(n.to_string()).font(theme::UI_SMALL).color(t.soft)));
-    Some(list::lit(b, matches!(s.menu, Some(popup::Menu::Remarks { .. })), t).on_press(|s: &mut App, tx: &mut Tx| {
+    Some(list::lit(b, matches!(s.menu, Some(popup::Menu::Remarks { .. })), t).on_press(move |s: &mut App, tx: &mut Tx| {
+        if none { return on_all(s, tx) }
         shut(s);
         popup::open(s, popup::Menu::Remarks { at: popup::At::Key("remarks-open".into()) }, tx);
     }))
@@ -461,12 +481,13 @@ pub fn button(s: &App, t: Theme) -> Option<El> {
 
 /// How much of the bar that takes.
 pub fn width(s: &App) -> f32 {
-    if here(s).is_some_and(|x| threads(s, x.0).next().is_some()) { 46.0 } else { 0.0 }
+    if shown(s) { 46.0 } else { 0.0 }
 }
 
 /// Every thread, the open ones first.
 pub fn menu(s: &App, t: Theme) -> El {
-    let note = here(s).map_or(0, |x| x.0);
+    let (note, may) = here(s).unwrap_or((0, Level::Read));
+    let more = may >= Level::Comment && s.canvas_here().is_none();
     let (done, new): (Vec<&Comment>, Vec<&Comment>) = threads(s, note).partition(|c| c.done());
     let one = |c: &&Comment| {
         let id = c.id;
@@ -487,6 +508,7 @@ pub fn menu(s: &App, t: Theme) -> El {
         .child(col().key("threads").w_full().max_h(420.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(new.iter().map(one).collect::<Vec<_>>())
             .children(both.then(|| menu::line(t)))
             .children((!done.is_empty()).then(|| head("Resolved"))).children(done.iter().map(one).collect::<Vec<_>>())))
+        .children(more.then(|| ui::outline(t, "remark-all", "Comment on this note").w_full().h(t.tall(34.0)).mt(6.0).on_press(on_all)))
 }
 
 fn name(s: &App, c: &Comment) -> String {
@@ -527,8 +549,9 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let (_, may) = here(s)?;
     let root = o.root.and_then(|r| s.sync.comments.iter().find(|c| c.id == r));
     let rest = root.map(|r| answers(s, r.id)).unwrap_or_default();
+    let asks = match root { Some(_) => "Reply", None if o.about.whole() => "Comment on this note", None => "Add a comment" };
     let field = text_input(&o.edit, theme::UI).key("say").grow(1.0).min_w(0.0).max_h(160.0).py(if t.phone { 11.0 } else { 7.0 }).color(t.ink).caret(t.accent, t.selection)
-        .placeholder(if root.is_some() { "Reply" } else { "Add a comment" }, t.soft).label(if root.is_some() { "Reply" } else { "Add a comment" })
+        .placeholder(asks, t.soft).label(asks)
         .on_edit_opt(|s: &mut App| s.remarks.open.as_mut().map(|o| &mut o.edit))
         .on_input_key(|s: &mut App, ev, tx| key(s, &ev.key, tx))
         .on_submit(send);
@@ -549,7 +572,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let room = o.rect.filter(|_| o.about.thing().is_none()).map_or(win.1 - 100.0, |r| r[1].max(win.1 - r[1] - r[3]));
     let all = root.map(|r| col().key("say-all").w_full().max_h(t.most((room - 160.0).clamp(60.0, 340.0))).scroll(rune::ScrollSpec { stick_bottom: true })
         .child(col().w_full().gap(12.0).child(said(s, t, r, rest.is_empty(), may)).children(rest.iter().map(|c| said(s, t, c, true, may)).collect::<Vec<_>>())));
-    let lost = root.is_some_and(|r| r.thing().is_none() && o.spot.is_none() || r.thing().is_some_and(|x| s.stage().is_none_or(|(_, _, g)| g.place(x).is_none())));
+    let lost = root.is_some_and(|r| r.thing().is_none() && o.spot.is_none() && !r.whole() || r.thing().is_some_and(|x| s.stage().is_none_or(|(_, _, g)| g.place(x).is_none())));
     let body = menu::sheet(t).key("remark").w(W).px(14.0).py(14.0).gap(12.0).role("dialog").label("Comment")
         .children(lost.then(|| text(format!("The words it was about are gone: \u{201c}{}\u{201d}", o.about.words())).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
         .children(all)
