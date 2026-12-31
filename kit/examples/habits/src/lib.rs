@@ -253,7 +253,7 @@ impl Habits {
         let name = if d == today { "Today".to_owned() } else if d == today - 1 { "Yesterday".into() } else { d.weekday_name().to_owned() };
         let turn = |sign: &str, says: &str, on: &str, may: bool| row([icon(sign).size(18.0).color(if may { "ink" } else { "line" })]).align("center").width(36.0).height(36.0).radius(9.0).label(says).key(on).when(may, |p| p.on(on));
         let title = row([
-            column([text(name).size(if wide { 28.0 } else { 24.0 }).weight(700), small(format!("{}, {words}", d.short()))]).gap(2.0).grow(1.0),
+            column([text(name).size(if wide { 28.0 } else { 24.0 }).weight(700), small(format!("{}, {words}", d.short())).wrap()]).gap(2.0).grow(1.0),
             row([turn("back", "The day before", "ago 1", true), turn("chev", "The day after", "ago -1", self.ago > 0)]).gap(2.0),
         ]).gap(8.0);
         // The week that ends with today, or the one around the day.
@@ -291,7 +291,7 @@ impl Habits {
                 let on = *i == h.icon;
                 row([icon(i).size(18.0).color(if on { "paper" } else { "ink" })]).align("center").width(36.0).height(36.0).radius(10.0).fill(if on { h.color.as_str() } else { "paper" }).label(format!("{i}{}", if on { ", chosen" } else { "" })).key(format!("i-{i}")).on(format!("icon {i} {}", h.id))
             })).gap(6.0).wrap()),
-            row([small(format!("The longest row was {}.", self.how_long(self.best(today, h), h))).wrap().grow(1.0), button("Remove").on(format!("remove {}", h.id)), button("Close").on("close")]).gap(8.0).wrap(),
+            row([small(format!("The most in a row was {}.", self.how_long(self.best(today, h), h))).wrap().grow(1.0), button("Remove").on(format!("remove {}", h.id)), button("Close").on("close")]).gap(8.0).wrap(),
         ]).gap(18.0).pad(18.0).radius(16.0).fill("wash").key(format!("e-{}", h.id))
     }
 
@@ -328,16 +328,16 @@ impl Habits {
         let month = |h: &Habit| self.days.range(today - 29..=today).filter(|d| d.1.contains(&h.id)).count() as i32;
         let numbers = match one {
             Some(h) => [
-                number(format!("{}%", self.strength(today, h)), "strength", "It grows each time you do it, and one missed day takes only a little"),
-                number(self.how_long(self.row(today, h), h), "in a row now", ""), number(self.how_long(self.best(today, h), h), "longest row", ""), number(many(month(h), "time", "times"), "in 30 days", ""),
+                number(format!("{}%", self.strength(today, h)), "done lately", "The last weeks count the most, so one missed day takes only a little"),
+                number(self.how_long(self.row(today, h), h), "in a row now", ""), number(self.how_long(self.best(today, h), h), "most in a row", ""), number(many(month(h), "time", "times"), "in 30 days", ""),
             ],
             None => {
                 let strong = if self.all.is_empty() { 0 } else { self.all.iter().map(|h| self.strength(today, h)).sum::<i32>() / self.all.len() as i32 };
                 let whole = |d: Day| { let of = self.of_day(d); !of.is_empty() && of.iter().all(|h| self.done(d, &h.id)) };
                 let best = self.all.iter().map(|h| (self.row(today, h), h)).filter(|x| x.1.week == 7).max_by_key(|x| x.0);
                 [
-                    number(format!("{strong}%"), "strength", "It grows each time you do something, and one missed day takes only a little"), number(many((0..30).filter(|i| whole(today - *i)).count() as i32, "day", "days"), "with all of it, of 30", ""),
-                    number(many(best.map_or(0, |b| b.0), "day", "days"), "longest row now", ""), number(self.all.iter().map(month).sum::<i32>().to_string(), "times in 30 days", ""),
+                    number(format!("{strong}%"), "done lately", "The last weeks count the most, so one missed day takes only a little"), number(many((0..30).filter(|i| whole(today - *i)).count() as i32, "day", "days"), "everything done, in 30 days", ""),
+                    number(many(best.map_or(0, |b| b.0), "day", "days"), "most in a row now", ""), number(self.all.iter().map(month).sum::<i32>().to_string(), "times in 30 days", ""),
                 ]
             }
         };
@@ -387,7 +387,7 @@ impl Plugin for Habits {
 
     fn draw(&self, app: &App) -> Piece {
         let (today, block) = (app.today(), app.block().is_some());
-        let back = self.gone.as_ref().filter(|_| !block).map(|h| row([text(format!("{} is removed", h.name)).lines(1).grow(1.0), button("Bring it back").on("back")]).gap(10.0).pads(8.0, 14.0).radius(12.0).fill("wash").key("gone"));
+        let back = self.gone.as_ref().filter(|_| !block).map(|h| row([text(format!("{} is removed", h.name)).lines(1).grow(1.0), button("Undo").on("back")]).gap(10.0).pads(8.0, 14.0).radius(12.0).fill("wash").key("gone"));
         let new = || row([field("new", "Read for ten minutes").on("add").focus().grow(1.0), button("Add").strong().on("add"), button("Done").on("close")]).gap(8.0);
         if self.all.is_empty() && !(self.adds && !block) { return column(back.into_iter().chain([self.begin(app)])).gap(16.0) }
         if block { return self.block(app) }

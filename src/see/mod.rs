@@ -116,7 +116,7 @@ pub fn show(s: &mut App, name: &str, bytes: Vec<u8>) {
 pub fn show_paper(s: &mut App, name: &str, paper: Box<dyn pages::Paper>) {
     show(s, name, Vec::new());
     let wake = s.saver.waker();
-    if let Some(w) = of_mut(s) { (w.coming, w.what) = (None, What::Pages(Pages::new(paper, wake))) }
+    if let Some(w) = of_mut(s) { (w.coming, w.what, w.att.size) = (None, What::Pages(Pages::new(paper, wake)), 2_430_000) }
 }
 
 fn of(s: &App) -> Option<&See> {

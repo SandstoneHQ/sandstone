@@ -627,7 +627,7 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     let out = mm != m;
     let line = |n: usize| bars[n][i as usize];
     let Room { some, lines, shown, left } = Room::of(all, d, i, h, bars);
-    let space = Space::of(&some, d, h - 38.0 - lines as f32 * ENTRY);
+    let space = Space::of(&some, d, w, h - 38.0 - lines as f32 * ENTRY);
     let words = when::day_words(d, today);
     // The first of another month says which one it is.
     let named = out && (n == 1 || d == sheet.weeks().0);
@@ -704,6 +704,9 @@ fn bar_name(s: &App, t: Theme, x: Item, d: i64, (left, top, w): (f32, f32, f32),
         .child(text(x.name()).font(if note { theme::UI_LABEL } else { theme::UI }).color(t.ink).grow(1.0).min_w(0.0).truncate())
 }
 
+/// In a day as wide as this the time stands before the name, on a full day and on an empty one. In a narrower one it is under it.
+const BESIDE: f32 = 130.0;
+
 /// How much of the things on a day fits in it.
 #[derive(Clone, Copy, PartialEq)]
 enum Space {
@@ -716,8 +719,9 @@ enum Space {
 }
 
 impl Space {
-    fn of(some: &[Item], d: i64, room: f32) -> Space {
-        let times = some.iter().filter(|x| x.minute(d).is_some()).count() as f32;
+    fn of(some: &[Item], d: i64, w: f32, room: f32) -> Space {
+        // Where the time stands before the name, it takes no line.
+        let times = if w >= BESIDE { 0.0 } else { some.iter().filter(|x| x.minute(d).is_some()).count() as f32 };
         let n = some.len() as f32;
         if n * 67.0 + times * 17.0 <= room { Space::All(3) } else if n * 48.0 + times * 17.0 <= room { Space::All(2) } else if n * 28.0 + times * 17.0 <= room { Space::Two } else { Space::One }
     }
@@ -726,7 +730,12 @@ impl Space {
     fn words(self, t: Theme, name: El, time: Option<String>, w: f32) -> El {
         let time = time.map(|x| text(x).font(theme::UI_SMALL).color(t.ink).opacity(0.75));
         match self {
-            Space::One => row().grow(1.0).min_w(0.0).gap(6.0).items_center().children(time.filter(|_| w >= 172.0)).child(name.grow(1.0).min_w(0.0).truncate()),
+            Space::One => row().grow(1.0).min_w(0.0).gap(6.0).items_center().children(time.filter(|_| w >= BESIDE)).child(name.grow(1.0).min_w(0.0).truncate()),
+            _ if w >= BESIDE => {
+                let name = name.grow(1.0).min_w(0.0);
+                let name = if let Space::All(lines) = self { name.wrap().wrap_anywhere().max_lines(lines) } else { name.truncate() };
+                row().grow(1.0).min_w(0.0).py(2.0).gap(6.0).items_start().children(time.map(|x| el().pt(0.5).child(x))).child(name)
+            }
             Space::Two => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().truncate()).children(time),
             Space::All(lines) => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().wrap().wrap_anywhere().max_lines(lines)).children(time),
         }

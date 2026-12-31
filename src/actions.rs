@@ -70,7 +70,7 @@ pub static ALL: &[Action] = &[
     new(Everywhere, "go_end", "To the end", "shift+g", "end", None, |s, tx| walk::end(s, true, tx)),
     over(new(Everywhere, "go_back", "Back to where you were", BACK, "", None, way::back)),
     over(new(Everywhere, "go_forward", "Forward again", ON, "", None, way::on)),
-    over(new(Everywhere, "go_letters", "Letters on everything", "f", "", None, walk::letters)),
+    over(new(Everywhere, "go_letters", "Show a letter on each button", "f", "", None, walk::letters)),
     new(Everywhere, "go_inbox", "Go to Inbox", "g i", "", Some(&icons::INBOX), |s, _| go(s, Scope::Inbox)),
     new(Everywhere, "go_all", "Go to All notes", "g a", "", Some(&icons::NOTES), |s, _| go(s, Scope::All)),
     new(Everywhere, "go_trash", "Go to Trash", "g x", "", Some(&icons::TRASH), |s, _| go(s, Scope::Trash)),

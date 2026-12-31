@@ -407,6 +407,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TRASH-03 | One note | More, Delete forever, then another, then close the app | The next one opens. Both are gone after closing | `trash::one_goes_and_the_next_opens` |
 | TRASH-04 | Other notes | Look for it outside the Trash | It isn't there, and nothing outside the Trash can be deleted | `trash::a_note_outside_the_trash_is_never_deleted` |
 | TRASH-05 | After 30 days | Open the app with a note 31 days in the Trash and one 29 days | The first is gone, the second says 1 day left | `trash::after_thirty_days_they_go_by_themselves` `unit::trash::tests::days_are_counted_down` |
+| TRASH-06 | Which one is in the Trash, on a phone | Open a note that is in the Trash | Under its title it says In the Trash, 30 days left | `phone::a_note_in_the_trash_says_so_and_for_how_long` |
 
 ## Search
 
@@ -573,10 +574,10 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 
 | Code | Scenario | Steps | Expected | Checked by |
 |---|---|---|---|---|
-| PAST-01 | Look back | The clock in the bar, drag the line or use the arrow keys | The note as it was, what that version added in green, its date beside the line | `past::the_slider_goes_through_them` `window::older_versions` |
+| PAST-01 | Look back | The clock in the bar, drag the line or use the arrow keys | The note as it was, what that version added in green. The bar says from when it is, what green means, which one is the oldest, and when it is the note as it is now | `past::the_slider_goes_through_them` `window::older_versions` |
 | PAST-02 | Go back to one | Restore, then Undo in the message | The note is that version, and then as it was. Both stay as versions | `past::restoring_can_be_undone` |
-| PAST-03 | Only to read | Type, paste, delete, format and move lines in an older version | Nothing changes, and the note is as it was after Done | `past::an_older_version_cant_be_changed` |
-| PAST-04 | Just typed | Type and open the clock at once, then Done | The words are there and undo still goes back | `past::words_typed_just_before_are_there_after` |
+| PAST-03 | Only to read | Type, paste, delete, format and move lines in an older version | Nothing changes, and the note is as it was after Close | `past::an_older_version_cant_be_changed` |
+| PAST-04 | Just typed | Type and open the clock at once, then Close | The words are there and undo still goes back | `past::words_typed_just_before_are_there_after` |
 | PAST-05 | Another note | Open another note while looking | It opens to write in, and the first note is unchanged | `past::another_note_ends_it` |
 | PAST-06 | A new note | The clock in a note that has no versions | A message says so and the keyboard stays in the note | `past::a_new_note_has_none` |
 | PAST-07 | When one is kept | Write now and then, and for a long time | One every ten minutes, of what was there before | `past::one_is_kept_every_ten_minutes` |
@@ -729,6 +730,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-43 | A week on a phone | Open a full week, add something to today, go back to the month | It is a list of days that begins with today, and Month and Week stay on top of it | `weeks::on_a_phone_a_week_is_a_list` |
 | CAL-44 | Keys in Calendar | Press ], [ twice, T, M and W in a week | The next week, the one before this, this one, its month, and the week again | `weeks::keys_turn_a_month_into_a_week_and_go_on` |
 | CAL-45 | A tick on every colour | Look at the ticks beside the folders and Tasks in the calendar, in light and dark | Each one is seen, also on a light colour | `unit::theme::tests::a_tick_is_seen_on_every_colour` |
+| CAL-46 | The time before the name | A month on a wide screen with one thing on a day, with a long name, and with more than fit. Then make the window narrow | The time stands before the name on all of those days. In the narrow window it is under the name | `weeks::in_a_month_the_time_stands_before_the_name_on_full_and_empty_days` |
 | TASK-01 | Tick a task | In a note that is open and in one that isn't | It is ticked in the note. It stays in the list until the next time | `apps::a_task_is_ticked_in_its_note` `window::a_task_in_the_window` |
 | TASK-02 | Add a task | Write two, then one more with that note open | One note called My tasks has all three | `apps::a_task_without_a_note_goes_to_one_of_its_own` |
 | TASK-03 | Whose tasks | Choose a folder, delete a note | Only from that folder, never from the Trash | `apps::tasks_are_those_of_the_chosen_folder_and_never_from_the_trash` |

@@ -328,3 +328,29 @@ fn keys_turn_a_month_into_a_week_and_go_on() {
     settle(&mut p);
     assert!(week(&p, first));
 }
+
+#[test]
+fn in_a_month_the_time_stands_before_the_name_on_full_and_empty_days() {
+    // One thing on a day, two with a long name, and more than fit.
+    let all = [("Dentist", 0, 541, 0), ("Structural survey of the old roof", 1, 542, 0), ("Tea", 1, 603, 0),
+        ("One", 2, 544, 0), ("Two", 2, 605, 0), ("Three", 2, 666, 0), ("Four", 2, 727, 0), ("Five", 2, 788, 0), ("Six", 2, 849, 0), ("Seven", 2, 910, 0)];
+    let mut p = with(&all.map(|(n, d, m, l)| (n, d, Some(m), l)));
+    p.click("plug-calendar.sandstone-page:month");
+    settle(&mut p);
+    let text = |p: &Page, w: &str, near: Option<[f32; 4]>| p.rt.elements().into_iter().filter(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.to_string() == w)).map(|e| e.rect)
+        .find(|r| near.is_none_or(|n| (r[1] - n[1]).abs() < 4.0 && r[0] >= n[0] + n[2] && r[0] < n[0] + n[2] + 12.0));
+    let mut seen = 0;
+    for (name, _, minute, _) in all {
+        let Some(time) = text(&p, &when::clock(minute), None) else { continue };
+        assert!(text(&p, name, Some(time)).is_some(), "{name} isn't right after its time");
+        seen += 1;
+    }
+    // All of the first two days, and some of the full one.
+    assert!(seen >= 5, "only {seen} have a time");
+
+    // In a narrow day the words need the whole width, so there it is under them.
+    p.rt.set_viewport((1000.0, 900.0), 1.0);
+    settle(&mut p);
+    let (time, name) = (text(&p, &when::clock(541), None).expect("the time"), text(&p, "Dentist", None).expect("the name"));
+    assert!(time[1] > name[1] + 10.0 && (time[0] - name[0]).abs() < 4.0, "{time:?} {name:?}");
+}

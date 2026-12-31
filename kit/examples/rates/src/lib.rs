@@ -93,13 +93,13 @@ impl Plugin for Rates {
         let line = chart("line", self.days.iter().map(|d| d.0.short())).series(&format!("{} in {}", ALL[a], ALL[b]), self.days.iter().map(|d| d.1[b] / d.1[a])).set("high", if block { 110.0 } else { 220.0 });
         let old = (self.no.is_some()).then(|| row([small("These are the last ones we got.").grow(1.0), button("Try again").on("ask")]).gap(8.0));
         if block {
-            let edit = (!app.block_reads_only()).then(|| row([button("Turn around").on("turn")]));
+            let edit = (!app.block_reads_only()).then(|| row([button(format!("Swap {} and {}", ALL[a], ALL[b])).on("turn")]));
             return column([small(format!("1 {}", ALL[a])), result, how, line].into_iter().chain(edit)).gap(8.0).pad(14.0);
         }
         column([
             column([small("From"), self.choose("from", a)]).gap(6.0),
             column([small("To"), self.choose("to", b)]).gap(6.0),
-            row([field("amount", "1").value("100").live().width(150.0), text(ALL[a]).color("soft"), button("Turn around").on("turn")]).gap(10.0).across("center").wrap(),
+            row([field("amount", "1").value("100").live().width(150.0), text(ALL[a]).color("soft"), button(format!("Swap {} and {}", ALL[a], ALL[b])).on("turn")]).gap(10.0).across("center").wrap(),
             column([result, how]).gap(4.0),
             line,
         ].into_iter().chain(old)).gap(20.0)

@@ -400,7 +400,7 @@ fn actions(s: &App, t: Theme, w: f32) -> El {
             .child(row().w_full().pt(28.0).pb(10.0).gap(10.0).items_center().child(icon(logo, 22.0)).child(text(name).font(theme::UI_PART_SMALL).color(t.ink)).child(text(n.to_string()).font(theme::UI).color(t.soft)))
             .children(some.into_iter().map(|a| action(s, t, a, w)))
     };
-    col().w_full().child(about(t, "What an agent can do, where you let it. Add an app and its actions join the list."))
+    col().w_full().child(about(t, "What agents can do in the folders you allow. Each app you add has actions of its own."))
         .child(part(&logos::SANDSTONE, "Notes and folders", acts::ALL.iter().filter(|a| a.app.is_none() && !a.of_projects()).collect()))
         .child(part(&logos::SANDSTONE, "Projects and templates", acts::ALL.iter().filter(|a| a.of_projects()).collect()))
         .children(s.my_apps().map(|app| part(app.logo, app.name, acts::ALL.iter().filter(|a| a.app == Some(app.id)).collect())))

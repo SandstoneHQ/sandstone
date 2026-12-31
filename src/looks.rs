@@ -259,7 +259,7 @@ fn swatch(p: &Palette, small: bool) -> El {
 }
 
 fn follow(s: &App, t: Theme) -> El {
-    ui::switch(t, "follow", if t.phone { "Same as the phone" } else { "Follow this computer" }, s.prefs.mode == Mode::Auto, |s, _| {
+    ui::switch(t, "follow", if t.phone { "Same as the phone" } else { "Same as this computer" }, s.prefs.mode == Mode::Auto, |s, _| {
         s.set_prefs(|p, system| p.mode = match (p.mode, system) {
             (Mode::Auto, true) => Mode::Dark,
             (Mode::Auto, false) => Mode::Light,

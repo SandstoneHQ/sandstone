@@ -139,13 +139,13 @@ pub fn whose(s: &App, t: Theme) -> Option<El> {
     if let Some(f) = folder { all.push(("for-folder", "Folder", For::Folder(f))) }
     all.push(("for-note", "Note", For::Note(h.id)));
     let said = match now {
-        For::All => "On this device".to_owned(),
+        For::All => "All notes on this device".to_owned(),
         For::Space(_) => format!("Every note in {}", s.space_name(h.space)),
         For::Folder(f) => format!("Every note in {}", s.folder_name(Some(f))),
         For::Note(_) => "Only this note".into(),
     };
     let choices = all.into_iter().map(|(key, name, of)| ui::side(t, key, name, of == now, move |s: &mut App, _: &mut Tx| belongs(s, of)));
-    Some(col().w_full().gap(6.0).child(ui::label(t, "Size is for")).child(ui::sides(t, "What the size is for").children(choices)).child(ui::small(t, said).w_full().truncate()))
+    Some(col().w_full().gap(6.0).child(ui::label(t, "Use this size in")).child(ui::sides(t, "What the size is for").children(choices)).child(ui::small(t, said).w_full().truncate()))
 }
 
 #[cfg(test)]

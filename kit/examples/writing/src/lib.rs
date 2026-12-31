@@ -35,7 +35,7 @@ impl Writing {
 }
 
 fn number(n: usize, words: &str) -> Piece {
-    column([small(words), text(n.to_string()).size(28.0).weight(650)]).gap(2.0).pads(14.0, 16.0).radius(10.0).border("line").grow(1.0)
+    column([text(n.to_string()).size(28.0).weight(650), small(words).wrap()]).gap(2.0).pads(14.0, 16.0).radius(10.0).border("line").grow(1.0)
 }
 
 fn part(words: &str, p: Piece) -> Piece {
@@ -62,7 +62,7 @@ impl Plugin for Writing {
         let today = app.today();
         let since = |n: i32| self.notes.iter().filter(|x| day(x.created) > today - n).count();
         let wide = app.width() >= 620.0;
-        let numbers = row([number(self.notes.len(), "Notes"), number(since(7), if wide { "New in 7 days" } else { "7 days" }), number(since(30), if wide { "New in 30 days" } else { "30 days" })]).gap(if wide { 12.0 } else { 8.0 });
+        let numbers = row([number(self.notes.len(), if self.notes.len() == 1 { "note" } else { "notes" }), number(since(7), "new in 7 days"), number(since(30), "new in 30 days")]).gap(if wide { 12.0 } else { 8.0 }).across("stretch");
 
         // Twelve weeks, a square for each day.
         let from = today - (7 * 11 + today.weekday() as i32);
@@ -79,7 +79,7 @@ impl Plugin for Writing {
             row([]).width(20.0).height(20.0).radius(5.0).fill(&color).at((i / 7) as f32 * 24.0, (i % 7) as f32 * 24.0)
                 .tip(format!("{}: {}", d.short(), match n { 0 => "nothing".to_owned(), 1 => "1 note".into(), n => format!("{n} notes") }))
         });
-        let days = part("Days you wrote", column([layer(284.0, 164.0, squares).width(app.width().min(284.0)), small("Each square is a day, and the last twelve weeks are here. The stronger its colour, the more notes.").wrap()]).gap(10.0));
+        let days = part("Days you wrote", column([layer(284.0, 164.0, squares).width(app.width().min(284.0)), small("Each square is a day of the last twelve weeks. The more notes, the more it stands out.").wrap()]).gap(10.0));
 
         let folders = self.most(|n| vec![n.folder_name.as_str()]);
         let tags = self.most(|n| n.tags.iter().map(String::as_str).collect());
@@ -112,7 +112,7 @@ mod tests {
         let mut t = Test::<Writing>::new();
         for (id, folder, ago, tags) in [("a", "Work", 0, &["idea"][..]), ("b", "Work", 5, &["idea", "tax"]), ("c", "Home", 20, &[]), ("d", "Home", 200, &[])] { t.note(note(id, folder, ago, tags), "") }
         let w = t.words();
-        assert!(w.contains("Notes\n4") && w.contains("New in 7 days\n2") && w.contains("New in 30 days\n3"), "{w}");
+        assert!(w.contains("4\nnotes") && w.contains("2\nnew in 7 days") && w.contains("3\nnew in 30 days"), "{w}");
         assert!(w.contains("Folders") && w.contains("Tags"));
         t.width(340.0);
         assert!(t.says("Days you wrote"));

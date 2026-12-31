@@ -84,6 +84,11 @@ fn on_screen(p: &Page, key: &str) -> bool {
     p.rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
+/// Something on the screen begins with these words.
+fn says(p: &Page, words: &str) -> bool {
+    p.rt.elements().iter().any(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.to_string().starts_with(words)))
+}
+
 const NOW: [&str; 3] = ["The roof", "It leaks by the stair.", "Fixed."];
 
 #[test]
@@ -159,6 +164,7 @@ fn the_slider_goes_through_them() {
     look(&mut p);
     assert_eq!(words(&p), NOW);
     assert!(!on_screen(&p, "past-restore"), "this is the current one");
+    assert!(says(&p, "The note as it is now") && says(&p, "Move the slider left to see older versions"));
     p.key(Key::Left);
     settle(&mut p);
     assert_eq!(words(&p), ["Roof", "It leaks by the stair.", "Call Vesna."]);
@@ -166,9 +172,11 @@ fn the_slider_goes_through_them() {
     assert_eq!(new.len(), 1);
     assert_eq!(&p.rt.state.doc.blocks()[1].edit.text[new[&2].clone()], "leaks by the stair.");
     assert!(on_screen(&p, "past-restore"));
+    assert!(says(&p, "Version from ") && says(&p, "What was added then is green"));
     p.key(Key::Home);
     settle(&mut p);
     assert_eq!(words(&p), ["Roof", "It leaks."]);
+    assert!(says(&p, "This is the oldest one"));
     p.key(Key::Left).key(Key::Right).key(Key::Right).key(Key::Left);
     settle(&mut p);
     assert_eq!(words(&p), ["Roof", "It leaks.", "Call Vesna."], "the last one asked for");

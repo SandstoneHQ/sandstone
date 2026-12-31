@@ -282,6 +282,20 @@ fn a_note_moved_to_the_trash_goes_off_the_screen() {
 }
 
 #[test]
+fn a_note_in_the_trash_says_so_and_for_how_long() {
+    let mut p = phone(sample::app());
+    tap(&mut p, "side-all");
+    tap(&mut p, "n1");
+    tap(&mut p, "more");
+    tap(&mut p, "m-trash");
+    p.rt.update(|s, _| s.go(Scope::Trash));
+    p.wait(0.8);
+    tap(&mut p, "n1");
+    assert!(p.rt.state.open.as_ref().is_some_and(|h| h.id == 1 && h.trashed.is_some()));
+    assert!(p.rt.elements().iter().any(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.to_string() == "In the Trash, 30 days left")), "it says that it is in the Trash");
+}
+
+#[test]
 fn the_keyboard_leaves_room_for_the_line_and_the_tools() {
     let mut p = phone(sample::app());
     tap(&mut p, "last1");
