@@ -53,7 +53,47 @@ fn folders_show_what_is_in_them_and_below() {
     assert!(listed(&p).is_empty() && on_screen(&p, "empty-new"));
     p.click("side-inbox");
     assert_eq!(listed(&p), ["[This month]", "Coffee machine settings", "[Earlier]", "Library books"]);
-    assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Design brief", "the open note stays open");
+}
+
+/// Beside the list of a folder is a note of that folder, and never one from somewhere else that somebody would write into by mistake.
+#[test]
+fn a_folder_shows_a_note_that_is_in_it() {
+    let mut p = open();
+    let on_page = |p: &Page| p.rt.state.open.as_ref().map(|h| h.title.clone());
+    let mut press = |p: &mut Page, key: &str| { p.click(key); settle(p) };
+    press(&mut p, "folder1");
+    assert_eq!(on_page(&p).as_deref(), Some("Design brief"), "it is in there, so it stays");
+    press(&mut p, "side-inbox");
+    assert_eq!(on_page(&p).as_deref(), Some("Coffee machine settings"));
+    press(&mut p, "fold4");
+    assert_eq!(on_page(&p).as_deref(), Some("Coffee machine settings"), "the arrow only opens the folder");
+    press(&mut p, "folder6");
+    assert_eq!(on_page(&p), None);
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("No note is open")));
+    // Nothing that is typed goes anywhere.
+    let words = |p: &Page| p.rt.state.notes.iter().map(|h| format!("{} {}", h.title, h.preview)).collect::<Vec<_>>();
+    let was = words(&p);
+    p.typed("lost");
+    settle(&mut p);
+    assert_eq!(words(&p), was);
+    p.click("empty-new");
+    settle(&mut p);
+    assert_eq!(p.rt.state.open.as_ref().unwrap().folder, Some(6), "a new one is in that folder");
+    // Everything, where the open one is too.
+    press(&mut p, "side-all");
+    assert_eq!(p.rt.state.open.as_ref().unwrap().folder, Some(6));
+}
+
+/// Going back leads to the note that was open before the folder was chosen.
+#[test]
+fn back_from_a_folder_leads_to_the_note_from_before() {
+    let mut p = open();
+    p.click("side-inbox");
+    settle(&mut p);
+    assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Coffee machine settings");
+    assert!(p.rt.update(|s, tx| { sandstone::way::back(s, tx); }) == ());
+    settle(&mut p);
+    assert_eq!((p.rt.state.open.as_ref().unwrap().title.as_str(), p.rt.state.scope), ("Design brief", Scope::All));
 }
 
 #[test]

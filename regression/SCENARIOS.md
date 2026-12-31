@@ -58,6 +58,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | SAVE-14 | A new notes file on a slow disk | Make one, and look at how it is written from then on | Its tables are made without waiting for the disk at each of more than twenty steps, so the window comes soon. After that every write waits until it is kept | `unit::store::tests::a_new_file_is_made_quickly_and_then_waits_for_the_disk` |
 | SAVE-15 | Write while another note is on its way | Press another note, and write in the one that is still on the page before it is there, then go back | What was written is in the first note, and not in the other | `saving::what_is_written_while_another_note_comes_is_kept` |
 | SAVE-16 | Opened while the last one still writes | Close it on a disk that takes ten seconds for a write, and open it at once, as an update does | It opens with all notes and the last words. It never opens empty | `saving::it_waits_for_the_one_that_is_still_closing` |
+| SAVE-17 | Previews from before 1.1.20 | Open notes that 1.1.19 left behind, with two tasks under each other | The card and the list have a comma between them at once. No note counts as edited and nothing is sent to other devices | `saving::the_first_words_of_notes_from_before_are_made_again` |
 
 ## Writing
 
@@ -146,6 +147,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-26 | Every note of the list | Press a note, Ctrl or Cmd and A, then Delete, then Undo. The same key while writing | All of the list is chosen and goes to the Trash with one Undo. While writing it chooses the words | `library::every_note_of_the_list_is_chosen_with_the_keyboard` |
 | LIB-27 | A thousand notes at once | Choose 1,300 notes and delete them | They are in the Trash at once, and written down | `library::a_thousand_notes_go_to_the_trash_at_once` |
 | LIB-28 | The top of a note | Scroll far down in a long note, open another long one, and go back | Each opens at its title | `library::a_note_opens_at_its_top_wherever_the_last_one_was` |
+| LIB-29 | A folder shows a note that is in it | Choose a folder that has the open note, the Inbox, an empty folder, and All notes. Type with the empty one chosen, then press New note | The open note stays when it is in there. Else the first of the list opens. Beside an empty one it says that no note is open, and nothing that is typed goes into another note. The new note is in that folder | `library::a_folder_shows_a_note_that_is_in_it` |
+| LIB-30 | Back from a folder | Choose the Inbox while another note is open, then go back | The note and the list from before are there | `library::back_from_a_folder_leads_to_the_note_from_before` |
 
 ## Moving folders
 
@@ -570,6 +573,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TABLE-16 | Anything, in any order | 4 times 2,500 random edits | Every table stays whole, the caret is never lost, and undo returns to the start | `tables::random_editing_never_breaks_a_table` |
 | TABLE-17 | Headings on the left | The dots beside a row, Headings on the left, add a row above, undo, copy, and back | The first column has the headings and is as wide as its words. As Markdown the row at the top is empty | `tables::headings_go_to_the_left_and_back` |
 | TABLE-18 | Facts at the top of a card | A note with facts and words under them, and one with facts only | The list shows the words, and the facts without their names when there are none. A long address goes on in the next line | `tables::facts_leave_the_preview_to_the_words_under_them` |
+| TABLE-19 | The preview of a note with several lines | A note with tasks, with a heading and text, and with one line. Look at its card and its line in the list | Items of a list have a comma between them. A heading or a line that ends without a mark gets a full stop. One line alone gets nothing | `tables::a_preview_tells_the_lines_of_a_note_apart` |
 
 ## Older versions
 
@@ -625,7 +629,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | BRING-03 | From Notion | Import the .zip with zips in it | Pages in pages are folders, databases are folders with their board, properties are tags, dates and columns, links lead to notes | `moving::a_notion_export_keeps_its_pages_and_boards` |
 | BRING-04 | From Obsidian | Choose a vault | Links in double brackets lead to notes, pictures show, tags in the words count, a file that no note shows is a note in the folder where it was, and empty folders come too. The vault itself stays as it was | `moving::an_obsidian_vault_keeps_links_tags_and_pictures` |
 | BRING-05 | Markdown files | Import a file with every kind of formatting, and links that could run something | It reads as it was meant. Links to scripts and files are only words | `moving::markdown_files_are_read_as_people_write_them` |
-| BRING-06 | Undo, and twice | Import, import again, Undo | The second takes the place of the first, whose notes are in the Trash. Undo brings the first back as it was, also on the disk | `moving::an_import_can_be_undone_and_done_twice` |
+| BRING-06 | Undo, and twice | Import, import again, Undo | The second takes the place of the first, whose notes are in the Trash. A note that came is on the page after it. Undo brings the first back as it was, also on the disk, and shows a note that is there | `moving::an_import_can_be_undone_and_done_twice` |
 | BRING-07 | Stop | Import 3,000 notes and press Stop | Nothing is left of it | `moving::stopping_an_import_leaves_nothing` |
 | BRING-08 | The wrong file | Choose a file with no notes, and a broken .zip | It says what is wrong and what to choose, and makes no folder | `moving::a_wrong_file_says_what_to_do` |
 | BRING-09 | From Apple Notes | On a Mac, press Apple Notes | Folders, pictures and dates are there, and locked notes are named as left out | `apple::apple_notes_come_with_folders_and_pictures` `apple::child_reads_apple_notes` |
@@ -636,7 +640,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | BRING-14 | Again after the folder was removed | Import a vault, remove its folder and another one but keep the notes, import again, Undo | One tree as in the vault, no folders left over, and a folder of their own stays. Undo gives back what was there. The same for an import by an older version | `moving::an_import_again_cleans_up_folders_that_were_scattered` |
 | BRING-15 | Again after changes | Write in a note that came, pin one, move one to another folder, colour a folder, change one in the vault, import again | The one that was written in stays beside the new one. The pin, the other folder and the colour stay, and what is new in the vault is there | `moving::an_import_again_keeps_what_was_changed_here` |
 | BRING-16 | Another vault | Import two vaults that both have a note called the same | Each has a folder of its own and nothing goes to the Trash | `moving::another_vault_leaves_the_first_alone` |
-| BRING-17 | How far it is | Import 2,500 notes and close the window | The bar, the number and the percent go on in the sidebar, and a press opens the window again. At the end it says what came | `moving::an_import_shows_how_far_it_is` |
+| BRING-17 | How far it is | Import 2,500 notes and close the window | The bar, the number and the percent go on in the sidebar, and a press opens the window again. At the end it says what came, and the note and the list on the page stay | `moving::an_import_shows_how_far_it_is` |
 | BRING-18 | Where importing is | Press the name of the space at the top left, then Import notes | The window for importing opens | `spaces::importing_is_in_the_menu_at_the_top` |
 | BRING-19 | How the file is made | Import notes, then Notion, Back, then Evernote. Choose a file and cancel | It says where to press in the other app before it asks for the file. Cancel leaves the steps there | `moving::the_steps_in_the_other_app_come_first` |
 | BRING-20 | Relations of Notion | Import a database whose pages name pages of another one, also with brackets in a name, and one that wasn't exported | The names are links to those notes, and the last one to Notion | `moving::relations_of_notion_are_links` |

@@ -668,7 +668,7 @@ pub fn vendors(s: &mut App) {
         (981, "Call about the arch", "Mila and Jonas", Some(-4), vec![named(Kind::Text, "", 970, "Rosa Bloom", " says ranunculus hold better in the heat, and the arch needs two people to carry."), named(task(2), "Send ", 970, "Rosa Bloom", " the size of the barn door")]),
         (982, "Vendors we liked", "Eva and Luka", None, vec![named(Kind::Bullet(0), "", 970, "Rosa Bloom", ", on time and calm"), named(Kind::Bullet(0), "", 973, "The Harbour Quartet", ", plays outside if it is dry"), named(task(11), "Ask ", 970, "Rosa Bloom", " about September")]),
     ] {
-        let preview = blocks.iter().map(|d: &Data| d.text.as_str()).collect::<Vec<_>>().join(" ");
+        let preview = crate::doc::preview(std::iter::once((Kind::Title, name)).chain(blocks.iter().map(|d: &Data| (d.kind, d.text.as_str()))));
         put(s, Head { id, title: name.into(), preview, created: now, edited: now - (id as i64 - 979) * 5000, space, folder: at(s, folder), date: date.map(|d| Date { day: i64::from(today + d), minute: None }), ..Head::default() }, blocks);
     }
     s.notes.sort_by_key(|h| std::cmp::Reverse(h.edited));

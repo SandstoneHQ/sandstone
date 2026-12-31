@@ -375,6 +375,26 @@ fn notes_from_the_first_version_are_kept() {
     }
 }
 
+/// The first words of a note stood behind each other without anything between them until 1.1.19. They are made again once, and nothing goes to
+/// the other devices for that.
+#[test]
+fn the_first_words_of_notes_from_before_are_made_again() {
+    let dir = Dir::new("previews");
+    let todo = |w: &str| Data::new(Kind::Todo { done: false, level: 0, plan: sandstone::plan::Plan::NONE }, w);
+    sample::fill(&mut Sqlite::open(&dir.db()).unwrap(), vec![vec![Data::new(Kind::Title, "Lists"), todo("Charge the laser"), todo("Ask about the back door")], vec![Data::new(Kind::Title, "One"), text("One line")]]);
+    let raw = || rusqlite::Connection::open(dir.db()).unwrap();
+    let changed = || raw().query_row("SELECT count(*) FROM changed", [], |r| r.get::<_, i64>(0)).unwrap();
+    let now = || { let mut x = Sqlite::open(&dir.db()).unwrap().list().unwrap(); x.sort_by_key(|h| h.id); x.into_iter().map(|h| (h.preview, h.edited)).collect::<Vec<_>>() };
+    let (was, before) = (now(), changed());
+    assert_eq!(was[0].0, "Charge the laser, Ask about the back door");
+    raw().execute_batch("UPDATE notes SET preview = 'Charge the laser Ask about the back door' WHERE id = 1; DELETE FROM settings WHERE key = 'previews'").unwrap();
+    assert_eq!(now(), was, "they are as if they had been written today, and were not edited");
+    assert_eq!(changed(), before, "nothing of it is sent");
+    // Only once.
+    raw().execute_batch("UPDATE notes SET preview = 'x' WHERE id = 1").unwrap();
+    assert_eq!(now()[0].0, "x");
+}
+
 #[test]
 fn a_newer_format_is_left_alone() {
     let dir = Dir::new("newer");

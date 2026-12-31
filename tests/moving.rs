@@ -539,8 +539,9 @@ fn an_import_can_be_undone_and_done_twice() {
     let mut p = with(store);
     bring(&mut p, MARKDOWN, &[&at.0]);
     assert_eq!(p.rt.state.notes.len(), 3);
-    // What was being read is still open.
-    assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Title");
+    // They waited for it, so they see what came: the list of the import and a note in it.
+    let open = |p: &mut Page| { assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60))); p.frames(3); p.rt.state.open.as_ref().unwrap().title.clone() };
+    assert_ne!(open(&mut p), "Title");
     let (first, tree) = (live(&p), places(&p));
     bring(&mut p, MARKDOWN, &[&at.0]);
     assert!(left(&p).iter().any(|t| t == "The 2 notes from last time are in Trash"), "{:?}", left(&p));
@@ -553,6 +554,8 @@ fn an_import_can_be_undone_and_done_twice() {
     p.frames(3);
     assert_eq!((live(&p), places(&p)), (first, tree));
     assert_eq!(on_disk(&p, &db), (3, 3));
+    let shown = open(&mut p);
+    assert!(p.rt.state.notes.iter().any(|h| h.trashed.is_none() && h.title == shown), "a note that is there is on the page, and not {shown}");
     p.click("search");
 }
 
@@ -705,6 +708,10 @@ fn an_import_shows_how_far_it_is() {
     p.frames(3);
     assert!(p.rt.find("bringing").is_none());
     assert!(p.rt.state.toast.as_ref().unwrap().words.starts_with("2,500 notes are in"));
+    // They went on with something else meanwhile, and stay there.
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+    p.frames(3);
+    assert_eq!((p.rt.state.open.as_ref().unwrap().title.as_str(), p.rt.state.scope), ("Title", sandstone::library::Scope::All));
 }
 
 #[test]

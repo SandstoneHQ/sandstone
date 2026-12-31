@@ -401,7 +401,7 @@ fn edit(s: &mut App, tx: &mut Tx) {
     s.over = None;
     match p {
         Pick::Ready(_) => {}
-        Pick::Note(id) => { if let Some(f) = s.note(id).and_then(|h| h.folder) { s.go(Scope::Folder(f)) } s.read_note(id, tx) }
+        Pick::Note(id) => { if let Some(f) = s.note(id).and_then(|h| h.folder) { s.look_in(Scope::Folder(f)) } s.read_note(id, tx) }
         Pick::Folder(id) => s.go(Scope::Folder(id)),
     }
 }

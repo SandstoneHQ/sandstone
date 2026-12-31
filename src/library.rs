@@ -306,13 +306,23 @@ impl App {
     pub fn go(&mut self, scope: Scope) {
         let project = matches!(scope, Scope::Folder(id) if self.is_project(id) && self.apps.page != crate::apps::Page::Project(id));
         if project || !self.notes_page() { crate::way::leave(self, true, &mut Tx::default()) }
-        crate::way::as_one(self, |s| {
+        let show = |s: &mut App| {
             s.step(Stop::List(scope));
             s.look_in(scope);
             if let Scope::Folder(id) = scope && s.is_project(id) {
                 if s.phone.get() { s.ask_projects() } else { crate::project::show(s, id) }
             }
-        });
+            s.show_one_of_these();
+        };
+        if project { crate::way::as_one(self, show) } else { crate::way::to_list(self, show) }
+    }
+
+    /// Beside a list is a note that is in it: the one that is open, or else the first. With one from somewhere else there, somebody would write
+    /// into that, and couldn't tell what is in the folder they chose.
+    fn show_one_of_these(&mut self) {
+        if self.phone.get() || !self.notes_page() { return }
+        let open = self.chosen();
+        if open.is_none() || !self.rows.iter().any(|r| matches!(r, Row::Note(i) if Some(self.notes[*i].id) == open)) { self.show_first() }
     }
 
     /// Shows it in the list, wherever that is.

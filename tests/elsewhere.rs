@@ -116,7 +116,8 @@ fn home() -> PathBuf {
 
 /// The app goes on until the agent has its answer.
 fn end(all: &mut [&mut Device], a: &Receiver<Result<String, String>>) -> Result<String, String> {
-    let end = Instant::now() + Duration::from_secs(40);
+    // Longer than the client waits for the notes to arrive, so that it says itself what was missing.
+    let end = Instant::now() + Duration::from_secs(60);
     loop {
         all.iter_mut().for_each(|d| d.step());
         if let Ok(x) = a.try_recv() {

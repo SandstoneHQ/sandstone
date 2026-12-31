@@ -350,6 +350,10 @@ fn why(e: rusqlite::Error) -> String {
 /// How long to wait for a slow disk before saying that it doesn't work.
 pub const PATIENCE: Duration = Duration::from_secs(60);
 
+/// The setting that says how the first words of the notes were made. Another way of making them gets the next number.
+const PREVIEWS: &str = "previews";
+const PREVIEWS_NOW: &str = "2";
+
 impl Sqlite {
     pub fn open(path: &Path) -> Result<Sqlite> {
         if let Some(dir) = path.parent() {
@@ -635,7 +639,26 @@ impl Sqlite {
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
         db.execute_batch("PRAGMA synchronous = FULL").map_err(why)?;
-        Ok(Sqlite { db, state: book::State::default(), drawings: None })
+        let mut s = Sqlite { db, state: book::State::default(), drawings: None };
+        s.first_words()?;
+        Ok(s)
+    }
+
+    /// The first words of every note are written again, once, when this version makes them in another way than the one before.
+    fn first_words(&mut self) -> Result<()> {
+        if self.setting(PREVIEWS)?.is_some_and(|v| v == PREVIEWS_NOW) { return Ok(()) }
+        let all: Vec<(i64, String)> = self.db.prepare("SELECT id, preview FROM notes").and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).and_then(Iterator::collect)).map_err(why)?;
+        let mut new = Vec::new();
+        for (id, was) in all {
+            let mut lines = self.load(id as u64)?;
+            lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let now = crate::doc::preview(lines.iter().map(|l| (l.0.kind, l.0.text.as_str())));
+            if !lines.is_empty() && now != was { new.push((id, now)) }
+        }
+        let t = self.db.unchecked_transaction().map_err(why)?;
+        for (id, now) in new { t.prepare_cached("UPDATE notes SET preview = ?2 WHERE id = ?1").and_then(|mut q| q.execute(params![id, now])).map_err(why)?; }
+        t.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2", [PREVIEWS, PREVIEWS_NOW]).map_err(why)?;
+        t.commit().map_err(why)
     }
 }
 

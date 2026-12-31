@@ -53,7 +53,37 @@ pub enum Kind {
     Cell(Cell),
 }
 
+/// The first words under the title of a note, of all its lines. A list of facts says little in a line, so what is written under it comes
+/// first, and without any the facts themselves, not what they are called.
+pub fn preview<'a>(all: impl Iterator<Item = (Kind, &'a str)>) -> String {
+    let all: Vec<_> = all.skip(1).collect();
+    let fact = |k: Kind| matches!(k, Kind::Cell(c) if c.side);
+    if !all.iter().any(|x| fact(x.0)) { return first_words(all.iter()) }
+    let out = first_words(all.iter().filter(|x| !fact(x.0) && !matches!(x.0, Kind::Heading | Kind::Subheading | Kind::File(_))));
+    if !out.is_empty() { return out }
+    first_words(all.iter().filter(|x| !matches!(x.0, Kind::Cell(c) if c.names())))
+}
+
+fn first_words<'a>(all: impl Iterator<Item = &'a (Kind, &'a str)>) -> String {
+    let (mut out, mut last) = (String::new(), None);
+    for &(kind, text) in all.filter(|x| !matches!(x.0, Kind::Dash | Kind::Plug) && !x.1.trim().is_empty()) {
+        // Lines under each other are one line here. Whatever ended with the line gets a comma in a list and else a full stop.
+        if let Some(before) = last.replace(kind) && before != Kind::Code && !out.ends_with(['.', ',', ':', ';', '!', '?', '\u{2026}']) {
+            out.push(if before.is_item() && kind.is_item() { ',' } else { '.' });
+        }
+        for w in text.split_whitespace() {
+            if out.len() + w.len() > 160 { return out }
+            if !out.is_empty() { out.push(' ') }
+            out.push_str(w);
+        }
+    }
+    out
+}
+
 impl Kind {
+    /// One of several short things under each other.
+    fn is_item(self) -> bool { matches!(self, Kind::Bullet(_) | Kind::Number(_) | Kind::Todo { .. } | Kind::Cell(_) | Kind::File(_)) }
+
     pub fn level(self) -> Option<u8> {
         match self {
             Kind::Bullet(l) | Kind::Number(l) | Kind::Todo { level: l, .. } => Some(l),
@@ -471,33 +501,8 @@ impl Doc {
         &self.blocks[0].edit.text
     }
 
-    /// The first words under the title, for the list.
-    /// The first words under the title. A list of facts says little in a line, so what is written under it comes first,
-    /// and without any the facts themselves, not what they are called.
-    pub fn preview(&self) -> String {
-        let fact = |b: &&Block| matches!(b.kind, Kind::Cell(c) if c.side);
-        let all = &self.blocks[1.min(self.blocks.len())..];
-        if !all.iter().any(|b| fact(&b)) { return Doc::first_words(all.iter()) }
-        let out = Doc::first_words(all.iter().filter(|b| !fact(b) && !matches!(b.kind, Kind::Heading | Kind::Subheading | Kind::File(_))));
-        if !out.is_empty() { return out }
-        Doc::first_words(all.iter().filter(|b| !matches!(b.kind, Kind::Cell(c) if c.names())))
-    }
-
-    fn first_words<'a>(all: impl Iterator<Item = &'a Block>) -> String {
-        let mut out = String::new();
-        for b in all.filter(|b| !matches!(b.kind, Kind::Dash | Kind::Plug)) {
-            for w in b.edit.text.split_whitespace() {
-                if out.len() + w.len() > 160 {
-                    return out;
-                }
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(w);
-            }
-        }
-        out
-    }
+    /// The first words under the title, for the list and for cards.
+    pub fn preview(&self) -> String { preview(self.blocks.iter().map(|b| (b.kind, b.edit.text.as_str()))) }
 
     pub fn words(&self) -> usize {
         self.blocks.iter().filter(|b| !matches!(b.kind, Kind::Dash | Kind::Plug)).map(|b| b.edit.text.split_whitespace().count()).sum()

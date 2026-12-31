@@ -261,20 +261,22 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
     let mut names: Vec<String> = went.iter().map(|x| s.space_name(Some(*x)).to_owned()).collect();
     if !bare { names.push(format!("\u{201c}{}\u{201d}", s.folder_name(Some(b.root.id)))) }
     let name = match &names[..] { [all @ .., last] if !all.is_empty() => format!("{} and {last}", all.join(", ")), _ => names.concat() };
-    // Notes that somebody was reading stay open. With nothing open, the newest that came is.
-    match went.first() {
-        Some(space) => {
-            s.enter(Within::Only(Some(*space)));
-            s.go(Scope::All);
+    // Whoever waits for it in its window sees what came. Somebody who went on with a note meanwhile stays where they are.
+    let ours = matches!(s.over, Some(Over::Bring(_)));
+    if ours || s.open.is_none() {
+        match went.first() {
+            Some(space) => {
+                s.enter(Within::Only(Some(*space)));
+                s.go(Scope::All);
+            }
+            None => s.go(Scope::Folder(b.root.id)),
         }
-        None => s.go(Scope::Folder(b.root.id)),
     }
     s.relist();
     s.saver.index();
     if s.open.is_none() && let Some(id) = s.rows.iter().find_map(|r| if let crate::library::Row::Note(i) = r { Some(s.notes[*i].id) } else { None }) {
         s.open_note(id);
     }
-    let ours = matches!(s.over, Some(Over::Bring(_)));
     if ours {
         s.over = Some(Over::Bring(Box::new(Bring::Left { came, also, left })));
     } else if s.over.is_none() && !left.is_empty() {
@@ -315,7 +317,8 @@ fn divide(s: &mut App, source: Source, origin: u64, folder: u64, space: u64, cam
 /// Takes back everything that came. Notes that were changed since stay, in the Inbox.
 pub fn take_back(s: &mut App, notes: &[u64], folders: &[u64], canvases: &[u64], spaces: &[u64], before: again::Before, tx: &mut Tx) {
     again::undo(s, before);
-    let open = s.open.as_ref().is_some_and(|h| notes.contains(&h.id));
+    // Also one that is still being read.
+    let open = s.chosen().is_some_and(|id| notes.contains(&id));
     if open { s.close_note(); }
     let gone: std::collections::HashSet<u64> = notes.iter().copied().collect();
     s.notes.retain(|h| !gone.contains(&h.id));
@@ -332,6 +335,7 @@ pub fn take_back(s: &mut App, notes: &[u64], folders: &[u64], canvases: &[u64], 
     s.look_again();
     s.scope = Scope::All;
     s.relist();
+    if open && !s.phone.get() { s.show_first() }
     s.say("The import was undone", None, tx);
 }
 

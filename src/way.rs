@@ -112,9 +112,24 @@ pub fn leave_from(s: &mut App, sought: Option<Sought>, quiet: bool, tx: &mut Tx)
     // There was nothing to come back to.
     if s.notes_page() && s.chosen().is_none() && sought.is_none() { return }
     let step = here(s, sought, quiet, tx);
+    keep(s, step);
+}
+
+fn keep(s: &mut App, step: Step) {
     s.way.back.push(step);
     if s.way.back.len() > MOST { s.way.back.remove(0); }
     s.way.on.clear();
+}
+
+/// Another list is chosen. That is a step when another note comes with it, and else only a look at another list.
+pub fn to_list(s: &mut App, f: impl FnOnce(&mut App)) {
+    let was = s.chosen().filter(|_| !s.way.goes && !s.phone.get() && s.notes_page());
+    let step = was.map(|_| here(s, None, true, &mut Tx::default()));
+    as_one(s, f);
+    if let Some(step) = step && s.chosen() != was {
+        s.way.walks = false;
+        keep(s, step);
+    }
 }
 
 /// From one note of the list to the next. All of that is one step.
