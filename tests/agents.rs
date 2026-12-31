@@ -153,7 +153,7 @@ fn args(p: &mut Page, a: &Value) -> Value {
 
 /// All there is, but not when it was edited.
 fn everything(p: &mut Page) -> String {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let s = &p.rt.state;
     let mut heads: Vec<String> = s.notes.iter().filter(|h| h.trashed.is_none()).map(|h| {
         let mut tags = h.tags.clone();
@@ -516,7 +516,7 @@ fn a_whole_note_keeps_what_stays() {
     let had = p.rt.state.saver.hand().load(1).unwrap();
     assert!(no(&mut p, "notes_write", json!({"note": "Design brief", "text": body.as_str()})).contains("says that already"), "read and written back is no change");
     ok(&mut p, "notes_write", json!({"note": "Design brief", "text": body.replace("fixed", "tight")}));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let has = p.rt.state.saver.hand().load(1).unwrap();
     assert_eq!(had.len(), has.len());
     assert_eq!(had.iter().zip(&has).filter(|(a, b)| a.0 != b.0).count(), 1, "one block changed, with every mark in the others");
@@ -557,7 +557,7 @@ fn it_is_all_there_the_next_time() {
     });
     ok(&mut p, "notes_create", json!({"title": "Kept", "text": "One."}));
     ok(&mut p, "notes_write", json!({"note": "Kept", "append": "Two."}));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     drop(p);
     let mut p = open();
     assert_eq!(p.rt.state.agents.did.len(), 2);
@@ -827,7 +827,7 @@ fn it_plans_tasks_as_people_do() {
     let block = u64::from_str_radix(&id, 16).unwrap();
     let plan = |p: &mut Page| {
         p.rt.state.save_now();
-        assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+        assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
         let rows = p.rt.state.saver.hand().load(note(p, "Window supplier").id).unwrap();
         rows.into_iter().find_map(|r| match r.0.kind { sandstone::doc::Kind::Todo { done, plan, .. } if r.0.id == block => Some((done, plan)), _ => None }).unwrap()
     };

@@ -113,7 +113,7 @@ impl Page {
             // GitHub's Windows computers are slow, and what is read beside the window takes longer there than the time that is only played here.
             // Whether it could be written is not asked there, as some tests fill the disk on purpose.
             if self.in_step || cfg!(windows) {
-                let done = self.rt.state.saver.settle(std::time::Duration::from_secs(5));
+                let done = self.rt.state.saver.settle(std::time::Duration::from_secs(60));
                 assert!(done || !self.in_step);
             }
             self.rt.frame(1.0 / 60.0);

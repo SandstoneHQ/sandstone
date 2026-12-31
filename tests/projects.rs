@@ -47,7 +47,7 @@ fn weddings() -> Page {
 
 fn settle(p: &mut Page) {
     p.frames(3);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 

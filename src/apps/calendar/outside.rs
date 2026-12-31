@@ -432,7 +432,7 @@ pub fn write(s: &mut App, id: u64, t: Time, tx: &mut Tx) {
     blocks.push(Data::new(Kind::Text, ""));
     let mark = mark(e, &t);
     let place = (s.home(), None);
-    let Some(note) = s.note_with(place, blocks, |h| (h.date, h.times.long) = (Some(t.start), t.long()), tx) else { return };
+    let Some(note) = s.begin_note(place, blocks, |h| (h.date, h.times.long) = (Some(t.start), t.long()), tx) else { return };
     s.apps.outside.made.insert(mark, note);
     // Those whose note is gone are of no use.
     let all: Vec<String> = s.apps.outside.made.iter().filter(|(_, n)| s.note(**n).is_some()).map(|(k, n)| format!("{k:x} {n:x}")).collect();

@@ -13,6 +13,7 @@ use crate::sync::wire::{self, Invite, Level, Person, Role};
 use crate::sync::words::{ItemKind, Seat};
 use crate::theme::{self, Theme};
 use crate::{account, icons, list, people, public, sync, ui, words};
+use crate::ui::SoftEdge;
 
 /// What is shared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -695,7 +696,7 @@ pub fn menu(s: &App, t: Theme, x: &Share) -> Option<El> {
     let note = (mine && matches!(x.what, What::Folder(_))).then(|| text("They see every note in this folder and in the folders inside it.").font(theme::UI_SMALL).color(t.soft).w_full().wrap());
     let page = if let (What::Note(id), true) = (x.what, mine) { public::part(s, t, id) } else { None };
     Some(body.children(mine.then(|| field(s, x, &of, t)))
-        .child(col().key("share-people").w_full().max_h(300.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(who(s, x, &of, t)))
+        .child(col().key("share-people").w_full().max_h(300.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(who(s, x, &of, t)))
         .children(note).children(why).children(page))
 }
 

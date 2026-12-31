@@ -33,6 +33,7 @@ use crate::sync::book::Own;
 use crate::theme::{self, Theme};
 use crate::when::{self, Date};
 use crate::{icons, times, ui};
+use crate::ui::SoftEdge;
 
 /// The list at the right, and the narrowest page that has room for it.
 const SIDE: f32 = 232.0;
@@ -510,7 +511,7 @@ pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
         false => super::scroll(grid(s, t, &all, (w, room.1 - 1.0 - OVER * over.len() as f32), 0, sheet)),
     };
     let list = side.then(|| {
-        col().key("cal-side").w(SIDE).h_full().border_sides([0.0, 0.0, 0.0, 1.0], t.hair).scroll(rune::ScrollSpec { stick_bottom: false })
+        col().key("cal-side").w(SIDE).h_full().border_sides([0.0, 0.0, 0.0, 1.0], t.hair).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w_full().px(18.0).pt(8.0).pb(24.0).children(only.into_iter().flat_map(|f| only_that(s, t, f))).children(beside(p).map(|k| draw::view(s, t, k, SIDE - 36.0, ear))))
     });
     row().w_full().grow(1.0).min_h(0.0).border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
@@ -928,7 +929,7 @@ pub fn day_menu(s: &App, t: Theme, day: i64, whose: Whose) -> Option<El> {
     let from = match &s.menu { Some(Menu::Day { at, .. }) => at.clone(), _ => At::Key(format!("day{day}")) };
     let new = t.phone.then(|| popup::act("day-new", &icons::PLUS, "New event", t, move |s, tx| new_on(s, day, None, whose, from.clone(), tx)));
     Some(popup::list(t, &words).w(320.0).child(ui::label(t, words.clone()).px(9.0).py(6.0)).child(line(t))
-        .child(col().key("day-list").w_full().max_h(t.most(320.0)).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().key("day-list").w_full().max_h(t.most(320.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w_full().children(all.get(&day).into_iter().flatten().map(|x| {
                 let name = x.name();
                 let key = match x { Item::Note(h, _) => format!("on{:x}", h.id), _ => format!("on-{}", x.key(day)) };

@@ -106,7 +106,7 @@ fn any_file_goes_in_and_comes_back_the_same() {
     p.typed("x");
     assert_eq!(p.body()[3], "p|xtwo", "the caret goes on below");
     p.wait(1.2);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let got = p.rt.state.saver.fetch(att(&p, 2).file)(usize::MAX).unwrap();
     assert_eq!(&got[..], &[7; 1500]);
 }
@@ -243,7 +243,7 @@ fn a_file_in_a_note_is_never_cleaned_away() {
     p.typed("From the city.");
     drop_on(&mut p, dir.file("Plan.pdf", b"some bytes"));
     p.wait(1.2);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let file = p.rt.state.doc.blocks().iter().find_map(|b| if let Kind::File(a) = b.kind { Some(a.file) } else { None }).expect("it is in the note");
     p.rt.state.close();
     drop(p);

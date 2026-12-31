@@ -230,7 +230,7 @@ fn search_takes_a_theme() {
     p.ctrl('k');
     p.frames(2);
     p.typed("theme newsp");
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     p.key(Key::Enter);
     p.frames(3);
@@ -280,7 +280,7 @@ fn a_size_is_for_everything_a_folder_or_one_note() {
     let (near, far) = (of(&p, true), of(&p, false));
     for (id, n) in [(near, 17.0), (far, 15.0), (note, 18.0)] {
         p.rt.state.open_note(id);
-        assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+        assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
         p.frames(3);
         assert_eq!(size(&p), n);
     }

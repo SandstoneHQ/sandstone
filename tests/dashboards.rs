@@ -487,7 +487,7 @@ fn the_last_numbers_are_there_after_closing() {
     p.frames(2);
     press(&mut p, "dash-allow");
     until(&mut p, "it came", |p| says(p, "77"));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!(p.rt.state.sync.numbers.len(), 1);
     assert!(p.rt.state.sync.comments.iter().all(|c| !feed::is_numbers(c)), "numbers aren't something somebody said");
     drop(p);

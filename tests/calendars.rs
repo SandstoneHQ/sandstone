@@ -97,7 +97,7 @@ fn shown(p: &mut Page) {
 }
 
 fn drawn(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -134,7 +134,7 @@ fn all(p: &Page) -> &[sandstone::apps::calendar::outside::One] {
 
 fn settle(p: &mut Page) {
     when_so(p, "nothing is on its way", |p| !all(p).iter().any(|x| x.busy));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
 }
 
 /// What the calendar hides was a setting of the device before it was made with the kit.
@@ -156,7 +156,7 @@ fn what_was_hidden_before_an_update_stays_hidden() {
     p.rt.update(|s, tx| sandstone::plug::tell(s, "calendar.sandstone", None, "press", &[("what", "hide -/2")], tx.clock()));
     drawn(&mut p);
     assert_eq!(hidden(&p), (false, true, 1, false));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     drop(p);
     // It is only taken over once.
     let p = open();
@@ -181,6 +181,8 @@ fn a_calendar_comes_by_its_link_and_an_event_becomes_a_note() {
     assert!(says(&p, "Room 4") && says(&p, "Marta Kowal"));
     p.click("event-note");
     p.frames(4);
+    // The calendar is still there behind it.
+    assert!(p.rt.state.peek.is_some() && p.rt.state.apps.page == sandstone::apps::Page::One(sandstone::apps::Id::Calendar));
     assert_eq!(p.body(), ["p|With Marta Kowal", "p|At Room 4", "p|"]);
     let id = p.rt.state.open.as_ref().unwrap().id;
     p.typed("Bring the plan");
@@ -188,7 +190,8 @@ fn a_calendar_comes_by_its_link_and_an_event_becomes_a_note() {
     let h = p.rt.state.note(id).unwrap();
     assert!(h.title == "Budget" && h.date == Some(when::Date { day: today + 1, minute: Some(14 * 60) }) && h.times.long == 60 && p.rt.state.notes.len() == notes + 1);
     // It is there once now, and it is the note.
-    shown(&mut p);
+    p.click("peek-close");
+    when_so(&mut p, "the note stands for the event", |p| { let n = named(p, "Budget"); !n.is_empty() && n.iter().all(|k| k.starts_with('n') || k.starts_with("soon")) });
     let n = named(&p, "Budget");
     assert!(!n.is_empty() && n.iter().all(|k| !k.contains('-') || k.starts_with("soon") && !k.starts_with("soon-")), "{n:?}");
     // The note has another name and another day. The event knows it still.

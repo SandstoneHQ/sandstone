@@ -16,6 +16,7 @@ use crate::spaces::Id;
 use crate::store::{Folder, Write};
 use crate::theme::{self, Theme};
 use crate::{icons, menu};
+use crate::ui::SoftEdge;
 
 /// How tall one is in the sidebar with the room around it, and the room above its name.
 pub const TALL: f32 = 46.0;
@@ -330,7 +331,7 @@ pub fn choose(s: &App, t: Theme, ids: &[u64]) -> Option<El> {
     let rows: Vec<El> = s.sections.iter().filter(|x| x.space == space).enumerate().map(|(i, x)| pick(i + 1, &x.name, Some(x.id))).collect();
     let ids2 = own(ids);
     Some(popup::list(t, "Move to a section")
-        .child(col().key("sections").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+        .child(col().key("sections").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
         .children(some.then(|| pick(0, "No section", None)))
         .children(some.then(|| menu::line(t)))
         .child(act("m-new-section", &icons::PLUS, "New section", t, move |s, tx| {

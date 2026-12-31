@@ -10,6 +10,7 @@ use crate::store::{Given, Head};
 use crate::sync::wire::Role;
 use crate::theme::{self, Theme};
 use crate::{icons, people, when};
+use crate::ui::SoftEdge;
 
 /// Those a note is for, oneself first. Without an account nobody is known, and who can't open it any more isn't told.
 pub fn on(s: &App, h: &Head) -> Vec<i64> {
@@ -84,7 +85,7 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
             .children(has.then(|| icon(&icons::CHECK, 15.0).color(t.soft)))
     });
     Some(list(t, "People").min_w(230.0).max_w(t.most(300.0))
-        .child(rune::col().key("give-all").w_full().max_h(t.most(330.0)).scroll(rune::ScrollSpec { stick_bottom: false }).children(rows.collect::<Vec<_>>()))
+        .child(rune::col().key("give-all").w_full().max_h(t.most(330.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().children(rows.collect::<Vec<_>>()))
         .children(some.then(|| line(t)))
         .children(some.then(|| act("give-none", &icons::X, "Unassign everybody", t, move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);

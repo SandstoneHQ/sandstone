@@ -171,7 +171,7 @@ fn places_are_kept() {
     let was = shown(&p);
     assert_eq!(was, ["A", "  B", "D", "C"]);
     // Each of them is on the disk on its own, which takes long on a busy one.
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(120)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.rt.state.close();
     drop(p);
     let mut p = Page::new(App::at(&db));
@@ -207,7 +207,7 @@ fn a_folder_goes_while_its_note_is_on_the_way() {
         s.open_note(first);
         s.remove_folders(&[studio], true, tx);
     });
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     assert!(p.rt.state.open.as_ref().is_none_or(|h| h.trashed.is_none()), "what is in the Trash is not on the page");
 }

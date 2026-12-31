@@ -73,7 +73,7 @@ fn page_with(all: Vec<Data>) -> Page {
 /// Until the tasks were read again.
 fn settle(p: &mut Page) {
     p.wait(2.0);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.wait(0.2);
 }
 

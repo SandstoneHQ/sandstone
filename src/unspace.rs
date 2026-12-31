@@ -7,6 +7,7 @@ use crate::spaces::{self, Space, Within};
 use crate::store::{Folder, Head, Write};
 use crate::theme::{self, Theme};
 use crate::{icons, menu, trash, when};
+use crate::ui::SoftEdge;
 use rune::{El, Tx, col, row, text};
 
 /// All that went, as it was.
@@ -76,7 +77,7 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
         .children(shared)
         .child(menu::line(t).mt(6.0))
         .child(text("Move everything to").font(theme::UI_SMALL).color(t.soft).px(9.0).pt(4.0).pb(2.0))
-        .child(col().key("homes").w_full().max_h(t.most(224.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(homes)))
+        .child(col().key("homes").w_full().max_h(t.most(224.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(homes)))
         .child(menu::line(t))
         .child(popup::red("m-wipe", &icons::TRASH, "Delete everything", t, move |s, tx| s.wipe_space(id, tx)))
         .children((!last.is_empty()).then(|| say(last).pb(8.0))))

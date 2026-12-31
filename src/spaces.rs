@@ -13,6 +13,7 @@ use crate::store::{Folder, Head, Write};
 use crate::theme::{self, Theme};
 use crate::sync::wire::Role;
 use crate::{badge, icons, menu, share, tags, unspace};
+use crate::ui::SoftEdge;
 
 /// `id` of a space as notes and folders have it. `None` is Personal.
 pub type Id = Option<u64>;
@@ -355,7 +356,7 @@ fn line(s: &App, t: Theme, i: usize, w: Within, name: &str) -> El {
     let key = (!t.phone && i < 10 && !s.spaces.is_empty()).then(|| text(i.to_string()).font(theme::UI_SMALL).color(t.soft));
     let n = if let Within::Only(Some(id)) = w { s.others_in(Some(id)) } else { 0 };
     let many = (n > 0).then(|| text(format!("{} people", n + 1)).font(theme::UI_SMALL).color(t.soft));
-    row().key(format!("in{i}")).w_full().h(t.row(32.0)).pl(7.0).pr(9.0).gap(8.0).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
+    row().key(format!("in{i}")).w_full().h(t.row(32.0)).pl(if t.phone { 9.0 } else { 7.0 }).pr(9.0).gap(if t.phone { 14.0 } else { 8.0 }).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
         .role("menuitemradio").checked(on).label(name.to_owned()).focusable(true).focus_ring(2.0, -2.0, t.ink)
         .on_press(move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
@@ -379,7 +380,7 @@ pub fn menu(s: &App, t: Theme, at: &At) -> El {
     popup::list(t, "Spaces").w(264.0)
         .children((!alone).then(|| line(s, t, 0, Within::All, "Everything")))
         .children((!alone).then(|| menu::line(t)))
-        .child(col().key("spaces").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+        .child(col().key("spaces").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
         .child(menu::line(t))
         .children(own.map(|id| share::space_rows(s, t, id)).unwrap_or_default())
         .children(own.filter(|_| ours).map(|id| popup::act("m-rename", &icons::PEN, "Rename", t, move |s, tx| popup::name(s, Naming::Space(id), a.clone(), tx))))
@@ -412,7 +413,7 @@ pub(crate) fn number(s: &mut App, n: usize, tx: &mut Tx) -> bool {
 pub fn carry_menu(s: &App, t: Theme, folder: u64) -> El {
     let from = s.around(s.folder(folder).and_then(|f| f.space));
     let rows = s.all_spaces().filter(|id| *id != from).enumerate().map(|(i, id)| {
-        row().key(format!("in{i}")).w_full().h(t.row(32.0)).pl(7.0).pr(9.0).gap(8.0).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
+        row().key(format!("in{i}")).w_full().h(t.row(32.0)).pl(if t.phone { 9.0 } else { 7.0 }).pr(9.0).gap(if t.phone { 14.0 } else { 8.0 }).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
             .role("menuitem").label(s.space_name(id).to_owned()).focusable(true).focus_ring(2.0, -2.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 popup::close(s, tx);
@@ -422,7 +423,7 @@ pub fn carry_menu(s: &App, t: Theme, folder: u64) -> El {
             .child(text(s.space_name(id).to_owned()).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).truncate())
     });
     popup::list(t, "Move to a space")
-        .child(col().key("spaces").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+        .child(col().key("spaces").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
 }
 
 /// Tags of what is shown.

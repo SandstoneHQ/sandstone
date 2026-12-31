@@ -17,6 +17,7 @@ use crate::spaces::{self, Within};
 use crate::store::{Back, Did};
 use crate::theme::{self, Theme};
 use crate::{icons, logos, stage, ui, when};
+use crate::ui::SoftEdge;
 
 const WIDE: f32 = 820.0;
 
@@ -268,7 +269,7 @@ pub fn folder_menu(s: &App, t: Theme, who: &str, space: spaces::Id) -> El {
                 tx.focus(format!("lv-{who}-{}-{}", Spot::Folder(id).write(), now.id()), false);
             }))
     }).collect();
-    popup::list(t, "Folder").w(260.0).child(col().key("af-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+    popup::list(t, "Folder").w(260.0).child(col().key("af-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
 }
 
 // Connecting.

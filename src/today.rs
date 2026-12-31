@@ -113,10 +113,10 @@ fn note_of(s: &App, day: i64) -> Option<u64> {
 /// Opens the note about today, or begins it: where the last of them is, so that they stay together once somebody moved one.
 fn write(s: &mut App, tx: &mut Tx) {
     let day = i64::from(s.wall().day());
-    if let Some(id) = note_of(s, day) { return s.read_note(id, tx) }
+    if let Some(id) = note_of(s, day) { return s.look_into(id, tx) }
     let place = (1..=60).find_map(|n| note_of(s, day - n)).and_then(|id| s.note(id)).map(|h| (h.space, h.folder)).filter(|p| s.may_add(p.0, p.1)).unwrap_or((s.home(), None));
     let blocks = vec![crate::doc::Data::new(crate::doc::Kind::Title, note_name(day)), crate::doc::Data::new(crate::doc::Kind::Text, "")];
-    s.note_with(place, blocks, |_| (), tx);
+    s.begin_note(place, blocks, |_| (), tx);
 }
 
 pub fn view(s: &App, t: Theme, room: (f32, f32)) -> El {

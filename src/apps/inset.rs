@@ -16,6 +16,7 @@ use crate::popup::{self, At, Menu, act};
 use crate::store::Write;
 use crate::theme::{self, Theme};
 use crate::{carry, clip, editor, icons, logos, pictures, ui};
+use crate::ui::SoftEdge;
 
 /// What a block shows: a folder in Kanban or Calendar, where 0 is all of them, or a canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -261,7 +262,7 @@ pub fn menu(s: &App, t: Theme, block: u64) -> Option<El> {
     }).collect();
     let any = !rows.is_empty();
     Some(popup::list(t, "Canvas").w(260.0)
-        .children(any.then(|| col().key("in-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows))))
+        .children(any.then(|| col().key("in-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows))))
         .children(any.then(|| line(t)))
         .child(act("in-new", &icons::PLUS, "New canvas", t, move |s, tx| {
             show(s, block, new_id(), tx);

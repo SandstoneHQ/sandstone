@@ -22,6 +22,7 @@ use crate::tags::many;
 use crate::theme::{self, Theme};
 use crate::words::fold;
 use crate::{icons, ui};
+use crate::ui::SoftEdge;
 
 /// Notes on their way in.
 pub struct Bringing {
@@ -379,7 +380,7 @@ fn which(all: &[vaults::Vault], t: Theme, win: (f32, f32)) -> El {
         choice(format!("vault-{i}"), Source::Obsidian, &v.name, &v.place, t).on_press(move |s: &mut App, tx: &mut Tx| begin(s, Source::Obsidian, vec![path.clone()], tx))
     }).collect::<Vec<_>>();
     let w = body("Which vault?".into(), "It is only read. Nothing changes in Obsidian.".into(), t)
-        .child(col().key("vaults").w_full().max_h((win.1 - 320.0).max(140.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().gap(8.0).children(rows)))
+        .child(col().key("vaults").w_full().max_h((win.1 - 320.0).max(140.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().gap(8.0).children(rows)))
         .child(row().w_full().pt(18.0).gap(8.0).justify_end()
             .child(ui::plain(t, "bring-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, tx)))
             .child(ui::outline(t, "bring-choose", "Choose another folder").on_press(|s: &mut App, tx: &mut Tx| choose(s, Source::Obsidian, tx))));
@@ -465,7 +466,7 @@ fn told(came: usize, also: &[String], left: &[String], t: Theme, win: (f32, f32)
     let mut w = body(title, String::new(), t)
         .children((!also.is_empty()).then(|| col().w_full().gap(10.0).children(with)))
         .children(both.then(|| text("These could not be imported").font(theme::UI_ON).color(t.ink).mt(if also.is_empty() { 0.0 } else { 18.0 }).mb(10.0)));
-    if !left.is_empty() { w = w.child(col().key("left").w_full().max_h(300.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().gap(10.0).children(lines))) }
+    if !left.is_empty() { w = w.child(col().key("left").w_full().max_h(300.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().gap(10.0).children(lines))) }
     w = w.child(row().w_full().pt(20.0).gap(8.0).justify_end()
         .children((came == 0).then(|| ui::plain(t, "bring-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, tx))))
         .child(ui::primary(t, "bring-fine", if came == 0 { "Close" } else { "Done" }).on_press(over::close)));

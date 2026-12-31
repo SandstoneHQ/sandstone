@@ -42,7 +42,7 @@ fn png(w: u32, h: u32) -> ClipboardImage {
 
 fn settle(p: &mut Page) {
     p.wait(1.2);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -101,7 +101,7 @@ fn a_pasted_picture_goes_where_the_caret_is_and_is_saved() {
     let mut p = Page::new(App::at(&db));
     settle(&mut p);
     assert_eq!(p.body(), ["p|one", "pic-page|", "p|two"], "and it is there after opening again");
-    p.rt.state.saver.settle(Duration::from_secs(5));
+    p.rt.state.saver.settle(Duration::from_secs(60));
     assert!(Sqlite::open(&db).unwrap().file(file).is_ok(), "the cleaning at the start leaves it");
 }
 

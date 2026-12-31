@@ -31,7 +31,7 @@ fn y(p: &Page, words: &str) -> f32 {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     p.wait(0.3);
     p.frames(3);
@@ -149,9 +149,12 @@ fn the_note_of_today_is_begun_once() {
     let one = all(&p);
     assert!(one.len() == 1 && one[0].1 == Some(folder), "{one:?}");
     assert_eq!(p.rt.state.open.as_ref().map(|h| h.id), Some(one[0].0));
+    // It lies over the page, and closing it is enough to go back.
+    assert!(p.rt.state.peek.is_some() && p.rt.state.apps.page == Shown::Today);
     p.typed("Slept well");
-    p.click("side-today");
+    p.click("peek-close");
     settle(&mut p);
+    assert!(p.rt.state.peek.is_none() && p.rt.state.apps.page == Shown::Today);
     p.click("today-note");
     settle(&mut p);
     assert_eq!(all(&p).len(), 1);

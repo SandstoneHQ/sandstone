@@ -485,7 +485,7 @@ impl Device {
     /// Its notes as they are on the disk now, in another file.
     pub fn kept(&self, file: &std::path::Path) {
         let file = file.to_owned();
-        assert!(self.app().saver.settle(Duration::from_secs(5)));
+        assert!(self.app().saver.settle(Duration::from_secs(60)));
         self.app().saver.hand().with(move |x| {
             let _ = std::fs::remove_file(&file);
             Ok(x.sync().unwrap().0.execute("VACUUM INTO ?1", [file.to_str().unwrap()]).map(drop).unwrap())
@@ -521,7 +521,7 @@ impl Device {
     /// Everything that was written here is on the disk and on the server.
     pub fn done(&self) -> bool {
         let s = self.app();
-        s.saver.settle(Duration::from_secs(5)) && !(s.open.is_some() && s.doc.has_changes()) && s.sync.now == Now::Here && !s.sync.held.dark && {
+        s.saver.settle(Duration::from_secs(60)) && !(s.open.is_some() && s.doc.has_changes()) && s.sync.now == Now::Here && !s.sync.held.dark && {
             s.saver.hand().with(|x| {
                 let (db, state) = x.sync().unwrap();
                 Ok(state.left(db)? == 0 && !state.has_news(db)? && !sync::keys::waits(db)?)

@@ -10,6 +10,7 @@ use crate::menu::{item, line, sheet};
 use crate::theme::{self, Theme};
 use crate::details::Dating;
 use crate::{account, actions, apps, details, editor, icons, looks, past, sections, share, spaces, tables, ui, words};
+use crate::ui::SoftEdge;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum At {
@@ -600,7 +601,7 @@ fn mover(s: &App, t: Theme, id: u64, edit: &TextEdit, pick: usize) -> El {
     sheet(t).w(300.0).role("dialog").label("Move to folder")
         .child(row().w_full().h(t.tall(36.0)).px(9.0).items_center().child(field))
         .child(line(t))
-        .child(col().key("places").w_full().max_h(t.most(272.0)).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().key("places").w_full().max_h(t.most(272.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w_full().children(rows).children(new)))
 }
 

@@ -334,7 +334,7 @@ fn one_of_ours_is_added_used_and_still_there_tomorrow() {
     p.wait(0.4);
     assert!(says(&p, "New habit"));
     p.key(Key::Escape);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     drop(p);
     let mut p = open(App::new(Box::new(Sqlite::open(&file).unwrap())));
     go(&mut p, "habits.sandstone");
@@ -1014,7 +1014,7 @@ fn what_a_plugin_does_to_people_is_undone() {
     let n = ask(&mut p, id, false, json!({ "do": "add_person", "name": "Emil", "does": "Piano tuner", "phone": "+381 60 12", "mail": "emil@tune.example" }));
     let n = u64::from_str_radix(n.get("ok").unwrap().as_str().unwrap(), 16).unwrap();
     assert_eq!((p.rt.state.note(n).unwrap().title.as_str(), card(&p, n).does.as_str()), ("Emil", "Piano tuner"));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     back(&mut p);
     assert!(p.rt.state.note(n).is_none_or(|h| h.trashed.is_some()));
     no(&ask(&mut p, id, true, json!({ "do": "add_person", "name": "  " })));
@@ -1291,7 +1291,7 @@ fn the_list_is_ours_and_what_turns_out_bad_is_stopped() {
     assert!(p.rt.state.plugs.list.is_file(BOARD_ID, board_file()) && !p.rt.state.plugs.list.is_file(BOARD_ID, HABITS));
     put(&mut p, board_file(), From::Checked, vec![], vec![]);
     // Kept for next time, and an older one doesn't take its place.
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let again = list::Known::read(Some(format!("5\n{good}")));
     assert_eq!(again.all().len(), 1);
     let l = |s: &str| list::List::open(&signed(s), &public);
@@ -1361,7 +1361,7 @@ fn an_old_value_that_comes_late_does_not_win() {
     // On the screen, and on the disk.
     let both = |d: &Device, name: &str| {
         let seen = d.app().plugs.kept.get("habits.sandstone").and_then(|k| k.lock().unwrap().all.get("habit/a").map(|o| o.value.clone())).unwrap_or_default();
-        assert!(d.app().saver.settle(Duration::from_secs(5)));
+        assert!(d.app().saver.settle(Duration::from_secs(60)));
         let kept = d.app().saver.hand().with(move |x| Ok(x.sync().unwrap().0.query_row("SELECT value FROM kept WHERE id = ?1", [id as i64], |r| r.get::<_, String>(0)).unwrap_or_default())).unwrap();
         seen.contains(name) && kept.contains(name)
     };

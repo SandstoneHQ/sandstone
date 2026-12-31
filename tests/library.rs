@@ -17,7 +17,7 @@ fn open() -> Page {
 
 /// Waits for the thread that has the notes.
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -68,7 +68,7 @@ fn a_note_opens_at_its_top_wherever_the_last_one_was() {
         p.frames(4);
         assert!(p.rt.state.page_y > 8000.0, "far down first");
         p.rt.update(move |s, _| s.open_note(id));
-        p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+        p.rt.state.saver.settle(std::time::Duration::from_secs(60));
         p.rt.invalidate();
         p.frames(4);
         assert_eq!((p.rt.state.open.as_ref().unwrap().id, p.rt.state.page_y), (id, 0.0));

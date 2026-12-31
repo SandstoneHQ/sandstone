@@ -19,6 +19,7 @@ use crate::popup::{self, At, Menu};
 use crate::spaces::Within;
 use crate::theme::{self, Theme};
 use crate::{account, agents, beside, editor, find, format, icons, list, looks, news, past, pictures, public, quick, remarks, share, side, walk, web};
+use crate::ui::SoftEdge;
 
 /// Narrower than this is a phone, and so is one that lies on its side.
 const WIDE: f32 = 600.0;
@@ -554,7 +555,7 @@ pub fn sheet(s: &App, t: Theme, key: &'static str, body: El, close: fn(&mut App,
             _ => tx.live_only(),
         })
         .child(grip)
-        .child(col().key("sheet-scroll").w_full().shrink().min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().key("sheet-scroll").w_full().shrink().min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w(win.0).pb(12.0 + room.bottom).pl(6.0 + room.left).pr(6.0 + room.right).child(body.w_full())));
     let shade = Color::BLACK.alpha(if t.dark { 0.58 } else { 0.18 });
     el().key(format!("{key}-shade")).absolute(0.0, 0.0).w(win.0).h(win.1).fill(shade).child(body.modal_tx(true, close))

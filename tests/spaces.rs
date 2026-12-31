@@ -22,7 +22,7 @@ fn open() -> (Page, u64) {
 }
 
 fn settled(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 

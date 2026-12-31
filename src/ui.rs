@@ -5,6 +5,18 @@ use rune::{Align, Color, Cursor, El, Icon, TextEdit, Transition, Tx, col, el, ic
 use crate::app::App;
 use crate::theme::{self, Theme};
 
+/// For a list inside a window, the sidebar or a menu. Where there is more of it, its edge is soft, so that a row that is half in sight
+/// doesn't look broken off.
+pub trait SoftEdge {
+    fn soft_edge(self) -> Self;
+}
+
+impl SoftEdge for El {
+    fn soft_edge(self) -> El {
+        self.scroll_edge_fade(24.0).scroll_margin(20.0)
+    }
+}
+
 /// Buttons side by side, of which one is pressed: its key, its name, whether it is on, and what it does.
 pub fn seg<const N: usize>(t: Theme, label: &str, all: [(&'static str, &'static str, bool, fn(&mut App, &mut Tx)); N]) -> El {
     sides(t, label).children(all.into_iter().map(|(key, name, on, f)| side(t, key, name, on, f)))
@@ -135,7 +147,7 @@ pub fn window_around(t: Theme, win: (f32, f32), w: f32, name: &str, page: El) ->
     let free = t.room.free(win).1;
     let w = w.min(free.0 - if t.phone { 24.0 } else { 40.0 });
     let least = below_lights(t, win, w);
-    let body = col().key("window-scroll").w_full().max_h(free.1 - if t.phone { 26.0 } else { 42.0f32.max(least + 22.0) }).scroll(rune::ScrollSpec { stick_bottom: false }).child(page);
+    let body = col().key("window-scroll").w_full().max_h(free.1 - if t.phone { 26.0 } else { 42.0f32.max(least + 22.0) }).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(page);
     let close = el().absolute(if t.phone { w - 50.0 } else { w - 46.0 }, if t.phone { 6.0 } else { 14.0 }).child(crate::list::tool("window-close", &crate::icons::X, "Close", t).on_press(crate::over::close));
     shaded(t, win, true).pt(t.room.top + least).pr(t.room.right).pb(t.room.bottom).pl(t.room.left).center().child(sheet(t, col().w(w).child(body).child(close), name))
 }
@@ -172,5 +184,5 @@ pub fn hair(t: Theme) -> El {
 }
 
 pub fn scroll(key: &'static str, body: El) -> El {
-    col().key(key).w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(body)
+    col().key(key).w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(body)
 }

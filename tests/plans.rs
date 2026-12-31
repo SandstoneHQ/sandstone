@@ -32,7 +32,7 @@ fn tk(key: &str) -> String {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 

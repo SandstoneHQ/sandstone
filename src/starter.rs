@@ -17,6 +17,7 @@ use crate::project::Health;
 use crate::store::{Folder, Head, Save, Write};
 use crate::theme::{self, Theme};
 use crate::{icons, links, ui, when};
+use crate::ui::SoftEdge;
 
 pub struct Starter {
     /// The old one, or what a ready-made template is as a folder.
@@ -340,7 +341,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
                 .child(text(p.name.clone()).font(theme::UI).color(if on { t.ink } else { t.soft }).min_w(0.0).truncate())
         }).collect::<Vec<_>>();
         page = page.child(label("What to copy").pt(8.0))
-            .child(col().key("start-parts").w_full().max_h(if t.phone { 100_000.0 } else { 236.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).ml(-8.0).children(lines));
+            .child(col().key("start-parts").w_full().max_h(if t.phone { 100_000.0 } else { 236.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().ml(-8.0).children(lines));
     }
     let ready = to.is_ok();
     let go = ui::primary(t, "start-go", &if n == 0 { "Start".to_owned() } else { format!("Start with {}", crate::tags::many(n)) });

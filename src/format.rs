@@ -12,6 +12,7 @@ use crate::tables::Cell;
 use crate::theme::{self, Theme};
 use crate::links::{self, Found};
 use crate::{editor, icons, logos, menu, remarks, who};
+use crate::ui::SoftEdge;
 
 /// The highlight that marks where the bar or the menu hangs from. It paints nothing.
 pub const ANCHOR: &str = "hang";
@@ -277,7 +278,7 @@ fn short(s: &App, at: [f32; 4], t: Theme, rows: El) -> El {
     // Above, the buttons of a Mac have to stay free.
     let room = (s.window.get().1 - at[1] - at[3] - 30.0).max(at[1] - 76.0);
     let most = if t.phone { 232.0 } else { room.max(120.0) };
-    col().key("slash-rows").w_full().max_h(most).scroll(rune::ScrollSpec { stick_bottom: false }).child(rows)
+    col().key("slash-rows").w_full().max_h(most).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(rows)
 }
 
 /// As wide as it should be, or as the screen lets it.

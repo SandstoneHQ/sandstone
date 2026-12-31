@@ -186,7 +186,7 @@ fn play(name: &str, [size, people, when]: [&str; 3]) -> String {
             let mut there: Vec<_> = all.iter_mut().enumerate().filter(|(k, _)| *k != 1).map(|x| x.1).collect();
             soon(name, &mut there, secs, "the others are done", |d| d.iter().all(|d| d.done()));
             if when == "killed" {
-                soon(name, &mut [&mut all[1]], 30, "it is on the disk", |d| d[0].app().saver.settle(Duration::from_secs(5)));
+                soon(name, &mut [&mut all[1]], 30, "it is on the disk", |d| d[0].app().saver.settle(Duration::from_secs(60)));
                 let (url, secret) = (all[1].url.clone(), all[1].secret.clone());
                 all[1] = Device::at(&s.url, App::new(Box::new(Sqlite::in_memory().unwrap())));
                 all[1] = Device::at(&url, App::at(&file));

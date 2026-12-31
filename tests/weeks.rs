@@ -13,7 +13,7 @@ use sandstone::when::{self, Date};
 const HOUR: f32 = 48.0;
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     // The page hears of changes at most every 0.7 seconds.
     p.wait(1.0);

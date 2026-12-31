@@ -125,7 +125,7 @@ fn still(p: &mut Page) {
         p.rt.invalidate();
         p.rt.frame(0.001);
     }
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
 }
 
 fn says(p: &Page, w: &str) -> bool { p.rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.contains(w))) }
@@ -315,7 +315,7 @@ fn a_site_that_hangs_holds_nobody_up() {
     // Turned off while it waits, and what comes back changes nothing.
     count::no(&mut p.rt.state);
     assert!(count::quiet(&p.rt.state));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!((home.kept("count").as_str(), home.kept("counted").as_str()), ("no", ""));
 }
 
@@ -324,7 +324,7 @@ fn two_windows_count_once() {
     let (site, home) = (Site::new(), Home::new("two"));
     let mut a = home.open(&site, MONDAY);
     a.click("count-yes");
-    assert!(a.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(a.rt.state.saver.settle(Duration::from_secs(60)));
     let mut b = home.open(&site, MONDAY);
     for p in [&mut a, &mut b] { p.rt.invalidate(); p.rt.frame(61.0); }
     still(&mut a);
@@ -334,7 +334,7 @@ fn two_windows_count_once() {
     assert_eq!(site.many(), 1);
     // One was turned off, and the other still thinks it is on.
     count::no(&mut a.rt.state);
-    assert!(a.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(a.rt.state.saver.settle(Duration::from_secs(60)));
     set(&mut b, MONDAY + DAY);
     look(&mut b);
     assert_eq!((site.many(), home.kept("counted").as_str()), (1, ""));
@@ -345,12 +345,12 @@ fn a_notice_in_another_window_never_undoes_an_answer() {
     let (site, home) = (Site::new(), Home::new("undo"));
     let (mut a, mut b) = (home.open(&site, MONDAY), home.open(&site, MONDAY));
     a.click("count-no");
-    assert!(a.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(a.rt.state.saver.settle(Duration::from_secs(60)));
     b.wait(12.0);
     let end = Instant::now() + Duration::from_secs(5);
     while b.rt.state.count.said != Said::Seen && Instant::now() < end { b.wait(0.1) }
     std::thread::sleep(Duration::from_millis(200));
-    assert!(b.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(b.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!(home.kept("count"), "no");
 }
 

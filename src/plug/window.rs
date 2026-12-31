@@ -14,6 +14,7 @@ use crate::over::{self, Over};
 use crate::pieces::draw;
 use crate::theme::{self, Theme};
 use crate::{icons, ui};
+use crate::ui::SoftEdge;
 
 pub struct Win {
     pub about: About,
@@ -199,7 +200,7 @@ fn places(s: &App, t: Theme, w: &Win) -> El {
         }).collect();
         std::iter::once(one(whole, format!("Everything in {}", s.space_name(space)), 0, false, None)).chain(folders)
     }).collect::<Vec<_>>();
-    col().key("plug-spots").w_full().max_h(210.0).mt(8.0).px(4.0).py(4.0).radius(10.0).border(1.0, if w.wrong.is_some() { t.red } else { t.line }).scroll(rune::ScrollSpec { stick_bottom: false })
+    col().key("plug-spots").w_full().max_h(210.0).mt(8.0).px(4.0).py(4.0).radius(10.0).border(1.0, if w.wrong.is_some() { t.red } else { t.line }).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
         .role("group").label("Folders it may use").child(col().w_full().children(rows))
 }
 

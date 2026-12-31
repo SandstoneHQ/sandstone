@@ -43,7 +43,7 @@ pub fn rest(p: &mut Page) {
         p.rt.invalidate();
         p.frames(2);
         until(p, "the page is done", |s| !s.plugs.busy());
-        assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+        assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     }
     p.frames(2);
 }

@@ -16,6 +16,7 @@ use crate::store::{Head, Store, Write};
 use crate::sync::book::{self, Fresh};
 use crate::theme::{self, Theme};
 use crate::{icons, menu, people, remarks, ui, when};
+use crate::ui::SoftEdge;
 
 /// So far back the list goes, in seconds.
 const BACK: i64 = 30 * 86_400;
@@ -499,7 +500,7 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
         .child(text(says).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).truncate()).child(ui::knob(t, on));
     menu::sheet(t).w(430.0).role("dialog").label("Notifications").child(top)
         .children(empty)
-        .child(col().key("news-all").w_full().max_h(480.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full()
+        .child(col().key("news-all").w_full().max_h(480.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full()
             .children((!news.is_empty()).then(|| head("New"))).children(news)
             .children((!earlier.is_empty()).then(|| head("Earlier"))).children(earlier)
             .children(some.then(|| head("Notes that changed since your last visit")))

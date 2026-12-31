@@ -14,6 +14,7 @@ use crate::sync::book::Comment;
 use crate::sync::wire::Level;
 use crate::theme::{self, Theme};
 use crate::{editor, icons, list, menu, people, popup, ui, when};
+use crate::ui::SoftEdge;
 
 /// How many letters around the words are kept.
 const AROUND: usize = 24;
@@ -505,7 +506,7 @@ pub fn menu(s: &App, t: Theme) -> El {
     let both = !done.is_empty() && !new.is_empty();
     let head = |w: &'static str| row().w_full().h(30.0).px(9.0).items_center().child(text(w).font(theme::UI_LABEL).color(t.soft));
     menu::sheet(t).w(320.0).role("dialog").label("Comments")
-        .child(col().key("threads").w_full().max_h(420.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(new.iter().map(one).collect::<Vec<_>>())
+        .child(col().key("threads").w_full().max_h(420.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(new.iter().map(one).collect::<Vec<_>>())
             .children(both.then(|| menu::line(t)))
             .children((!done.is_empty()).then(|| head("Resolved"))).children(done.iter().map(one).collect::<Vec<_>>())))
         .children(more.then(|| ui::outline(t, "remark-all", "Comment on this note").w_full().h(t.tall(34.0)).mt(6.0).on_press(on_all)))
@@ -570,7 +571,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let done = root.is_some_and(Comment::done);
     // It goes to the side of the words with more room.
     let room = o.rect.filter(|_| o.about.thing().is_none()).map_or(win.1 - 100.0, |r| r[1].max(win.1 - r[1] - r[3]));
-    let all = root.map(|r| col().key("say-all").w_full().max_h(t.most((room - 160.0).clamp(60.0, 340.0))).scroll(rune::ScrollSpec { stick_bottom: true })
+    let all = root.map(|r| col().key("say-all").w_full().max_h(t.most((room - 160.0).clamp(60.0, 340.0))).scroll(rune::ScrollSpec { stick_bottom: true }).soft_edge()
         .child(col().w_full().gap(12.0).child(said(s, t, r, rest.is_empty(), may)).children(rest.iter().map(|c| said(s, t, c, true, may)).collect::<Vec<_>>())));
     let lost = root.is_some_and(|r| r.thing().is_none() && o.spot.is_none() && !r.whole() || r.thing().is_some_and(|x| s.stage().is_none_or(|(_, _, g)| g.place(x).is_none())));
     let body = menu::sheet(t).key("remark").w(W).px(14.0).py(14.0).gap(12.0).role("dialog").label("Comment")

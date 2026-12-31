@@ -12,6 +12,7 @@ use crate::store::{Drawn, Found, Hit};
 use crate::theme::{self, Theme};
 use crate::way::Sought;
 use crate::{editor, icons, tags, ui, when, words};
+use crate::ui::SoftEdge;
 
 pub struct Find {
     pub edit: TextEdit,
@@ -349,7 +350,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         .modal_tx(true, close)
         .child(row().w_full().h(52.0).px(16.0).gap(12.0).items_center().child(icon(&icons::SEARCH, 18.0).color(t.soft)).child(field))
         .child(hair())
-        .child(col().key("find-list").w_full().max_h(if t.phone { (win.1 - top - 106.0 - s.room.get().bottom).max(80.0) } else { (win.1 - top - 130.0).clamp(120.0, 432.0) }).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().key("find-list").w_full().max_h(if t.phone { (win.1 - top - 106.0 - s.room.get().bottom).max(80.0) } else { (win.1 - top - 130.0).clamp(120.0, 432.0) }).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w_full().px(6.0).py(6.0).role("listbox").children(rows)))
         .child(hair())
         .child(row().w_full().h(38.0).px(16.0).gap(16.0).items_center()

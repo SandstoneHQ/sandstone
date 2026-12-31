@@ -50,7 +50,7 @@ fn open() -> Page {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 

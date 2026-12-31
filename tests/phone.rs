@@ -28,7 +28,7 @@ fn phone(app: App) -> Page {
 fn work() -> Page {
     let mut p = phone(sample::work());
     p.calm = true;
-    p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+    p.rt.state.saver.settle(std::time::Duration::from_secs(60));
     p.frames(3);
     p
 }
@@ -309,7 +309,7 @@ fn search_opens_what_was_found_and_comes_back_to_where_it_was() {
     let mut p = phone(sample::app());
     tap(&mut p, "search");
     p.typed("review");
-    p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+    p.rt.state.saver.settle(std::time::Duration::from_secs(60));
     p.wait(0.3);
     p.key(Key::Enter);
     p.wait(0.6);

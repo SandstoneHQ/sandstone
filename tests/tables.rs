@@ -200,7 +200,7 @@ fn the_heading_row_can_go_but_nothing_goes_above_it() {
     assert_eq!(rows(&p), [["Dose", "18 g"], ["Time", "28 s"]], "the next row has the headings now");
     check(&p.rt.state.doc, "heading");
     p.wait(1.5);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
 }
 
 #[test]

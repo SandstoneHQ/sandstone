@@ -67,6 +67,16 @@ impl App {
 
     /// A new note in `place` over the page of an app, ready for its title, as `f` leaves it.
     pub(crate) fn new_over(&mut self, place: crate::apps::Place, f: impl FnOnce(&mut Head), tx: &mut Tx) {
+        self.over_with(place, vec![Data::new(Kind::Title, ""), Data::new(Kind::Text, "")], f, tx);
+        // Closed without a word in it, it goes away again.
+        let new = self.open.as_ref().and_then(|h| self.note(h.id)).cloned().map(Box::new);
+        if let Some(p) = &mut self.peek { p.new = new }
+        let title = self.doc.blocks()[0].id;
+        self.doc.caret(title, 0);
+    }
+
+    /// The same with words in it already. The page stays behind it, and writing goes on after the last word.
+    pub(crate) fn over_with(&mut self, place: crate::apps::Place, blocks: Vec<Data>, f: impl FnOnce(&mut Head), tx: &mut Tx) -> u64 {
         let (from, was) = match self.peek.take() {
             Some(p) => (p.from, p.was),
             None => (tx.focused().map(str::to_owned), self.chosen()),
@@ -77,16 +87,16 @@ impl App {
         let folder = place.1.filter(|f| self.may_add(place.0, Some(*f)));
         let head = Head { id: crate::doc::new_id(), created: now, edited: now, folder, space: place.0, ..Head::default() };
         let id = head.id;
-        self.doc = Doc::new(vec![Data::new(Kind::Title, ""), Data::new(Kind::Text, "")]);
+        self.doc = Doc::new(blocks);
         self.put_new(head);
         self.closed_note();
         self.changed(tx);
         self.place(id, f);
-        self.peek = Some(Peek { from, was, new: self.note(id).cloned().map(Box::new), trail: Vec::new(), pull: 0.0 });
+        self.peek = Some(Peek { from, was, new: None, trail: Vec::new(), pull: 0.0 });
         (self.left, self.under) = (false, Default::default());
-        let title = self.doc.blocks()[0].id;
-        self.doc.caret(title, 0);
+        if let Some(last) = self.doc.blocks().last().map(|b| b.id) { self.doc.caret(last, 0) }
         vim::write(self);
+        id
     }
 
     /// Takes the new note away when it is as it began. Whether it did.

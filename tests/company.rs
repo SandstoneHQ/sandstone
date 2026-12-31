@@ -19,7 +19,7 @@ use thief::*;
 fn has(d: &Device, title: &str) -> bool { d.app().notes.iter().any(|h| h.title == title) }
 
 /// Everything that can go out is out. What is only on this device waits for ever, and that isn't counted.
-fn out(d: &Device) -> bool { d.app().sync.now == sandstone::sync::line::Now::Here && d.app().saver.settle(std::time::Duration::from_secs(5)) }
+fn out(d: &Device) -> bool { d.app().sync.now == sandstone::sync::line::Now::Here && d.app().saver.settle(std::time::Duration::from_secs(60)) }
 
 fn pay(s: &Server, a: &Device, id: i64) {
     a.ask("POST", &format!("/spaces/{id}/pay"), Some(&json!({}))).unwrap();

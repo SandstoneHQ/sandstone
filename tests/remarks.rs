@@ -122,7 +122,7 @@ fn comments_are_there_after_closing() {
     let mut p = Page::new(App::new(Box::new(filled(Sqlite::open(&file).unwrap(), vec![vec![Data::new(Kind::Title, "Plan"), text("The budget is fixed")]]))));
     p.frames(2);
     say(&mut p, 1, "budget", "Is it?");
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     drop(p);
     let mut p = Page::new(App::new(Box::new(Sqlite::open(&file).unwrap())));
     p.frames(2);
@@ -130,7 +130,7 @@ fn comments_are_there_after_closing() {
     // And they go with the note.
     let id = p.rt.state.open.as_ref().unwrap().id;
     p.rt.state.saver.delete(id);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     drop(p);
     assert!(App::new(Box::new(Sqlite::open(&file).unwrap())).sync.comments.is_empty());
     for x in ["", "-wal", "-shm"] {

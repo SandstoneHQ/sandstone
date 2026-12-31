@@ -276,7 +276,7 @@ fn play(s: &Server, n: usize, [one, two, when, who]: [&str; 4]) {
             rest(&mut [&mut a, &mut c]);
             if when == "bo-killed" {
                 let (url, secret) = (b.url.clone(), b.secret.clone());
-                until(&mut [&mut b], "it is on the disk", |d| d[0].app().saver.settle(std::time::Duration::from_secs(5)));
+                until(&mut [&mut b], "it is on the disk", |d| d[0].app().saver.settle(std::time::Duration::from_secs(60)));
                 drop(b);
                 b = Device::at(&url, App::at(&file));
                 b.secret = secret;

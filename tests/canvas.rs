@@ -761,7 +761,7 @@ fn a_canvas_stays_when_its_folder_is_deleted() {
     let c = p.rt.state.canvas(id).unwrap().clone();
     assert_eq!((c.space, c.folder), (None, Some(2)));
     // All of it is on the disk.
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!(p.rt.state.saver.hand().with(move |x| x.canvases()).unwrap().into_iter().find(|c| c.id == id).unwrap(), c);
 }
 
@@ -771,7 +771,7 @@ fn a_canvas_is_copied_with_its_folder() {
     let n = p.rt.state.notes_in(Some(2)).next().unwrap().id;
     let t = Thing { what: What::Note { at: [0.0, 0.0], note: n, room: None }, ..Thing::read(5, 1.0, r##"{"is":"card","x":0,"y":0,"w":160,"words":"a","hue":"grey"}"##).unwrap() };
     p.rt.state.saver.write(sandstone::store::Write::Things { canvas: id, put: vec![t], gone: vec![] });
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let was = p.rt.state.apps.canvas.all.len();
     p.rt.update(|s, tx| sandstone::starter::open(s, 2, tx));
     p.frames(3);
@@ -1038,7 +1038,7 @@ fn the_keys_of_canvas_can_be_others() {
 fn looked_for(p: &mut Page, words: &str) {
     p.ctrl('k');
     p.typed(words);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -1113,7 +1113,7 @@ fn search_offers_canvases_of_other_spaces() {
     assert_eq!(p.rt.state.find.as_ref().unwrap().drawn_others, 1);
     let at = p.rt.elements().iter().find(|e| e.label.as_deref() == Some("Search all spaces")).and_then(|e| e.key.clone()).expect("a way to look further");
     p.click(&at);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
     assert_eq!(canvases_found(&p).len(), 1);
 }

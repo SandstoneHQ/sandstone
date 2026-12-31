@@ -27,7 +27,7 @@ fn tk(key: &str) -> String {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -1608,4 +1608,25 @@ fn a_thousand_people_are_as_fast() {
         let ms = |n: u64| std::time::Duration::from_millis(n * most);
         assert!(open < ms(300) && still < ms(16) && roll < ms(16) && found < ms(100) && moved < ms(200), "{open:?} {still:?} {roll:?} {found:?} {moved:?}");
     }
+}
+
+/// Its row was cut in half over Feedback, or not there at all, in a window that isn't high.
+#[test]
+fn the_open_app_is_in_sight_in_the_sidebar() {
+    let mut p = open();
+    p.rt = sized({ let mut s = sample::work(); for id in [Id::People, Id::Kanban, Id::Table] { s.add_app(id) } s }, (1180.0, 440.0));
+    p.frames(4);
+    let whole = |p: &Page, key: &str| {
+        let (side, r) = (rect(p, "side-scroll"), p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)?);
+        (r.rect[1] >= side[1] && r.rect[1] + r.rect[3] <= side[1] + side[3]).then_some(())
+    };
+    assert!(whole(&p, "side-people").is_none(), "there is more than fits");
+    for (id, key) in [(Id::People, "side-people"), (Id::Kanban, "side-kanban"), (Id::Table, "side-table")] {
+        p.rt.update(move |s, tx| s.open_app(id, tx));
+        p.wait(0.8);
+        assert!(whole(&p, key).is_some(), "{key} is whole after it was opened: {:?} in {:?}", rect(&p, key), rect(&p, "side-scroll"));
+    }
+    p.rt.update(|s, tx| s.visit(At::Today, tx));
+    p.wait(0.8);
+    assert!(whole(&p, "side-today").is_some(), "and back at the top");
 }

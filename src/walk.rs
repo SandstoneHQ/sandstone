@@ -25,7 +25,7 @@ pub fn note_in(path: &str) -> Option<u64> {
 }
 
 /// The row of the sidebar that is chosen.
-fn side_row(s: &App) -> String {
+pub fn side_row(s: &App) -> String {
     match s.apps.page {
         Page::Apps => return "all-apps".into(),
         Page::Agents => return "agents".into(),

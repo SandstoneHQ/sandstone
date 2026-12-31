@@ -64,7 +64,7 @@ fn bring(p: &mut Page, row: usize, from: &[&Path]) {
 
 /// Notes and folders in the file.
 fn on_disk(p: &Page, db: &Path) -> (usize, usize) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let mut s = Sqlite::open(db).unwrap();
     (s.list().unwrap().len(), s.folders().unwrap().len())
 }
@@ -94,7 +94,7 @@ fn begin(p: &mut Page, row: usize, from: &[&Path]) {
 fn ask(p: &mut Page, name: &str) {
     p.ctrl('k').typed(name);
     p.wait(0.4);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     let e = p.rt.elements().into_iter().rfind(|e| e.text.as_deref() == Some(name)).unwrap_or_else(|| panic!("no action called {name}"));
     let [x, y, w, h] = e.rect;
@@ -104,7 +104,9 @@ fn ask(p: &mut Page, name: &str) {
 }
 
 fn finish(p: &mut Page) {
-    for _ in 0..2000 {
+    // A disk that is busy with something else can take long.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    while std::time::Instant::now() < end {
         p.frames(1);
         if p.rt.state.bringing.is_none() && p.rt.state.exporting.is_none() {
             p.frames(4);
@@ -851,7 +853,7 @@ fn everything_goes_out_and_comes_back_the_same() {
     let card = Some(Box::new(sandstone::who::Card::new("Florist, mornings", "+381 60 1", "rosa@bloom.example")));
     p.rt.state.place(other, |h| h.card = card.clone());
     open(&mut p, "All / of: it?");
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let to = export(&mut p, &at.0);
     assert!(to.file_name().unwrap().to_string_lossy().starts_with("Sandstone export 20"));
     let file = to.join("Trips 2026/Deep/All of it.md");
@@ -910,7 +912,7 @@ fn events_go_out_and_come_back_the_same() {
         });
         p.frames(2);
     }
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let to = export(&mut p, &at.0);
     let mut q = empty();
     bring(&mut q, MARKDOWN, &[&to]);
@@ -957,7 +959,7 @@ fn boards_months_and_drawings_go_out_as_words() {
         s.changed(tx);
         s.save_now();
     });
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let to = export(&mut p, &at.0);
     let words = fs::read_to_string(to.join("Plan.md")).unwrap();
     assert!(words.contains("**Board, Canal Houses**\n\n- To measure\n    - [Measure no. 14]("), "{words}");

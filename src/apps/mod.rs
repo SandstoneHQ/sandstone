@@ -25,6 +25,7 @@ use crate::spaces::Within;
 use crate::store::{Head, Write};
 use crate::theme::{self, Theme};
 use crate::{editor, icons, logos, over, side, spaces, vim};
+use crate::ui::SoftEdge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Id {
@@ -239,6 +240,8 @@ impl App {
             tasks::opened(self);
             // Not when it is there already: Rune adds up the heights of all rows for it, which is felt with thousands.
             if self.app_at != [0.0; 2] { tx.scroll_to_instant(SCROLL, 0.0, 0.0) }
+            // It may have been opened from the search or another page, with its row out of sight.
+            if self.side_shown.get() && !self.phone.get() { tx.scroll_into_view(crate::walk::side_row(self)) }
         }
         self.step(crate::phone::Stop::App(to));
         self.look_again();
@@ -402,6 +405,11 @@ impl App {
         Some(id)
     }
 
+    /// The same, over the page of an app when one is open, so that nobody loses their place there.
+    pub fn begin_note(&mut self, place: Place, blocks: Vec<crate::doc::Data>, f: impl FnOnce(&mut Head), tx: &mut Tx) -> Option<u64> {
+        if self.peeks() { Some(self.over_with(place, blocks, f, tx)) } else { self.note_with(place, blocks, f, tx) }
+    }
+
     /// Opens a note from an app, in a list that has it.
     pub fn read_note(&mut self, id: u64, tx: &mut Tx) {
         let Some((space, folder)) = self.note(id).map(|h| (h.space, h.folder)) else { return };
@@ -560,7 +568,7 @@ pub(crate) fn folders_menu(s: &App, t: Theme, now: Option<u64>, f: impl Fn(&mut 
     popup::list(t, "Folder").w(260.0)
         .child(one("wh-all".into(), &icons::LAYERS, None, "All folders", 0, None))
         .children((!rows.is_empty()).then(|| line(t)))
-        .child(col().key("wh-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+        .child(col().key("wh-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
 }
 
 /// What a folder can be seen as.

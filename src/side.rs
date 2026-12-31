@@ -11,6 +11,7 @@ use crate::drag::{self, What};
 use crate::sections::{self, Line};
 use crate::{account, apps, find, icons, looks, picks, share, shelf, spaces, tags};
 use crate::list::tool;
+use crate::ui::SoftEdge;
 
 pub fn view(s: &App, t: Theme) -> El {
     let search = row().key("search").h(32.0).grow(1.0).min_w(0.0).px(9.0).gap(8.0).items_center().radius(8.0).fill(t.field)
@@ -34,7 +35,7 @@ pub fn view(s: &App, t: Theme) -> El {
         .child(tool("themes", &icons::PALETTE, "Themes", t).help_keys(s.keys.caps("go_themes")).on_press(looks::open));
     col().key("side").instant_changes().w(s.shown_widths.get().side).h_full()
         .child(s.moves_window(top))
-        .child(col().key("side-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_drag_auto_scroll(rune::DragAutoScroll::default().on_pointer_drag(true)).child(rows))
+        .child(col().key("side-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().scroll_drag_auto_scroll(rune::DragAutoScroll::default().on_pointer_drag(true)).child(rows))
         .children(picks::bar(s, t, false))
         .children(crate::bring::view::progress(s, t))
         .children(crate::safe::notice(s, t).or_else(|| crate::count::notice(s, t)))

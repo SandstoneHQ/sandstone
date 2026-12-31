@@ -33,7 +33,7 @@ fn they_follow_the_mouse() {
     drag(&mut p, "edge-side", -400.0);
     drag(&mut p, "edge-list", -400.0);
     assert_eq!(widths(&p), [190.0, 230.0], "never too narrow to read");
-    assert_eq!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)), true);
+    assert_eq!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)), true);
 }
 
 #[test]

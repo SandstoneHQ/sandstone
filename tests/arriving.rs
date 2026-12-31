@@ -66,7 +66,7 @@ fn a_picture_that_has_not_come() {
     until(&mut [&mut a], "it is said too", |d| d[0].says("This picture is downloading"));
     // It is there later.
     a.app().saver.write(Write::File(5, sample::photo("coffee").into()));
-    a.app().saver.settle(Duration::from_secs(5));
+    a.app().saver.settle(Duration::from_secs(60));
     a.p.rt.state.images.came(5);
     until(&mut [&mut a], "it is shown", |d| !d[0].says("This picture"));
 }

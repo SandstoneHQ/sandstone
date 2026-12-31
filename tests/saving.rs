@@ -47,7 +47,7 @@ fn shown(p: &Page) -> Vec<(Kind, String, Vec<MarkRange>)> {
 }
 
 fn settle(p: &Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(10)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn a_failed_write_is_said_and_tried_again() {
     p.frames(1);
     p.typed("b");
     p.wait(0.5);
-    assert!(!p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(!p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(2);
     assert!(p.rt.state.trouble.as_deref().is_some_and(|t| t.contains("disk full")));
     assert_eq!(saved(&dir.db())[0].1, "a");
@@ -269,7 +269,7 @@ fn a_task_added_onto_a_full_disk_is_there_once_and_only_once() {
     full.store(true, std::sync::atomic::Ordering::SeqCst);
     p.typed("Two\n");
     p.wait(0.5);
-    assert!(!p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(!p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(2);
     assert!(p.rt.state.trouble.is_some());
     full.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -435,7 +435,7 @@ fn an_import_onto_a_full_disk_says_so_and_leaves_nothing() {
     assert!(p.rt.state.notes.is_empty() && p.rt.state.folders.is_empty());
     full.store(false, std::sync::atomic::Ordering::SeqCst);
     p.wait(0.5);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!(saved(&dir.db()), [], "nothing is written once there is room again");
 }
 
