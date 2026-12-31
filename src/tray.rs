@@ -96,18 +96,22 @@ pub fn over(x: f32, y: f32, tx: &mut Tx) {
 }
 
 /// A task gets the day it was dropped on. How it comes back stays as it is: only this time is another day.
-pub fn put_day(s: &mut App, block: u64, day: Option<i32>, tx: &mut Tx) {
+pub fn put_day(s: &mut App, block: u64, day: Option<i32>, hour: Option<Option<u16>>, tx: &mut Tx) {
     let Some(note) = s.apps.tasks.all.iter().find(|t| t.data.id == block).map(|t| t.note) else { return };
     let Some(was) = tasks::plan_of(s, note, block) else { return };
-    if was.due(s.wall().day()) == day {
+    if was.due(s.wall().day()) == day && hour.is_none_or(|h| h == was.minute) {
         return;
     }
     s.replan(note, block, tx, |p| {
         p.day = day;
+        if let Some(h) = hour { p.minute = h }
         if day.is_none() { (p.minute, p.every) = (None, None) }
     });
     if tasks::plan_of(s, note, block) != Some(was) {
-        let words = moved(s, day);
+        let words = match (day, hour.flatten()) {
+            (Some(d), Some(m)) => format!("Moved to {}", when::date_words(when::Date { day: d.into(), minute: Some(m) }, when::today(s.offset))),
+            _ => moved(s, day),
+        };
         s.say(words, Some(Undo::Task { note, block, plan: was }), tx);
     }
 }

@@ -41,6 +41,9 @@ pub struct Hand {
     pub at: [f32; 2],
     /// How far right of where it began.
     pub dx: f32,
+    /// Where that was, and how far under its upper edge it was taken, as soon as that is known.
+    pub from: [f32; 2],
+    pub grab: Option<f32>,
     /// It was let go, and lands as soon as the place under it is known.
     pub down: bool,
     /// A finger holds it and hasn't moved yet. Letting go now opens its menu.
@@ -89,7 +92,7 @@ pub fn source_at(t: Theme, e: El, what: What, time: Option<(i64, i64)>, words: i
             Phase::Move => match &mut s.hand {
                 Some(h) => (h.at, h.dx) = (at, d.dx),
                 None if d.dx.hypot(d.dy) < FAR => return tx.live_only(),
-                None => s.hand = Some(Hand { what, time, words: words(s), at, dx: d.dx, down: false, still: false, finger: None, rolled: 0.0, turned: 0.0 }),
+                None => s.hand = Some(Hand { what, time, words: words(s), at, dx: d.dx, from: [at[0] - d.dx, at[1] - d.dy], grab: None, down: false, still: false, finger: None, rolled: 0.0, turned: 0.0 }),
             },
             Phase::Down => return tx.live_only(),
         }
@@ -103,7 +106,7 @@ fn held(s: &mut App, d: &mut Drag, what: What, time: Option<(i64, i64)>, words: 
     match d.phase {
         Phase::Down => {
             tx.haptic(Haptic::Impact(ImpactStrength::Medium));
-            s.hand = Some(Hand { what, time, words: words(s), at, dx: 0.0, down: false, still: true, finger: Some(at), rolled: 0.0, turned: 0.0 });
+            s.hand = Some(Hand { what, time, words: words(s), at, dx: 0.0, from: at, grab: None, down: false, still: true, finger: Some(at), rolled: 0.0, turned: 0.0 });
         }
         Phase::Move => {
             let Some(h) = &mut s.hand else { return tx.live_only() };
@@ -274,8 +277,9 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         What::Block(_) => carry::dropped(s, tx),
         What::Folder(id) => shelf::dropped(s, id, tx),
         What::Task(id) => match (s.apps.drop.take(), s.drop_day) {
-            (Some(Drop::Day(d)), _) => tray::put_day(s, id, i32::try_from(d).ok(), tx),
-            (_, Some(day)) => tray::put_day(s, id, day, tx),
+            (Some(Drop::Day(d)), _) => tray::put_day(s, id, i32::try_from(d).ok(), None, tx),
+            (Some(Drop::Hour(d, m)), _) => tray::put_day(s, id, i32::try_from(d).ok(), Some(m), tx),
+            (_, Some(day)) => tray::put_day(s, id, day, None, tx),
             _ => {}
         },
         What::Plug(n) => crate::plug::view::dropped(s, n, tx),
@@ -283,7 +287,8 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         What::Note(id) if s.drop_day.is_some() => if let Some(day) = s.drop_day { tray::put_card_day(s, id, day, tx) },
         What::Note(id) if s.apps.drop.is_some() => match s.apps.drop.take() {
             Some(Drop::Lane(i, before)) => lanes::put(s, s.apps.over, id, i, before, tx),
-            Some(Drop::Day(d)) => crate::event::dropped(s, id, time, d, At::Point(at), tx),
+            Some(Drop::Day(d)) => crate::event::dropped(s, id, time, d, None, At::Point(at), tx),
+            Some(Drop::Hour(d, m)) => crate::event::dropped(s, id, time, d, Some(m), At::Point(at), tx),
             None => {}
         },
         What::Note(id) if s.picks.has_note(id) => match to {
@@ -312,7 +317,8 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
 }
 
 pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
-    let h = s.hand.as_ref()?;
+    // Over the hours of a week it is drawn where it would go.
+    let h = s.hand.as_ref().filter(|_| !matches!(s.apps.drop, Some(Drop::Hour(_, Some(_)))))?;
     let [x, y] = h.at;
     // Above a finger, which would cover it.
     let (x, y) = if t.phone { ((x - 60.0).clamp(12.0 + t.room.left, (win.0 - 252.0 - t.room.right).max(12.0 + t.room.left)), (y - 62.0).max(s.room.get().top + 8.0)) } else { ((x + 14.0).min((win.0 - 252.0).max(0.0)), y + 12.0) };

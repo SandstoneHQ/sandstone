@@ -762,6 +762,7 @@ impl App {
         shown |= apps::tasks::poll(self, clock, tx);
         shown |= apps::calendar::outside::poll(self, clock, tx);
         apps::calendar::ours::poll(self, clock, tx);
+        shown |= apps::calendar::week::poll(self, clock, tx);
         shown |= crate::dash::feed::poll(self, clock, tx);
         shown |= crate::plug::poll(self, clock, tx);
         shown |= crate::news::poll(self, tx);

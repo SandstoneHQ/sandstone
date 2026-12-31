@@ -7,6 +7,7 @@ pub mod connect;
 pub mod ics;
 pub mod ours;
 pub mod outside;
+pub mod week;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -36,6 +37,8 @@ use crate::{icons, times, ui};
 /// The list at the right, and the narrowest page that has room for it.
 const SIDE: f32 = 232.0;
 const ROOMY: f32 = 760.0;
+/// The hours of a week need more, or the names of the days' things are cut off.
+const ROOMY_WEEK: f32 = 1000.0;
 const HEAD: f32 = 30.0;
 /// An entry with the room over it.
 const ENTRY: f32 = 24.0;
@@ -52,11 +55,14 @@ fn month_by(s: &App, by: i64) -> (i64, i64) {
     (all.div_euclid(12), all.rem_euclid(12) + 1)
 }
 
-/// The day that the month on the open page is known by, when a plugin drew one there.
-fn shown(s: &App) -> Option<i64> {
+/// The day that the month or the week on the open page is known by, when a plugin drew one there, and whether it is a week.
+fn shown(s: &App) -> Option<(i64, bool)> {
     let p = s.plugs.by(s.plug_page()?).filter(|p| p.stop.is_none())?;
-    if let Is::Month { day, .. } = p.drawn(None)?.piece.is { Some(i64::from(day)) } else { None }
+    if let Is::Month { day, week, .. } = p.drawn(None)?.piece.is { Some((i64::from(day), week)) } else { None }
 }
+
+/// The first day of its week.
+fn monday(day: i64) -> i64 { day - when::weekday(day) as i64 }
 
 fn named((y, m): (i64, i64), short: bool) -> String {
     let name = when::month_name(m);
@@ -65,9 +71,12 @@ fn named((y, m): (i64, i64), short: bool) -> String {
 
 /// A page that is a month is called like it.
 pub fn page_name(s: &App) -> Option<String> {
-    let (y, m, _) = when::date(shown(s)?);
+    let (day, week) = shown(s)?;
     // A phone's width has room for three letters.
-    Some(named((y, m), s.pane.get() < 480.0))
+    let short = s.pane.get() < 480.0;
+    if week { return Some(week::name_of(monday(day), s.pane.get())) }
+    let (y, m, _) = when::date(day);
+    Some(named((y, m), short))
 }
 
 /// The name of the page of Calendar, also while it is only beginning.
@@ -131,7 +140,7 @@ pub enum Item<'a> {
 }
 
 impl<'a> Item<'a> {
-    fn name(self) -> String {
+    pub(crate) fn name(self) -> String {
         match self {
             Item::Note(h, _) => title(h).to_owned(),
             Item::Task(d, _) => d.tick.data.text.trim().to_owned(),
@@ -140,7 +149,7 @@ impl<'a> Item<'a> {
         }
     }
 
-    fn color(self, s: &App, t: Theme) -> Color {
+    pub(crate) fn color(self, s: &App, t: Theme) -> Color {
         match self {
             Item::Note(h, _) => s.tint(h.folder, t),
             Item::Task(d, _) if d.late => t.red,
@@ -151,12 +160,42 @@ impl<'a> Item<'a> {
     }
 
     /// When it is, on one of its days. One that goes on for days has its time only on the first.
-    fn minute(self, day: i64) -> Option<u16> {
+    pub(crate) fn minute(self, day: i64) -> Option<u16> {
         match self { Item::Note(h, start) => h.date?.minute.filter(|_| start == day), Item::Task(d, _) => d.minute, Item::Event(_, t) => t.start.minute.filter(|_| t.start.day == day), Item::Own(..) => None }
     }
 
+    /// The day on which this time of it begins, which is on `day`.
+    pub(crate) fn first(self, day: i64) -> i64 {
+        match self { Item::Note(_, start) => start, Item::Event(_, t) => t.start.day, _ => day }
+    }
+
+    /// From when to when it is on this day in words, and the minute it is over, if that is on this day.
+    pub(crate) fn hours(self, day: i64) -> (String, Option<u16>) {
+        let (from, to) = match self {
+            Item::Note(h, start) => {
+                let Some(d) = h.date else { return (String::new(), None) };
+                let d = when::Date { day: start, ..d };
+                (d, h.times.end(d))
+            }
+            Item::Event(_, t) => (t.start, Some(t.end)),
+            Item::Task(d, _) => (when::Date { day: d.day, minute: d.minute }, None),
+            Item::Own(..) => return (String::new(), None),
+        };
+        let last = self.span().map_or(from.day, |x| x.1);
+        let end = to.and_then(|e| e.minute.map(|m| (e.day, m)));
+        let over = match end { Some((d, m)) if d == day => Some(m), None => from.minute.filter(|_| from.day == day), _ => None };
+        let words = match (from.minute.filter(|_| from.day == day), end) {
+            (Some(a), Some((_, b))) => format!("{} to {}", when::clock(a), when::clock(b)),
+            (Some(a), None) => when::clock(a),
+            (None, Some((d, b))) if d == day => format!("Until {}", when::clock(b)),
+            _ if last > day => format!("Until {}", when::day_words(last, day)),
+            _ => "All day".to_owned(),
+        };
+        (words, over)
+    }
+
     /// What names it on the screen. An event is there again on another day.
-    fn key(self, day: i64) -> String {
+    pub(crate) fn key(self, day: i64) -> String {
         match self {
             Item::Note(h, start) if start == day && h.date.is_some_and(|d| d.day == start) => format!("n{:x}", h.id),
             Item::Note(h, _) => format!("n{:x}-{day}", h.id),
@@ -186,7 +225,7 @@ impl<'a> Item<'a> {
         }
     }
 
-    fn open(self, at: At) -> impl Fn(&mut App, &mut Tx) + Clone + 'static {
+    pub(crate) fn open(self, at: At) -> impl Fn(&mut App, &mut Tx) + Clone + 'static {
         let (note, block) = match self { Item::Note(h, _) => (h.id, None), Item::Task(d, _) => (d.tick.note, Some(d.tick.data.id)), Item::Event(..) | Item::Own(..) => (0, None) };
         let own = if let Item::Own(p, ear, _) = self { Some((ear.clone(), p.press.clone())) } else { None };
         let event = if let Item::Event(x, t) = self { Some((x.kept.id, *t)) } else { None };
@@ -203,7 +242,7 @@ impl<'a> Item<'a> {
 pub type Days<'a> = BTreeMap<i64, Vec<Item<'a>>>;
 
 /// In the order of a day: what is all day, then by the hour. At the same time notes are first and what a plugin made last.
-fn in_order(a: &Item, b: &Item, day: i64) -> std::cmp::Ordering {
+pub(crate) fn in_order(a: &Item, b: &Item, day: i64) -> std::cmp::Ordering {
     let kind = |x: &Item| match x { Item::Note(..) => 0, Item::Event(..) => 1, Item::Task(..) => 2, Item::Own(..) => 3 };
     a.minute(day).cmp(&b.minute(day)).then(kind(a).cmp(&kind(b))).then_with(|| match (a, b) {
         (Item::Note(a, _), Item::Note(b, _)) => title(a).cmp(title(b)),
@@ -326,6 +365,7 @@ pub fn places(s: &App, may: impl Fn(Place) -> bool) -> Vec<(Place, bool, bool)> 
 
 /// The day under the pointer.
 pub fn aim(s: &mut App, x: f32, y: f32, all: &[rune::ElementInfo]) -> bool {
+    if week::aim(s, x, y, all) { return true }
     let block = s.apps.over;
     let day = all.iter().filter_map(|e| Some((e.visible, own_key(e.key.as_deref()?, block)?.strip_prefix(if s.phone.get() { "day" } else { "cell" })?.parse::<i64>().ok()?)))
         .find(|(r, _)| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]);
@@ -372,18 +412,20 @@ pub struct Sheet {
     on: On,
     /// The year, and the month from 1.
     month: (i64, i64),
+    /// Only the week that begins on this Monday.
+    week: Option<i64>,
     whose: Whose,
 }
 
 impl Sheet {
     /// The one so many after this month.
     pub fn after(s: &App, by: i64, on: On) -> Sheet {
-        Sheet { on, month: month_by(s, by), whose: Whose::Folder(folder_of(s, on.block, Id::Calendar)) }
+        Sheet { on, month: month_by(s, by), week: None, whose: Whose::Folder(folder_of(s, on.block, Id::Calendar)) }
     }
 
-    fn drawn(day: i32, ear: &Ear) -> Sheet {
+    fn drawn(day: i32, week: bool, ear: &Ear) -> Sheet {
         let (y, m, _) = when::date(i64::from(day));
-        Sheet { on: On { block: ear.at, live: !ear.deaf }, month: (y, m), whose: Whose::Plug(plug::num(&ear.id), ear.at) }
+        Sheet { on: On { block: ear.at, live: !ear.deaf }, month: (y, m), week: week.then(|| monday(i64::from(day))), whose: Whose::Plug(plug::num(&ear.id), ear.at) }
     }
 
     fn first(self) -> i64 {
@@ -397,6 +439,7 @@ impl Sheet {
     }
 
     fn days(self) -> RangeInclusive<i64> {
+        if let Some(d) = self.week { return d..=d + 6 }
         let (start, n) = self.weeks();
         start..=start + n * 7 - 1
     }
@@ -405,20 +448,21 @@ impl Sheet {
 // Drawing.
 
 /// Something stands beside the month, and there is room for that.
-fn roomy(t: Theme, w: f32) -> bool {
-    !t.phone && w >= ROOMY
+fn roomy(t: Theme, w: f32, week: bool) -> bool {
+    !t.phone && w >= if week { ROOMY_WEEK } else { ROOMY }
 }
 
 /// What a plugin put into a month beside the days.
 fn beside(p: &Piece) -> impl Iterator<Item = &Piece> {
-    p.kids.iter().filter(|k| !matches!(k.is, Is::Dates(_) | Is::Bar))
+    p.kids.iter().filter(|k| !matches!(k.is, Is::Dates(_) | Is::Bar | Is::Float(_)))
 }
 
 /// The way to what stands beside the month, for a window with no room there.
 pub fn more(s: &App, t: Theme) -> Option<El> {
-    if roomy(t, s.pane.get()) { return None }
     let n = s.plug_page()?;
-    let p = s.plugs.by(n).filter(|p| p.stop.is_none())?.drawn(None).map(|d| &*d.piece).filter(|p| matches!(p.is, Is::Month { .. }))?;
+    let p = s.plugs.by(n).filter(|p| p.stop.is_none())?.drawn(None).map(|d| &*d.piece)?;
+    let Is::Month { week, .. } = p.is else { return None };
+    if roomy(t, s.pane.get(), week) { return None }
     if only(s, n).is_none() && beside(p).all(|k| k.is == Is::Coming) { return None }
     Some(lit(tool("folders-shown", &icons::FILTER, "Choose what is shown", t), matches!(s.menu, Some(Menu::Shown { .. })), t)
         .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Shown { of: n, at: At::Key("folders-shown".into()) }, tx)))
@@ -436,36 +480,50 @@ fn only_that(s: &App, t: Theme, f: u64) -> [El; 3] {
         ui::outline(t, "all-folders", "Show all folders").w_full().mt(8.0).on_press(|s: &mut App| s.show_folder(Id::Calendar, None))]
 }
 
+/// How tall a line is that a plugin puts over the days.
+const OVER: f32 = 46.0;
+
 /// A page that is a month, which gets all of the room.
 pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
-    let Is::Month { day, .. } = p.is else { return el() };
-    let (sheet, only) = (Sheet::drawn(day, ear), only(s, plug::num(&ear.id)));
+    let Is::Month { day, week, .. } = p.is else { return el() };
+    let (sheet, only) = (Sheet::drawn(day, week, ear), only(s, plug::num(&ear.id)));
     let all = marked(s, p, ear, &sheet.days());
+    // It stays while the days move under it.
+    let over: Vec<El> = p.kids.iter().filter(|k| matches!(k.is, Is::Float(_))).flat_map(|k| &k.kids)
+        .map(|k| row().w_full().h(if t.phone { 60.0 } else { OVER }).px(if t.phone { 16.0 } else { 12.0 }).items_center().child(draw::view(s, t, k, room.0 - 32.0, ear))).collect();
     if t.phone {
-        let month = grid(s, t, &all, (room.0 - 16.0, 0.0), 0, sheet);
+        let month = if week { week::list(s, t, &all, *sheet.days().start(), sheet) } else { grid(s, t, &all, (room.0 - 16.0, 0.0), 0, sheet) };
         // The rest is in a menu. It would be a long way down to it.
-        let soon = p.kids.iter().filter(|k| k.is == Is::Coming).map(|k| col().key("cal-soon").w_full().px(20.0).pt(10.0).child(coming(s, t, k, p, ear, true)));
-        return super::scroll(col().w_full().pb(crate::phone::end(s)).children(only.map(|f| {
+        let soon = p.kids.iter().filter(|k| k.is == Is::Coming && !week).map(|k| col().key("cal-soon").w_full().px(20.0).pt(10.0).child(coming(s, t, k, p, ear, true)));
+        let days = super::scroll(col().w_full().pb(crate::phone::end(s)).children(only.map(|f| {
             row().key("cal-only").w_full().px(20.0).pb(10.0).gap(10.0).items_center().child(icon(s.folder_icon(f), 18.0).color(s.tint(Some(f), t)))
                 .child(text(s.folder_name(Some(f)).to_owned()).font(theme::UI_ON).color(t.ink).grow(1.0).min_w(0.0).truncate())
                 .child(ui::outline(t, "all-folders", "Show all").on_press(|s: &mut App| s.show_folder(Id::Calendar, None)))
         })).child(col().key("cal-month").w_full().px(8.0).child(month)).children(soon));
+        return if over.is_empty() { days } else { col().w_full().grow(1.0).min_h(0.0).children(over).child(days) };
     }
-    let side = roomy(t, room.0) && (only.is_some() || beside(p).next().is_some());
+    let side = roomy(t, room.0, week) && (only.is_some() || beside(p).next().is_some());
     let w = room.0 - if side { SIDE } else { 0.0 };
-    let grid = grid(s, t, &all, (w, room.1 - 1.0), 0, sheet);
+    let body = match week {
+        true if week::listed(t, w) => super::scroll(week::list(s, t, &all, *sheet.days().start(), sheet)),
+        true => week::page(s, t, p, w, ear, sheet),
+        false => super::scroll(grid(s, t, &all, (w, room.1 - 1.0 - OVER * over.len() as f32), 0, sheet)),
+    };
     let list = side.then(|| {
         col().key("cal-side").w(SIDE).h_full().border_sides([0.0, 0.0, 0.0, 1.0], t.hair).scroll(rune::ScrollSpec { stick_bottom: false })
             .child(col().w_full().px(18.0).pt(8.0).pb(24.0).children(only.into_iter().flat_map(|f| only_that(s, t, f))).children(beside(p).map(|k| draw::view(s, t, k, SIDE - 36.0, ear))))
     });
     row().w_full().grow(1.0).min_h(0.0).border_sides([1.0, 0.0, 0.0, 0.0], t.hair)
-        .child(col().grow(1.0).min_w(0.0).h_full().child(super::scroll(grid))).children(list)
+        .child(col().grow(1.0).min_w(0.0).h_full().children(over).child(body)).children(list)
 }
 
 /// One among other things on a page, or in a note, `w` wide. What else is in it lies under it.
 pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear) -> El {
-    let Is::Month { day, .. } = p.is else { return el() };
-    let sheet = Sheet::drawn(day, ear);
+    let Is::Month { day, week, .. } = p.is else { return el() };
+    let sheet = Sheet::drawn(day, week, ear);
+    if week {
+        return col().w_full().child(week::inside(s, t, p, (w, TALL), ear, sheet)).children(beside(p).map(|k| draw::view(s, t, k, w, ear)));
+    }
     let all = marked(s, p, ear, &sheet.days());
     // Narrower than this, the days would lie on each other.
     let month = grid(s, t, &all, (if t.phone { w } else { w.max(308.0) }, TALL), 0, sheet);
@@ -580,17 +638,9 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     if live {
         b = b.key(on.key(format_args!("day{d}"))).role("button").label(format!("New event on {words}")).help(format!("New event on {words}"))
             .focusable(true).focus_ring(2.0, 0.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, sheet.whose, At::Key(cell.clone()), tx));
+            .on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, None, sheet.whose, At::Key(cell.clone()), tx));
     }
-    let more = (left > 0).then(|| {
-        let key = on.key(format_args!("more{d}"));
-        let open = matches!(&s.menu, Some(Menu::Day { day, at: At::Key(k), .. }) if *day == d && *k == key);
-        let words = format!("{left} more");
-        row().key(key.clone()).w_full().h(20.0).mt(2.0).px(7.0).items_center().radius(6.0).hover_fill(t.chosen).fill(if open { t.chosen } else { Color::TRANSPARENT })
-            .role("button").label(words.clone()).focusable(live).focus_ring(2.0, 0.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Day { day: d, whose: sheet.whose, at: At::Key(key.clone()) }, tx))
-            .child(ui::small(t, words))
-    });
+    let more = (left > 0).then(|| more_on(s, t, d, left, sheet));
     let to = on.drop(s) == Some(&Drop::Day(d));
     let fill = if to { t.chosen } else if out { t.ink.alpha(if t.dark { 0.045 } else { 0.03 }) } else { Color::TRANSPARENT };
     let mut c = col().key(on.key(format_args!("cell{d}"))).w(w).min_w(w).grow(if i == 6 { 1.0 } else { 0.0 }).h(h).px(5.0).pt(5.0).fill(fill)
@@ -601,13 +651,25 @@ fn day(s: &App, t: Theme, all: &Days, d: i64, today: i64, (w, h): (f32, f32), (i
     if live {
         // Also beside the number: the whole day is there to be pressed.
         let at = on.key(format_args!("cell{d}"));
-        c = c.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, sheet.whose, At::Key(at.clone()), tx));
+        c = c.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App, tx: &mut Tx| new_on(s, d, None, sheet.whose, At::Key(at.clone()), tx));
         if !to { c = c.hover_fill(t.ink.alpha(0.035)) }
     }
     if to {
         c = c.child(el().key("drop").absolute(0.0, 0.0).w(w - 1.0).h(h - 1.0).border(2.0, t.ink));
     }
     c
+}
+
+/// The way to what doesn't fit on a day.
+fn more_on(s: &App, t: Theme, d: i64, left: usize, sheet: Sheet) -> El {
+    let on = sheet.on;
+    let key = on.key(format_args!("more{d}"));
+    let open = matches!(&s.menu, Some(Menu::Day { day, at: At::Key(k), .. }) if *day == d && *k == key);
+    let words = format!("{left} more");
+    row().key(key.clone()).w_full().h(20.0).mt(2.0).px(7.0).items_center().radius(6.0).hover_fill(t.chosen).fill(if open { t.chosen } else { Color::TRANSPARENT })
+        .role("button").label(words.clone()).focusable(on.live).focus_ring(2.0, 0.0, t.ink)
+        .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Day { day: d, whose: sheet.whose, at: At::Key(key.clone()) }, tx))
+        .child(ui::small(t, words))
 }
 
 /// What of a day fits in it: bars first, with the lines that they leave free, and then what is only on this day.
@@ -864,7 +926,7 @@ pub fn day_menu(s: &App, t: Theme, day: i64, whose: Whose) -> Option<El> {
     let words = when::day_words(day, today);
     // In a window a press on the day itself does this.
     let from = match &s.menu { Some(Menu::Day { at, .. }) => at.clone(), _ => At::Key(format!("day{day}")) };
-    let new = t.phone.then(|| popup::act("day-new", &icons::PLUS, "New event", t, move |s, tx| new_on(s, day, whose, from.clone(), tx)));
+    let new = t.phone.then(|| popup::act("day-new", &icons::PLUS, "New event", t, move |s, tx| new_on(s, day, None, whose, from.clone(), tx)));
     Some(popup::list(t, &words).w(320.0).child(ui::label(t, words.clone()).px(9.0).py(6.0)).child(line(t))
         .child(col().key("day-list").w_full().max_h(t.most(320.0)).scroll(rune::ScrollSpec { stick_bottom: false })
             .child(col().w_full().children(all.get(&day).into_iter().flatten().map(|x| {
@@ -893,33 +955,33 @@ fn when_on(x: Item, day: i64, today: i64) -> Option<String> {
     match (hours, last) { (Some(a), Some(b)) => Some(format!("{a}, {b}")), (a, b) => a.or(b) }
 }
 
-/// Asks what is on this day. A plugin that listens for it does something else.
-fn new_on(s: &mut App, day: i64, whose: Whose, at: At, tx: &mut Tx) {
+/// Asks what is on this day, or at this hour of it. A plugin that listens for it does something else.
+fn new_on(s: &mut App, day: i64, hour: Option<(u16, u32)>, whose: Whose, at: At, tx: &mut Tx) {
     if let Whose::Plug(n, place) = whose {
         let Some(p) = s.plugs.by(n) else { return };
         let Some(m) = p.month(place) else { return };
         if !m.press.is_empty() {
-            let (ear, what) = (Ear::new(p.about.id.clone(), place, false), format!("{} {}", m.press, plug::date(day)));
+            let (ear, what) = (Ear::new(p.about.id.clone(), place, false), format!("{} {}{}", m.press, plug::date(day), hour.map(|h| format!(" {}", when::clock(h.0))).unwrap_or_default()));
             return ear.pressed(s, &what, tx);
         }
     }
-    popup::name(s, popup::Naming::Event { day, whose }, at, tx);
+    popup::name(s, popup::Naming::Event { day, whose, hour }, at, tx);
 }
 
 /// Asks for a new event from anywhere: today, unless it says another day, and in this folder.
 pub fn ask(s: &mut App, of: Option<u64>, at: At, tx: &mut Tx) {
-    popup::name(s, popup::Naming::Event { day: when::today(s.offset), whose: Whose::Folder(of) }, at, tx);
+    popup::name(s, popup::Naming::Event { day: when::today(s.offset), whose: Whose::Folder(of), hour: None }, at, tx);
 }
 
 /// Puts what was typed on its day, in the folder of the month if it has one: "Lunch with Ana at 13:00".
-pub fn add(s: &mut App, words: &str, day: i64, whose: Whose, tx: &mut Tx) {
+pub fn add(s: &mut App, words: &str, day: i64, hour: Option<(u16, u32)>, whose: Whose, tx: &mut Tx) {
     let of = match whose {
         Whose::Folder(f) => f,
         Whose::Plug(n, at) => s.plugs.by(n).and_then(|p| p.month(at)).and_then(|m| if let Is::Month { folder, .. } = m.is { folder } else { None }),
     };
     let (space, folder) = of.and_then(|f| s.folder(f)).map_or((s.home(), None), |f| (f.space, Some(f.id)));
     if !s.may_add(space, folder) { return s.refuse() }
-    let (name, date, times) = crate::event::read(words, day, s.offset);
+    let (name, date, times) = crate::event::read_at(words, day, hour, s.offset);
     let now = when::now();
     let head = Head { id: crate::doc::new_id(), title: name.clone(), created: now, edited: now, space, folder, date: Some(date), times, ..Head::default() };
     s.notes.insert(0, head.clone());
@@ -934,7 +996,13 @@ pub fn button(s: &App, t: Theme, n: u64) -> Option<El> {
     if t.phone { return None }
     let whose = Whose::Plug(n, None);
     let today = when::today(s.offset);
-    let ((y, m, _), (ty, tm, _)) = (when::date(shown(s)?), when::date(today));
-    let day = if (y, m) == (ty, tm) { today } else { when::day(y, m, 1)? };
-    Some(ui::outline(t, "new-event", "New event").mr(6.0).on_press(move |s: &mut App, tx: &mut Tx| new_on(s, day, whose, At::Key("new-event".into()), tx)))
+    let (day, week) = shown(s)?;
+    let ((y, m, _), (ty, tm, _)) = (when::date(day), when::date(today));
+    let day = match week {
+        true if monday(day) == monday(today) => today,
+        true => monday(day),
+        false if (y, m) == (ty, tm) => today,
+        false => when::day(y, m, 1)?,
+    };
+    Some(ui::outline(t, "new-event", "New event").mr(6.0).on_press(move |s: &mut App, tx: &mut Tx| new_on(s, day, None, whose, At::Key("new-event".into()), tx)))
 }

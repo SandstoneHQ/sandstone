@@ -218,7 +218,9 @@ fn an_event_reminds_before_it_begins() {
     // A day before, and not at all.
     p.rt.state.place(shop, |h| h.times.remind = Remind::Before(1440));
     settle(&mut p);
-    assert_eq!(all(&p)[1..], ["1 700 Bins / Shop", "2 600 Shop / Tomorrow, 10:00 to 11:30"]);
+    // The first of them is today at ten, which has passed when this runs later in the day.
+    let ahead: Vec<_> = all(&p).into_iter().filter(|x| !x.starts_with("0 ")).collect();
+    assert_eq!(ahead, ["1 700 Bins / Shop", "2 600 Shop / Tomorrow, 10:00 to 11:30"]);
     // Pressing it opens the event at that time of it.
     let id = p.rt.state.remind.next.iter().find(|x| x.title == "Shop" && x.day == day + 2).unwrap().id();
     p.rt.update(move |s, tx| remind::answer(s, &id, None, 0, tx));

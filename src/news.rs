@@ -363,6 +363,11 @@ pub fn open(s: &mut App, tx: &mut Tx) {
     let was = s.news.until();
     if !s.news.off { crate::remind::allow(s) }
     popup::open(s, Menu::News { at: At::Key("news".into()), was }, tx);
+    read_all(s);
+}
+
+/// Everything there is now was seen.
+pub(crate) fn read_all(s: &mut App) {
     if unread(s) {
         // The clock of whoever gave a note can be ahead of this one.
         let last = given(s).map(|g| g.2).chain(done(s).map(|d| d.2)).chain(mine(s).map(|d| d.2)).chain(named(s).map(|m| m.to.at)).max().unwrap_or(0).max(when::now());
@@ -382,50 +387,50 @@ fn go(s: &mut App, item: u64, root: Option<u64>, tx: &mut Tx) {
     tx.request_poll();
 }
 
-pub fn menu(s: &App, t: Theme, was: i64) -> El {
+/// One of them: who, what and on what, when, and a few words of it.
+fn line(s: &App, t: Theme, key: String, by: i64, top: [(String, bool); 3], at_time: i64, new: bool, words: Option<String>) -> El {
     // Just after midnight an hour says more than "Yesterday".
     let day = |at: i64| if when::now() - at < 12 * 3600 { when::clock(((at + s.offset).rem_euclid(86_400) / 60) as u16) } else { when::short(at, when::now(), s.offset) };
-    let line = |key: String, by: i64, top: [(String, bool); 3], at_time: i64, new: bool, words: Option<String>| {
-        let all = top.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" ");
-        let mut at = 0;
-        let parts: Vec<_> = top.iter().map(|(w, strong)| {
-            let r = at..at + w.len();
-            at = r.end + 1;
-            if *strong { rune::Span::new(r.start, r.end).weight(600.0) } else { rune::Span::new(r.start, r.end).color(t.soft) }
-        }).collect();
-        // The dot, the face, the words and the time each have a place of their own, so that they stand under each other.
-        let r = row().key(key).w_full().pl(6.0).pr(12.0).py(9.0);
-        if words.is_some() || t.phone { r.items_start() } else { r.items_center() }.radius(10.0).hover_fill(t.wash).role("button").label(if new { format!("New. {all}") } else { all.clone() })
-            .focusable(true).focus_ring(2.0, -2.0, t.ink)
-            .child(el().w(14.0).h(30.0).shrink_by(0.0).center().children(new.then(|| dot(t))))
-            .child(people::mark(s, by, 30.0))
-            .child(col().grow(1.0).min_w(0.0).pl(11.0).gap(1.0).min_h(30.0).justify_center()
-                .child(rune::rich(all, parts).font(theme::UI).color(t.ink).w_full().wrap().max_lines(2))
-                .children(words.map(|w| text(w).font(theme::UI_SMALL).color(t.soft).w_full().truncate())))
-            .child(row().h(20.0).pl(12.0).shrink_by(0.0).items_center().mt(if t.phone { 0.0 } else { 0.5 }).child(text(day(at_time)).font(theme::UI_SMALL).color(t.soft)))
-    };
-    let all = all(s);
-    let none = all.is_empty();
-    let new = all.iter().filter(|o| o.at > was).count();
-    let mut news: Vec<El> = all.into_iter().enumerate().map(|(i, o)| {
+    let all = top.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(" ");
+    let mut at = 0;
+    let parts: Vec<_> = top.iter().map(|(w, strong)| {
+        let r = at..at + w.len();
+        at = r.end + 1;
+        if *strong { rune::Span::new(r.start, r.end).weight(600.0) } else { rune::Span::new(r.start, r.end).color(t.soft) }
+    }).collect();
+    // The dot, the face, the words and the time each have a place of their own, so that they stand under each other.
+    let r = row().key(key).w_full().pl(6.0).pr(12.0).py(9.0);
+    if words.is_some() || t.phone { r.items_start() } else { r.items_center() }.radius(10.0).hover_fill(t.wash).role("button").label(if new { format!("New. {all}") } else { all.clone() })
+        .focusable(true).focus_ring(2.0, -2.0, t.ink)
+        .child(el().w(14.0).h(30.0).shrink_by(0.0).center().children(new.then(|| dot(t))))
+        .child(people::mark(s, by, 30.0))
+        .child(col().grow(1.0).min_w(0.0).pl(11.0).gap(1.0).min_h(30.0).justify_center()
+            .child(rune::rich(all, parts).font(theme::UI).color(t.ink).w_full().wrap().max_lines(2))
+            .children(words.map(|w| text(w).font(theme::UI_SMALL).color(t.soft).w_full().truncate())))
+        .child(row().h(20.0).pl(12.0).shrink_by(0.0).items_center().mt(if t.phone { 0.0 } else { 0.5 }).child(text(day(at_time)).font(theme::UI_SMALL).color(t.soft)))
+}
+
+/// Rows for these. `was` is until when they were seen, and `pre` begins the key of each.
+fn rows(s: &App, t: Theme, all: Vec<One>, was: i64, pre: &'static str) -> Vec<El> {
+    all.into_iter().enumerate().map(|(i, o)| {
         if let What::Done { block, words } | What::Task { block, words } = o.what.clone() {
             let what = if matches!(o.what, What::Done { .. }) { "completed" } else { "assigned you the task" };
             let top = [(s.called(o.by), true), (what.to_owned(), false), (words, true)];
-            return line(format!("news{i}"), o.by, top, o.at, o.at > was, Some(format!("In {}", o.name))).on_press(move |s: &mut App, tx: &mut Tx| {
+            return line(s, t, format!("{pre}{i}"), o.by, top, o.at, o.at > was, Some(format!("In {}", o.name))).on_press(move |s: &mut App, tx: &mut Tx| {
                 popup::close(s, tx);
                 crate::apps::tasks::go(s, o.item, block, tx);
             });
         }
         if let What::Named { block, words } = o.what {
             let top = [(s.called(o.by), true), ("mentioned you in".to_owned(), false), (o.name, true)];
-            return line(format!("news{i}"), o.by, top, o.at, o.at > was, Some(words)).on_press(move |s: &mut App, tx: &mut Tx| {
+            return line(s, t, format!("{pre}{i}"), o.by, top, o.at, o.at > was, Some(words)).on_press(move |s: &mut App, tx: &mut Tx| {
                 popup::close(s, tx);
                 crate::apps::tasks::go(s, o.item, block, tx);
             });
         }
         if let What::Update { folder, words } = o.what {
             let top = [(s.called(o.by), true), ("wrote an update on".to_owned(), false), (o.name, true)];
-            return line(format!("news{i}"), o.by, top, o.at, o.at > was, Some(words)).on_press(move |s: &mut App, tx: &mut Tx| {
+            return line(s, t, format!("{pre}{i}"), o.by, top, o.at, o.at > was, Some(words)).on_press(move |s: &mut App, tx: &mut Tx| {
                 popup::close(s, tx);
                 s.look_in(crate::library::Scope::Folder(folder));
                 s.visit(crate::apps::Page::Project(folder), tx);
@@ -436,15 +441,32 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
             What::Given | What::Named { .. } | What::Done { .. } | What::Task { .. } | What::Update { .. } => ("assigned you to", None, None),
         };
         let top = [(s.called(o.by), true), (what.to_owned(), false), (o.name, true)];
-        line(format!("news{i}"), o.by, top, o.at, o.at > was, words).on_press(move |s: &mut App, tx: &mut Tx| go(s, o.item, root, tx))
-    }).collect();
+        line(s, t, format!("{pre}{i}"), o.by, top, o.at, o.at > was, words).on_press(move |s: &mut App, tx: &mut Tx| go(s, o.item, root, tx))
+    }).collect()
+}
+
+/// What this person hasn't seen yet, the first `most` of it, and how many there are.
+pub(crate) fn fresh(s: &App, t: Theme, most: usize) -> (Vec<El>, usize) {
+    let until = s.news.until();
+    let mut new = all(s);
+    new.retain(|o| o.at > until);
+    let n = new.len();
+    new.truncate(most);
+    (rows(s, t, new, until, "new"), n)
+}
+
+pub fn menu(s: &App, t: Theme, was: i64) -> El {
+    let all = all(s);
+    let none = all.is_empty();
+    let new = all.iter().filter(|o| o.at > was).count();
+    let mut news = rows(s, t, all, was, "news");
     let mut fresh: Vec<(&Fresh, String)> = s.news.fresh.values().filter_map(|f| Some((f, name(s, f.item)?))).collect();
     fresh.sort_by_key(|f| (std::cmp::Reverse(f.0.at), f.0.item));
     let more = fresh.len().saturating_sub(8);
     let some = !fresh.is_empty();
     let changed: Vec<El> = fresh.into_iter().take(8).map(|(f, name)| {
         let id = f.item;
-        line(format!("changed{id:x}"), f.by, [(s.called(f.by), true), ("changed".into(), false), (name, true)], f.at, false, None)
+        line(s, t, format!("changed{id:x}"), f.by, [(s.called(f.by), true), ("changed".into(), false), (name, true)], f.at, false, None)
             .on_press(move |s: &mut App, tx: &mut Tx| go(s, id, None, tx))
     }).collect();
     let head = |w: &'static str| row().w_full().h(34.0).pt(8.0).px(20.0).items_center().child(text(w).font(theme::UI_LABEL).color(t.soft));

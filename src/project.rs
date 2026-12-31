@@ -273,7 +273,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     head = head.children((may || now != Health::Unsaid).then_some(health));
     if s.may_add(f.space, Some(id)) {
         head = head.child(row().w_full().pt(12.0).gap(8.0).flex_wrap()
-            .children(s.has_app(Id::Tasks).then(|| ui::outline_with(t, "project-task", &icons::PLUS, "Task").label("New task").on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::Task(Some(id)), At::Key("project-task".into()), tx))))
+            .children(s.has_app(Id::Tasks).then(|| ui::outline_with(t, "project-task", &icons::PLUS, "Task").label("New task").on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::Task(Some(id), None), At::Key("project-task".into()), tx))))
             .children(s.has_app(Id::Calendar).then(|| ui::outline_with(t, "project-event", &icons::PLUS, "Event").label("New event").on_press(move |s: &mut App, tx: &mut Tx| apps::calendar::ask(s, Some(id), At::Key("project-event".into()), tx))))
             .children(s.has_app(Id::Kanban).then(|| ui::outline_with(t, "project-card", &icons::PLUS, "Card").label("New card").on_press(move |s: &mut App, tx: &mut Tx| apps::lanes::add_from(s, Some(id), tx))))
             // A phone has a button for that at the bottom.
@@ -460,12 +460,8 @@ pub fn new_button(s: &App, t: Theme) -> El {
 }
 
 /// In the sidebar.
-pub fn side(s: &App, t: Theme) -> Option<El> {
-    let on = s.apps.page == Page::Projects && !t.phone;
-    let r = crate::side::frame(t, "side-projects".into()).role("button").label("Projects").focusable(true).focus_ring(2.0, -2.0, t.ink)
-        .on_press(|s: &mut App, tx: &mut Tx| s.visit(Page::Projects, tx))
-        .child(icon(&icons::FLAG, t.pic()).color(if on || t.phone { t.ink } else { t.soft })).child(text("Projects").font(if on { theme::UI_ON } else { t.ui() }).color(t.ink).grow(1.0));
-    Some(if on { r.fill(t.chosen) } else { r.hover_fill(t.wash) })
+pub fn side(s: &App, t: Theme) -> El {
+    crate::side::page(s, t, "side-projects", &icons::FLAG, "Projects", Page::Projects)
 }
 
 /// How wide the columns of the overview are: how much is done, how long there is, and how it goes.

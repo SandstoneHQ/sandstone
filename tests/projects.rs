@@ -358,7 +358,7 @@ fn a_project_has_a_due_date() {
     p.rt.update(move |s, _| { s.change_folder(id, |f| f.due = Some(today - 2)) });
     settle(&mut p);
     assert!(says(&p, "2 days ago"));
-    p.rt.update(move |s, tx| sandstone::apps::tasks::add_from(s, "Buy the domain", Some(id), tx));
+    p.rt.update(move |s, tx| sandstone::apps::tasks::add_from(s, "Buy the domain", Some(id), None, tx));
     settle(&mut p);
     settle(&mut p);
     let x = project::facts(&p.rt.state, id);

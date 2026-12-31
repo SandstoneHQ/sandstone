@@ -48,7 +48,9 @@ pub mod testing;
 pub use day::Day;
 pub use json::Json;
 pub use keep::keep;
-pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon, ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape, sign, small, space, stage, table, tag_menu, task, text, title, todo, tool, wire};
+pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon,
+    ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape,
+    sign, small, space, stage, table, tag_menu, task, text, title, todo, tool, undated, week, wire};
 
 /// What something that can be refused gives. The words say why, for the person.
 pub type Answer<T> = Result<T, String>;

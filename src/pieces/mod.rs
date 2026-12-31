@@ -207,14 +207,16 @@ pub enum Is {
     /// Where somebody writes. What is in it is kept by whoever shows it.
     Field { value: String, hint: String, icon: String },
     Check(bool),
-    /// The month that this day is in. In it are the `Dates` and what stands beside it. Notes made on its days go in this folder.
-    Month { day: i32, folder: Option<u64> },
+    /// The month that this day is in, or its week. In it are the `Dates` and what stands beside it. Notes made on its days go in this folder.
+    Month { day: i32, folder: Option<u64>, week: bool },
     /// What is on which day. The plugin's own are among `kids`.
     Dates(std::sync::Arc<Vec<(i32, Mark)>>),
     /// Something of the plugin's own on a day.
     Entry { day: i32, words: String },
     /// The next things, of the month it is in or of the dates in it.
     Coming,
+    /// Tasks without a date, of this folder or of all.
+    Undated(Option<u64>),
     /// The calendars somebody connected, and how to have more.
     Calendars,
     /// A box to show or hide something: a folder or an Inbox, or what the words say.

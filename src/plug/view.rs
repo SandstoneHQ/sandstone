@@ -226,6 +226,7 @@ impl Ears for Ear {
         match p.is {
             Is::Month { .. } => calendar::inside(s, t, p, w, self),
             Is::Coming => calendar::coming(s, t, p, x.month(self.at).unwrap_or(p), self, false),
+            Is::Undated(of) => calendar::week::undated(s, t, of, self),
             Is::Calendars if x.may(&super::about::Want::Calendars) && !self.deaf => col().w_full().children(calendar::connect::list(s, t)),
             _ => el(),
         }
@@ -330,7 +331,7 @@ pub fn aim(s: &mut App, n: u64, x: f32, y: f32, all: &[ElementInfo]) {
 pub fn dropped(s: &mut App, n: u64, tx: &mut Tx) {
     match s.apps.drop.take() {
         Some(crate::apps::Drop::Lane(i, before)) => return lanes::put(s, s.apps.over, n, i, before, tx),
-        Some(crate::apps::Drop::Day(d)) => {
+        Some(crate::apps::Drop::Day(d) | crate::apps::Drop::Hour(d, _)) => {
             if let Some((e, what)) = dragged(s, n) { s.plugs.put_on(&e.id, e.at, &what, d as i32); tell(s, &e.id, e.at, "drop", &[("what", &what), ("on", &super::date(d))], tx.clock()) }
             return;
         }

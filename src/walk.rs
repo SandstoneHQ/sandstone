@@ -30,6 +30,7 @@ fn side_row(s: &App) -> String {
         Page::Apps => return "all-apps".into(),
         Page::Agents => return "agents".into(),
         Page::Projects => return "side-projects".into(),
+        Page::Today => return "side-today".into(),
         Page::One(id) => return format!("side-{}", id.info().key),
         Page::Plug(n) => return format!("side-plug{n:x}"),
         Page::Notes | Page::Project(_) => {}

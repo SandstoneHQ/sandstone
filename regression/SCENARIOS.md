@@ -188,6 +188,19 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | NEXT-02 | Some of it, without a day | Leave out a note and a folder, no name, no day, then undo | What was left out isn't there, also not what is in that folder. It has the name with a 2, and no days. Undo takes all of it away | `starters::parts_can_stay_behind_and_undo_takes_all_of_it_back` |
 | NEXT-03 | Little time | Choose a note in a folder that is left out, type a day that isn't one, then in 5 days | The folder comes along. A day that can't be read isn't taken for none. Nothing begins late, and it stays in order | `starters::choosing_one_in_a_folder_that_stays_brings_the_folder` `starters::days_are_counted_back_from_the_last_one` |
 
+## Today
+
+| Code | Scenario | Steps | Expected | Checked by |
+|---|---|---|---|---|
+| DAY-1 | Everything of today in its part | A trip that began yesterday, lunch, a card due today and one that is late, tasks for yesterday, today and tomorrow, one without a date, a finished card and an event next week. Press Today | Late, Events, To do and Tomorrow, each with its own, and a line that counts them. The trip is there once. What is done or next week isn't there | `today::everything_of_today_is_in_its_part` |
+| DAY-2 | What is for somebody else | Cards and tasks for a teammate, for you, and for both | Only yours and those for both are there, and only they are counted | `today::what_is_for_somebody_else_is_not_there` |
+| DAY-3 | Tick on Today | Tick a task and a card, go to All notes and come back | They stay, ticked, until you leave the page. Then they are gone, and with nothing left it says so | `today::a_tick_stays_until_the_page_is_left` |
+| DAY-4 | Add on Today | Press Task and write "Buy bread", then "Call Ana tomorrow". Press Event and write "Lunch at 13:00", then press it | The first is for today, the second for tomorrow, and lunch is today at 13:00. It opens in a pop-up and Today stays | `today::what_is_added_here_is_for_today` |
+| DAY-5 | Today's note | Press Today's note, write, go back and press it again, after yesterday's note was moved to a folder | There is one note for the day, called by its date, in the folder of yesterday's, and it opens again with what you wrote | `today::the_note_of_today_is_begun_once` |
+| DAY-6 | New for you | Open Today after a teammate finished a task that you gave them. Press Mark all as read | It is there until then, and the bell has nothing new either | `today::what_is_new_is_there_until_it_was_read` |
+| DAY-7 | Keys, and without an app | Press G D anywhere. Remove Tasks | Today opens. Without Tasks there is no button for a task | `today::the_keys_and_the_apps_that_are_there` |
+| DAY-8 | What the note of a day is called | The last day of a year and the first | Its weekday, day, month and year | `unit::today::tests::the_note_of_a_day_has_its_whole_name` |
+
 ## Projects
 
 | Code | Scenario | Steps | Expected | Checked by |
@@ -699,6 +712,15 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-33 | A line for a new event | Names with an hour, from and to, a length and a rule, and names that only look like one | The rest is the title | `unit::event::tests::a_line_is_understood` |
 | CAL-34 | The date of an event that repeats changes elsewhere | Move it a day on, move it back, take its hour off, and take its date off, as the board, a table and an agent do | The days it is left out on and its last day go along, and back again. Without a date it no longer repeats | `unit::times::tests::it_goes_along_with_its_date` |
 | CAL-35 | Our events in Google | An event every week until a day, without one of them, and a trip of three days, with a link for the other calendar | Each time is there with its end, but not the one that was left out. The trip is on its three days | `calendars::our_events_repeat_in_their_calendar` |
+| CAL-36 | A week opens at the hours that count | A week with something early, one without, and a party that ended after midnight. Go to the next week | It begins at the first thing that starts in it or in the morning, never at midnight, and the next week stays at the same hours | `weeks::it_opens_at_the_hours_that_count` |
+| CAL-37 | What stands in a week | Long and short events at the same time, one alone, a trip of days, and one past midnight | Each is as tall as it is long, those at the same time are beside each other, the trip is over the hours, and the one past midnight is on both days | `weeks::things_are_as_tall_as_they_are_long_and_beside_each_other` |
+| CAL-38 | Drag an event in a week | To another hour of another day, to the days over the hours, and back to an hour. Press Undo | It says from when to when before you let go, keeps its length, has no hour over the hours, and Undo brings it back | `weeks::an_event_goes_to_another_hour_and_back` |
+| CAL-39 | Pull the lower edge of an event | Longer, shorter than nothing, and one that goes on past midnight. Press Undo | Its end moves in quarters of an hour, never under one of them, and it says the new hours | `weeks::the_lower_edge_makes_it_longer` |
+| CAL-40 | Add an event in an hour | Press an empty hour, draw over two of them, write another hour, press the name of a day, press Escape | It is there at those hours, what is written counts more, the name of a day adds it for the whole day, and Escape adds nothing | `weeks::an_empty_hour_is_pressed_or_drawn_over` |
+| CAL-41 | A task without a date in a week | Drag one from the side to an hour, then press Undo | It has that day and hour and leaves the side, and Undo puts it back | `weeks::a_task_without_a_date_goes_to_an_hour` |
+| CAL-42 | One that repeats, in a week | Pull its edge and choose all of them, then drag one and choose only that one | It asks which ones, with the new hours, and only those change | `weeks::one_that_repeats_asks_which_of_them` |
+| CAL-43 | A week on a phone | Open a full week, add something to today, go back to the month | It is a list of days that begins with today, and Month and Week stay on top of it | `weeks::on_a_phone_a_week_is_a_list` |
+| CAL-44 | Keys in Calendar | Press ], [ twice, T, M and W in a week | The next week, the one before this, this one, its month, and the week again | `weeks::keys_turn_a_month_into_a_week_and_go_on` |
 | TASK-01 | Tick a task | In a note that is open and in one that isn't | It is ticked in the note. It stays in the list until the next time | `apps::a_task_is_ticked_in_its_note` `window::a_task_in_the_window` |
 | TASK-02 | Add a task | Write two, then one more with that note open | One note called My tasks has all three | `apps::a_task_without_a_note_goes_to_one_of_its_own` |
 | TASK-03 | Whose tasks | Choose a folder, delete a note | Only from that folder, never from the Trash | `apps::tasks_are_those_of_the_chosen_folder_and_never_from_the_trash` |

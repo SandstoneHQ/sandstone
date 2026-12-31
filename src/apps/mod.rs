@@ -101,6 +101,8 @@ pub enum Page {
     Project(u64),
     /// All of them.
     Projects,
+    /// What there is to do and what is on today.
+    Today,
 }
 
 /// A folder, or the Inbox of a space.
@@ -124,6 +126,8 @@ pub struct Apps {
     pub over: Option<u64>,
     /// How many months a calendar in a note is from this one.
     pub turned: HashMap<u64, i64>,
+    /// What somebody does with the hours of a week.
+    pub week: calendar::week::Week,
     /// Columns that show all of their cards.
     pub long: HashSet<String>,
 }
@@ -133,6 +137,8 @@ pub enum Drop {
     /// The column by its place, and the card it would be above.
     Lane(usize, Option<u64>),
     Day(i64),
+    /// A day of a week, at this minute, or over its hours.
+    Hour(i64, Option<u16>),
 }
 
 /// Where a board or a month is drawn. In a note its parts have keys of their own: the list beside it has the same notes.
@@ -257,7 +263,7 @@ impl App {
         self.plugs.changed();
         match self.apps.page {
             Page::Project(_) | Page::Projects => self.ask_projects(),
-            Page::Apps => self.ask_tasks(),
+            Page::Apps | Page::Today => self.ask_tasks(),
             Page::Notes | Page::Agents | Page::Plug(_) | Page::One(_) => {}
         }
         if self.in_notes() {
@@ -422,6 +428,7 @@ pub fn view(s: &App, t: Theme, page: Page, narrow: bool, win: (f32, f32)) -> El 
         Page::Plug(n) => crate::plug::view::page(s, t, n, room),
         Page::Project(id) => crate::project::view(s, t, id, room),
         Page::Projects => crate::project::overview(s, t, room),
+        Page::Today => crate::today::view(s, t, room),
         Page::One(id) => crate::plug::view::page(s, t, crate::plug::of_app(id).map_or(0, crate::plug::num), room),
     };
     col().key("app").instant_changes().grow(1.0).min_w(0.0).h_full().child(bar(s, t, page, narrow)).child(body)
@@ -457,7 +464,7 @@ fn bar(s: &App, t: Theme, page: Page, narrow: bool) -> El {
         return bar.children(crate::plug::view::bar(s, t, n));
     }
     let Page::One(id) = page else {
-        let name = match page { Page::Agents => "Agents", Page::Projects => "Projects", Page::Project(_) => "", _ => "Apps" };
+        let name = match page { Page::Agents => "Agents", Page::Projects => "Projects", Page::Today => "Today", Page::Project(_) => "", _ => "Apps" };
         let tools = match page { Page::Project(id) => crate::project::tools(s, t, id), Page::Projects => Some(crate::project::new_button(s, t)), _ => None };
         return bar.child(row().px(if name.is_empty() { 0.0 } else { 6.0 }).child(text(name).font(theme::UI_HEAD).color(t.ink))).children(tools.map(|b| row().grow(1.0).justify_end().child(b)));
     };

@@ -161,7 +161,7 @@ fn there(s: &App, x: &Step) -> bool {
         Page::One(id) => s.has_app(id),
         Page::Plug(n) => s.plugs.by(n).is_some_and(|p| p.about.page),
         Page::Project(id) => s.is_project(id),
-        Page::Projects | Page::Apps | Page::Agents => true,
+        Page::Projects | Page::Today | Page::Apps | Page::Agents => true,
     }
 }
 
@@ -182,6 +182,7 @@ pub(crate) fn called(s: &App, page: Page, canvas: Option<u64>) -> String {
         Page::Plug(n) => s.plugs.by(n).map(|p| p.about.name.clone()).unwrap_or_default(),
         Page::Project(id) => s.folder_name(Some(id)).to_owned(),
         Page::Projects => "Projects".into(),
+        Page::Today => "Today".into(),
         Page::Apps => "Apps".into(),
         Page::Agents => "Agents".into(),
     }

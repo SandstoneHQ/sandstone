@@ -33,8 +33,10 @@ impl Which {
 /// What waits for somebody to say which of them they mean.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wish {
-    /// To another day, so many later.
-    Move(i64),
+    /// To another day, so many later, and to this hour, or to none, when it was let go on one.
+    Move(i64, Option<Option<u16>>),
+    /// So many minutes long.
+    Long(u32),
     Trash,
 }
 
@@ -148,32 +150,73 @@ pub fn trash(s: &mut App, id: u64, at: At, tx: &mut Tx) {
     }
 }
 
-/// An event was let go on another day.
-pub fn dropped(s: &mut App, id: u64, time: Option<(i64, i64)>, day: i64, at: At, tx: &mut Tx) {
-    let Some(d) = s.note(id).and_then(|h| h.date) else {
+/// An event was let go on another day, or at an hour of one. A month doesn't say an hour, and the days over the hours of a week say that
+/// it has none.
+pub fn dropped(s: &mut App, id: u64, time: Option<(i64, i64)>, day: i64, hour: Option<Option<u16>>, at: At, tx: &mut Tx) {
+    let Some((d, times)) = s.note(id).and_then(|h| Some((h.date?, h.times.clone()))) else {
         // It had none until now.
-        let was = s.place(id, |h| h.date = Some(Date { day, minute: None }));
-        return s.say(moved(s, day), was.map(|w| Undo::notes(vec![w])), tx);
+        let date = Date { day, minute: hour.flatten() };
+        let was = s.place(id, |h| h.date = Some(date));
+        return s.say(moved(s, date), was.map(|w| Undo::notes(vec![w])), tx);
     };
     let (start, picked) = time.unwrap_or((d.day, d.day));
     let by = day - picked;
-    if by == 0 { return }
+    let (mut date, mut now) = (d, times.clone());
+    date.day += by;
+    put_hour(&mut date, &mut now, hour);
+    if (date, &now) == (d, &times) { return }
     s.time = Some((id, start));
-    if asks(s, id).is_some() { return popup::open(s, Menu::Times { id, start, wish: Wish::Move(by), at }, tx) }
-    let was = s.place(id, |h| h.date = Some(Date { day: d.day + by, ..d }));
-    s.say(moved(s, d.day + by), was.map(|w| Undo::notes(vec![w])), tx);
+    if asks(s, id).is_some() { return popup::open(s, Menu::Times { id, start, wish: Wish::Move(by, hour), at }, tx) }
+    let was = s.place(id, |h| (h.date, h.times) = (Some(date), now));
+    s.say(moved(s, date), was.map(|w| Undo::notes(vec![w])), tx);
 }
 
-fn moved(s: &App, day: i64) -> String { format!("Moved to {}", when::day_words(day, when::today(s.offset))) }
+/// All day and by the hour count differently: days stay days, and what is left of a day is gone without an hour.
+fn put_hour(d: &mut Date, t: &mut Times, hour: Option<Option<u16>>) {
+    let Some(minute) = hour else { return };
+    if d.minute.is_some() != minute.is_some() { t.long = t.long / 1440 * 1440 }
+    d.minute = minute;
+}
+
+/// Its lower edge was pulled in a week, so it goes on for so many minutes.
+pub fn stretched(s: &mut App, id: u64, start: i64, long: u32, at: At, tx: &mut Tx) {
+    let Some((d, was)) = s.note(id).and_then(|h| Some((h.date?, h.times.long))) else { return };
+    if was == long { return }
+    s.time = Some((id, start));
+    if asks(s, id).is_some() { return popup::open(s, Menu::Times { id, start, wish: Wish::Long(long), at }, tx) }
+    let was = s.place(id, |h| h.times.long = long);
+    let hours = Times { long, ..Times::default() }.hours(d).unwrap_or_default();
+    s.say(format!("Now {hours}"), was.map(|w| Undo::notes(vec![w])), tx);
+}
+
+fn moved(s: &App, d: Date) -> String { format!("Moved to {}", when::date_words(d, when::today(s.offset))) }
+
+/// "Fri 1 Jan", "Fri 1 Jan, 14:00 to 15:00".
+pub fn words(day: i64, hour: Option<(u16, u32)>, today: i64) -> String {
+    Times { long: hour.map_or(0, |h| h.1), ..Times::default() }.words(Date { day, minute: hour.map(|h| h.0) }, today)
+}
+
+/// What was typed for an event at an hour that somebody pressed. What the words say about when counts more.
+pub fn read_at(line: &str, day: i64, hour: Option<(u16, u32)>, offset: i64) -> (String, Date, Times) {
+    let (name, mut date, mut times) = read(line, day, offset);
+    if let Some((minute, long)) = hour && date.minute.is_none() && times.long == 0 { (date.minute, times.long) = (Some(minute), long) }
+    (name, date, times)
+}
 
 /// Does what waited, for the times that somebody chose.
 fn chosen(s: &mut App, id: u64, start: i64, which: Which, wish: Wish, tx: &mut Tx) {
     let Some(was) = s.note(id).cloned() else { return };
     let today = when::today(s.offset);
     match wish {
-        Wish::Move(by) => {
-            let Some(made) = change(s, id, start, which, |d, _| d.day += by, tx) else { return };
-            if made == id { s.say(format!("All of them were moved, this one to {}", when::day_words(start + by, today)), Some(Undo::notes(vec![was])), tx) }
+        Wish::Move(by, hour) => {
+            let mut to = None;
+            let Some(made) = change(s, id, start, which, |d, t| { d.day += by; put_hour(d, t, hour); to = Some(*d) }, tx) else { return };
+            if let Some(to) = to && made == id { s.say(format!("All of them were moved, this one to {}", when::date_words(to, today)), Some(Undo::notes(vec![was])), tx) }
+        }
+        Wish::Long(long) => {
+            let mut hours = None;
+            let Some(made) = change(s, id, start, which, |d, t| { t.long = long; hours = t.hours(*d) }, tx) else { return };
+            if let Some(hours) = hours && made == id { s.say(format!("All of them are now {hours}"), Some(Undo::notes(vec![was])), tx) }
         }
         Wish::Trash => {
             let first = was.date.is_some_and(|d| is_first(&was, d, start));
@@ -197,7 +240,12 @@ pub fn which_menu(s: &App, t: Theme, id: u64, start: i64, wish: Wish) -> Option<
     let day = when::day_words(start, today);
     // The days are what to read here, so a long name leaves room for them.
     let name = crate::remind::brief(title(h));
-    let head = match wish { Wish::Move(by) => format!("Move {name} from {day} to {}", when::day_words(start + by, today)), Wish::Trash => format!("Delete {name} on {day}") };
+    let minute = h.date.and_then(|d| d.minute);
+    let head = match wish {
+        Wish::Move(by, hour) => format!("Move {name} from {day} to {}", when::date_words(Date { day: start + by, minute: hour.flatten().or(minute.filter(|_| hour.is_none())) }, today)),
+        Wish::Long(long) => format!("{name} on {day} from {}", Times { long, ..Times::default() }.hours(Date { day: start, minute }).unwrap_or_default()),
+        Wish::Trash => format!("Delete {name} on {day}"),
+    };
     let rows = Which::ALL.into_iter().map(|(which, name)| {
         let key = format!("which{}", which as u8);
         act(key, match which { Which::One => &icons::CALENDAR, Which::After => &icons::RIGHT, Which::All => &icons::RENEW }, name, t, move |s: &mut App, tx: &mut Tx| chosen(s, id, start, which, wish, tx))

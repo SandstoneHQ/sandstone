@@ -146,12 +146,27 @@ pub fn people(ids: impl IntoIterator<Item = impl Into<String>>) -> Piece {
 ///
 /// A month that isn't in anything else gets the whole page, and the page is called like it. What else is in it stands beside it in
 /// a column that is 196 points wide. In a narrow window that is in a menu, and on a phone only [`coming`] stands under the month. A
-/// [`bar`] in it is for the ways to other months.
+/// [`bar`] in it is for the ways to other months, and a [`float`] at the top stands over the days, for what has no room in the bar.
 ///
 /// A press on a day begins a note with that date, in the [`Piece::folder`] of the month. With `.on("new")` your plugin hears
 /// `new 2026-12-28` instead.
 pub fn month(of: Day, kids: impl IntoIterator<Item = Piece>) -> Piece {
     holding("month", kids).set("month", of)
+}
+
+/// The week that this day is in, from Monday, with the hours under each other. What is in it is the same as in a [`month`], and Sandstone
+/// does the same with it. What has an hour is as long as it goes on and can be dragged to another one, and what has none stands over the
+/// hours. In a narrow window and on a phone the days are under each other, as a list.
+///
+/// With `.on("new")` a press on a day says `new 2026-12-28`, and one on an hour `new 2026-12-28 14:00`.
+pub fn week(of: Day, kids: impl IntoIterator<Item = Piece>) -> Piece {
+    month(of, kids).set("week", true)
+}
+
+/// Tasks without a date, which can be dragged to a day or an hour of the [`month`] or [`week`] they stand beside. Of its
+/// [`Piece::folder`], or of all that your plugin may read.
+pub fn undated() -> Piece {
+    new("undated")
 }
 
 /// What is on which day, for a [`month`] or [`coming`]: the [`line`](crate::Dated::line)s of [`App::dated`](crate::App::dated) and

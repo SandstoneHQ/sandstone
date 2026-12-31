@@ -42,18 +42,18 @@ Every folder is already a board. Drag a card and the note goes with it.
 
 ### Bye ~~Miro~~ ~~Excalidraw~~
 
-117 shapes, 70 logos, arrows that find their own way. Too lazy to draw? Same. Type it as text, or let your agent draw it.
+2,700 shapes, icons and logos, arrows that find their own way. Too lazy to draw? Same. Type it as text, or let your agent draw it.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/canvas-dark.webp">
-  <img src="docs/pictures/canvas-light.webp" width="100%" alt="A canvas of a system with logos, areas and arrows, and a list of 117 shapes and logos to pick from">
+  <img src="docs/pictures/canvas-light.webp" width="100%" alt="A canvas of a system with logos, areas and arrows, and a list of shapes, icons and logos to pick from">
 </picture>
 </p>
 
 ### Bye ~~Google Calendar~~
 
-Put a date on a note and it’s on the calendar. Your Google and Outlook dates show up right beside it.
+Put a date on a note and it’s on the calendar. See the month, or plan the week by the hour. Your Google and Outlook dates show up right beside it. And Today puts what’s late, what’s on and what’s left to do on one page.
 
 <p>
 <picture>
@@ -126,7 +126,7 @@ One bill, $5 for each person, and guests are free. Say who can read, comment or 
 | **With sync, by the month** | **$5**, on Mac and Linux | $12 | $14.99 | $5 |
 | **With the internet off** | All of it works | Pages you downloaded before | Works on a computer | All of it works |
 | **Boards** | Yes | Yes | We found none | Yes |
-| **Whiteboard** | 117 shapes, and text that turns into a drawing | We found none | We found none | Cards and arrows |
+| **Whiteboard** | 2,700 shapes, icons and logos, and text that turns into a drawing | We found none | We found none | Cards and arrows |
 | **AI over MCP** | Off, read, ask or change, for each folder | Sees all that you can | For each notebook, on paid plans | We found none, but it has its own connectors |
 
 Prices for one person, billed monthly, as listed on 26 December 2026.

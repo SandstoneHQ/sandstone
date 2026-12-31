@@ -219,7 +219,7 @@ impl App {
 
 /// Pages say how late things are, so they look again when a minute has passed.
 pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
-    if !(plug::shows_tasks(s) || matches!(s.apps.page, super::Page::Project(_) | super::Page::Projects) || s.open.as_ref().is_some_and(|h| h.card.is_some())) || s.apps.tasks.all.is_empty() {
+    if !(plug::shows_tasks(s) || matches!(s.apps.page, super::Page::Project(_) | super::Page::Projects | super::Page::Today) || s.open.as_ref().is_some_and(|h| h.card.is_some())) || s.apps.tasks.all.is_empty() && s.apps.page != super::Page::Today {
         return false;
     }
     let now = s.wall();
@@ -314,6 +314,18 @@ pub fn dated(s: &App, has: impl Fn(u64) -> bool, to: i64) -> Vec<Dated<'_>> {
         }
     }
     out
+}
+
+/// Open tasks in these notes that have no day, neither their own nor that of the one they are a part of. What is for somebody else isn't
+/// among them.
+pub fn undated(s: &App, has: impl Fn(u64) -> bool) -> Vec<Dated<'_>> {
+    let k = &s.apps.tasks;
+    let me = s.me().map_or(0, |m| m.id);
+    k.all.iter().zip(&k.seen).enumerate().filter(|(i, (t, x))| x.root.is_none_or(|r| r == *i) && (!x.done || k.held.contains_key(&t.data.id)) && has(t.note) && !t.data.text.trim().is_empty()).filter_map(|(i, (t, x))| {
+        let p = plan_in(k.kind(i));
+        let mine = p.who.iter().all(|w| *w == 0) || p.who.contains(&me);
+        (p.day.is_none() && mine).then_some(Dated { tick: t, day: 0, minute: None, done: x.done, late: false, again: false })
+    }).collect()
 }
 
 /// One of them on a day that a plugin has it on.
@@ -468,19 +480,25 @@ fn place_in(s: &App, of: Option<u64>) -> (super::Place, &'static str) {
 /// Adds a task that isn't in a note.
 pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
     let of = shown_folder(s);
-    add_in(s, words, of, tx);
+    add_in(s, words, of, None, tx);
 }
 
 /// The same from anywhere, into this folder, and it says where that is.
-pub fn add_from(s: &mut App, words: &str, of: Option<u64>, tx: &mut Tx) {
+/// Without a day of its own it is for `on`.
+pub fn add_from(s: &mut App, words: &str, of: Option<u64>, on: Option<i32>, tx: &mut Tx) {
     let ((space, folder), name) = place_in(s, of);
     if !mine_in(s, of).map_or_else(|| s.may_add(space, folder), |h| s.may_edit(h)) { return s.refuse() }
-    add_in(s, words, of, tx);
+    add_in(s, words, of, on, tx);
     s.ask_tasks();
     s.say(folder.map_or_else(|| format!("Added to the note {name}"), |f| format!("Added to {}", s.folder_name(Some(f)))), None, tx);
 }
 
-fn add_in(s: &mut App, words: &str, of: Option<u64>, tx: &mut Tx) {
+/// A plan that says no day is for this one.
+pub(crate) fn on(p: Plan, day: Option<i32>) -> Plan {
+    if p.day.is_none() && p.every.is_none() { Plan { day, ..p } } else { p }
+}
+
+fn add_in(s: &mut App, words: &str, of: Option<u64>, day: Option<i32>, tx: &mut Tx) {
     let mut words = words.trim().to_owned();
     if words.is_empty() {
         return;
@@ -489,6 +507,9 @@ fn add_in(s: &mut App, words: &str, of: Option<u64>, tx: &mut Tx) {
     if let Some(said) = understood(s, &words) {
         words.truncate(said.at);
         plan = said.plan;
+    }
+    plan = on(plan, day);
+    if plan != Plan::NONE {
         plan = plan.signed(&Plan::NONE, s.ticker().me, when::now());
         if plan.day.is_some() { crate::remind::wanted(s) }
     }
@@ -600,6 +621,9 @@ pub fn tick_card(s: &mut App, id: u64, tx: &mut Tx) {
     s.relist();
 }
 
+/// Whether a card was ticked here a moment ago. It stays on the page until that is left.
+pub(crate) fn ticked_card(s: &App, id: u64) -> bool { s.apps.tasks.cards.contains_key(&id) }
+
 /// The name of the note over what is in it.
 pub(crate) fn head_h(t: Theme) -> f32 {
     if t.phone { 40.0 } else { NOTE }
@@ -652,7 +676,7 @@ pub(crate) fn one(s: &App, t: Theme, i: usize, level: u8, named: bool, live: boo
             .cursor(rune::Cursor::Pointer).role("checkbox").label(k.data.text.clone()).checked(on).focusable(true).focus_ring(2.0, -2.0, t.ink).preserve_focus_on_press(true)
             .on_press(move |s: &mut App, tx: &mut Tx| tick(s, id, tx)))
     } else { b };
-    let words = text(k.data.text.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap();
+    let words = text(k.data.text.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap_anywhere();
     let r = row().key(format!("task{id:x}")).grow(1.0).min_w(0.0).min_h(t.tall(ROW)).py(if t.phone { 11.0 } else { 8.0 }).gap(11.0).items_start()
         .child(el().pt(3.0).child(b)).child(words.grow(1.0));
     let r = if live {
@@ -688,7 +712,7 @@ pub(crate) fn card(s: &App, t: Theme, h: &Head, named: bool, live: bool) -> El {
             .on_press(move |s: &mut App, tx: &mut Tx| tick_card(s, id, tx)))
     } else { b };
     let r = row().key(format!("card{id:x}")).grow(1.0).min_w(0.0).min_h(t.tall(ROW)).py(if t.phone { 11.0 } else { 8.0 }).gap(11.0).items_start()
-        .child(el().pt(3.0).child(b)).child(text(words.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap().grow(1.0));
+        .child(el().pt(3.0).child(b)).child(text(words.clone()).font(theme::UI_LINE).color(if on { t.soft } else { t.ink }).min_w(0.0).wrap_anywhere().grow(1.0));
     let r = if live {
         r.radius(4.0).cursor(rune::Cursor::Pointer).hover_fill(t.wash).role("button").label(format!("Open {words}")).focusable(true).focus_ring(2.0, -1.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))

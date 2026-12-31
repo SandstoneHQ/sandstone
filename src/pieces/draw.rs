@@ -155,7 +155,7 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
         }
         // The page puts these where they belong.
         Is::Wire { .. } | Is::Float(_) | Is::Bar | Is::Lane { .. } | Is::Dates(_) | Is::Entry { .. } => return el(),
-        Is::Month { .. } | Is::Coming | Is::Calendars => ears.month(s, t, p, inner),
+        Is::Month { .. } | Is::Coming | Is::Undated(_) | Is::Calendars => ears.month(s, t, p, inner),
         Is::Notes { .. } => ears.notes(s, t, p, inner),
         Is::People { .. } => ears.people(s, t, p, inner),
         Is::Pick { words, on, place } => {
@@ -328,6 +328,7 @@ pub fn tall(p: &Piece, w: f32) -> f32 {
         Is::Person(_) => 30.0,
         Is::Wire { .. } | Is::Float(_) | Is::Bar | Is::Lane { .. } | Is::Dates(_) | Is::Entry { .. } => 0.0,
         Is::Month { .. } => crate::apps::calendar::TALL,
+        Is::Undated(_) => 280.0,
         Is::Notes { which, .. } => crate::apps::table::ROW * (1 + if let crate::pieces::Which::These(all) = which { all.len().min(LISTED) } else { 10 }) as f32,
         Is::People { which, .. } => 40.0 + 56.0 * if let crate::pieces::Which::These(all) = which { all.len().min(LISTED) } else { 8 } as f32,
         Is::Coming => 280.0,

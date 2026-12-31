@@ -75,6 +75,7 @@ pub static ALL: &[Action] = &[
     new(Everywhere, "go_all", "Go to All notes", "g a", "", Some(&icons::NOTES), |s, _| go(s, Scope::All)),
     new(Everywhere, "go_trash", "Go to Trash", "g x", "", Some(&icons::TRASH), |s, _| go(s, Scope::Trash)),
     new(Everywhere, "go_tags", "All tags", "g l", "", Some(&icons::TAG), |s, tx| yes(tags::open(s, tx))),
+    new(Everywhere, "go_today", "Today", "g d", "", Some(&icons::SUN), |s, tx| yes(s.visit(Page::Today, tx))),
     new(Everywhere, "go_projects", "Projects", "g j", "", Some(&icons::FLAG), |s, tx| yes(s.visit(Page::Projects, tx))),
     new(Folders, "projects_create", "New project", "", "", Some(&icons::FLAG), |s, tx| {
         let (at, space) = (At::Key(button(s).into()), s.home());
@@ -83,7 +84,7 @@ pub static ALL: &[Action] = &[
     new(Folders, "projects_template", "New project from a template", "", "", Some(&icons::TEMPLATE), |s, tx| yes(crate::templates::open(s, true, tx))),
     new(Tasks, "task_create", "New task", "", "", Some(&icons::TASKS), |s, tx| {
         let (at, of) = (At::Key(button(s).into()), project::on(s));
-        yes(popup::name(s, Naming::Task(of), at, tx))
+        yes(popup::name(s, Naming::Task(of, crate::today::here(s)), at, tx))
     }),
     new(Calendar, "event_create", "New event", "", "", Some(&icons::CALENDAR), |s, tx| {
         let (at, of) = (At::Key(button(s).into()), project::on(s));
@@ -185,9 +186,11 @@ pub static ALL: &[Action] = &[
     }),
     new(Calendar, "calendar_others", "Add a calendar from Google, Outlook or iCloud", "", "", Some(&icons::CALENDAR), |s, tx| yes(calendar::connect::open(s, calendar::connect::Side::Here, tx))),
     new(Calendar, "calendar_ours", "Your dates in Google, Outlook or iCloud", "", "", Some(&icons::CALENDAR), |s, tx| s.can_sync() && yes(calendar::connect::open(s, calendar::connect::Side::There, tx))),
-    new(Calendar, "calendar_today", "This month", "t", "", None, |s, tx| crate::plug::does(s, "today", tx)),
-    new(Calendar, "calendar_next", "Next month", "]", "", None, |s, tx| crate::plug::does(s, "next", tx)),
-    new(Calendar, "calendar_prev", "Previous month", "[", "", None, |s, tx| crate::plug::does(s, "prev", tx)),
+    new(Calendar, "calendar_today", "Show today", "t", "", None, |s, tx| crate::plug::does(s, "today", tx)),
+    new(Calendar, "calendar_next", "Next month or week", "]", "", None, |s, tx| crate::plug::does(s, "next", tx)),
+    new(Calendar, "calendar_prev", "Previous month or week", "[", "", None, |s, tx| crate::plug::does(s, "prev", tx)),
+    new(Calendar, "calendar_month", "Show a month", "m", "", None, |s, tx| crate::plug::does(s, "month", tx)),
+    new(Calendar, "calendar_week", "Show a week", "w", "", None, |s, tx| crate::plug::does(s, "week", tx)),
     new(Tasks, "tasks_read", "Open Tasks", "g t", "", Some(&icons::TASKS), |s, tx| yes(s.open_app(Id::Tasks, tx))),
     new(Tasks, "tasks_add", "Add a task", "n", "", None, |_, tx| yes(tx.focus_when_shown(plug::view::Ear::new("tasks.sandstone".into(), None, false).field_key("new"), false))),
     new(Tasks, "tasks_tick", "Tick or untick", "x", "", None, tasks::tick_here),

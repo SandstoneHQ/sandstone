@@ -83,6 +83,7 @@ pub mod tables;
 pub mod tags;
 pub mod theme;
 pub mod themes;
+pub mod today;
 pub mod trash;
 pub mod tray;
 pub mod ui;

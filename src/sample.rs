@@ -220,6 +220,61 @@ fn event_open(s: &mut App, id: u64, day: Option<i64>) {
     crate::event::look(s, id, day, &mut Tx::default());
 }
 
+/// A full day, with something late, something others wrote and something for tomorrow.
+fn a_day(s: &mut App) {
+    together(s);
+    plans(s, true);
+    let today = when::today(s.offset);
+    let mut put = |id: u64, name: &str, folder: Option<u64>, day: i64, hour: Option<u16>, long: u32| {
+        s.notes.push(Head { id, title: name.into(), folder, created: 1, edited: 1, date: Some(when::Date { day: today + day, minute: hour }), times: crate::times::Times { long, ..Default::default() }, ..Head::default() });
+    };
+    let at = |h: u16, m: u16| Some(h * 60 + m);
+    put(1401, "Milan, the furniture fair", Some(3), -1, None, 3 * 1440);
+    put(1402, "Standup", Some(3), 0, at(8, 45), 15);
+    put(1403, "Planning committee", Some(3), 0, at(10, 0), 150);
+    put(1404, "Lunch with Ana", None, 0, at(13, 0), 60);
+    put(1405, "Train to Milan", None, 0, at(21, 15), 195);
+    put(1406, "Dentist", None, 1, at(8, 30), 45);
+    let now = when::now();
+    let task = |words: &str, day: i64, minute: Option<u16>| Data::new(Kind::Todo { level: 0, done: false, plan: Plan { day: i32::try_from(today + day).ok(), minute, ..Plan::NONE } }, words);
+    let all = vec![Data::new(Kind::Title, "Around the house"), task("Call the bank about the card", 0, at(16, 30)), task("Water the plants", 0, None), task("Pay for the parking", 0, None), task("Pack the grey suitcase", 1, None)];
+    let head = Head { id: 1407, title: "Around the house".into(), created: now, edited: now, ..Head::default() };
+    s.notes.push(head.clone());
+    s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: all.into_iter().enumerate().map(|(i, d)| (d, i as f64)).collect(), removed: Vec::new() } });
+    s.saver.settle(std::time::Duration::from_secs(5));
+    // What others did since the last look.
+    s.news = Default::default();
+    crate::news::told(s, &[(0, now - 100_000)], true);
+}
+
+/// A full week, with things at the same time, one that goes on past midnight, tasks with an hour and without a day, and a trip.
+fn a_week(s: &mut App) {
+    plans(s, false);
+    let today = when::today(s.offset);
+    let first = today - when::weekday(today) as i64;
+    let mut put = |id: u64, name: &str, folder: Option<u64>, day: i64, hour: Option<u16>, long: u32, every: Option<crate::plan::Every>| {
+        let times = crate::times::Times { long, every, ..Default::default() };
+        s.notes.push(Head { id, title: name.into(), folder, created: 1, edited: 1, date: Some(when::Date { day: first + day, minute: hour }), times, ..Head::default() });
+    };
+    let at = |h: u16, m: u16| Some(h * 60 + m);
+    put(1301, "Standup", Some(3), 0, at(9, 0), 15, Some(crate::plan::Every::Weeks(1, 0b11111)));
+    put(1302, "Site visit with the engineer", Some(3), 0, at(10, 0), 120, None);
+    put(1303, "Call the glass supplier", Some(4), 0, at(11, 0), 30, None);
+    put(1304, "Lunch with Ana", None, 1, at(13, 0), 60, None);
+    put(1305, "Design review", Some(3), 1, at(14, 0), 90, None);
+    put(1306, "Interview, Nikola", Some(4), 1, at(14, 30), 60, None);
+    put(1307, "Budget", Some(3), 1, at(15, 0), 60, None);
+    put(1308, "Dentist", None, 2, at(8, 30), 45, None);
+    put(1309, "Board game night", None, 4, at(21, 0), 240, None);
+    put(1310, "Milan, the furniture fair", Some(4), 3, None, 2 * 1440, None);
+    put(1311, "Planning committee", Some(3), 3, at(10, 0), 150, None);
+    put(1312, "Train to Milan", None, 3, at(16, 15), 195, None);
+    put(1313, "Submission is due", Some(3), 4, None, 0, None);
+    s.relist();
+    s.visit(Page::One(Id::Calendar), &mut Tx::default());
+    plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0);
+}
+
 /// The notes of an office at work, for the boards, the calendar and the lists: a title, folder, status, day from today,
 /// hour, line and checkboxes.
 type Work = (&'static str, Option<u64>, Option<&'static str>, Option<(i64, Option<i64>)>, &'static str, &'static [(bool, &'static str)]);
@@ -667,7 +722,7 @@ fn templates(s: &mut App, key: &'static str) {
 /// Something in the hand of whoever looks.
 fn hand(s: &mut App, what: crate::drag::What, words: &str, at: [f32; 2]) {
     let finger = s.phone.get().then_some([at[0], at[1] - 200.0]);
-    s.hand = Some(crate::drag::Hand { what, time: None, words: words.into(), at, still: false, finger, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
+    s.hand = Some(crate::drag::Hand { what, from: at, grab: None, time: None, words: words.into(), at, still: false, finger, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
 }
 
 /// What others did since yesterday. Without `n` nothing is new.
@@ -1362,6 +1417,7 @@ pub const SCENES: &[Scene] = &[
     ("dark-folder-inside", |s| { dark(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
     ("light-folder-views", |s| { light(s); s.go(Scope::Folder(2)) }),
     ("light-folder-calendar", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()) }),
+    ("light-folder-week", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0) }),
     ("light-kanban-about", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.menu = Some(Menu::About { app: Id::Kanban, at: At::Key("app-more".into()) }) }),
     ("light-peek-board", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.look_into(1, &mut Tx::default()) }),
     ("dark-peek-board", |s| { dark(s); together(s); page(s, Page::One(Id::Kanban)); s.look_into(1, &mut Tx::default()) }),
@@ -1381,6 +1437,10 @@ pub const SCENES: &[Scene] = &[
     ("dark-app-menu", |s| { dark(s); page(s, Page::One(Id::Tasks)); s.menu = Some(Menu::About { app: Id::Tasks, at: At::Key("app-more".into()) }) }),
     ("light-calendar", |s| { light(s); page(s, Page::One(Id::Calendar)) }),
     ("dark-calendar", |s| { dark(s); page(s, Page::One(Id::Calendar)); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "hide -/2")], 0.0) }),
+    ("light-week", |s| { light(s); a_week(s) }),
+    ("dark-week", |s| { dark(s); a_week(s); others_calendars(s) }),
+    ("light-week-hour", |s| { light(s); a_week(s); let day = when::today(s.offset) + 1; s.menu = Some(Menu::Name { what: crate::popup::Naming::Event { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), hour: Some((13 * 60, 60)) }, at: At::Key("new-hours".into()), edit: crate::ui::typing("Lunch with Vesna") }) }),
+    ("light-week-empty", |s| { light(s); s.apps.tasks = Default::default(); for h in &mut s.notes { h.date = None } page(s, Page::One(Id::Calendar)); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0) }),
     ("light-calendar-others", |s| { light(s); page(s, Page::One(Id::Calendar)); others_calendars(s) }),
     ("dark-calendar-others", |s| { dark(s); page(s, Page::One(Id::Calendar)); others_calendars(s) }),
     ("light-calendar-event", |s| {
@@ -1459,7 +1519,7 @@ pub const SCENES: &[Scene] = &[
     ("dark-event-date", |s| { dark(s); event_open(s, 1202, None); let d = crate::details::dating(s, 1202); s.menu = Some(Menu::Date { id: 1202, at: At::Key("date".into()), d }) }),
     ("light-event-repeat", |s| { light(s); event_open(s, 1201, None); crate::event::repeat(s, 1201, At::Key("date".into()), &mut Tx::default()) }),
     ("dark-event-bell", |s| { dark(s); event_open(s, 1201, None); s.menu = Some(Menu::Bell { id: 1201, at: At::Key("date".into()) }) }),
-    ("light-event-move", |s| { light(s); page(s, Page::One(Id::Calendar)); events(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Move(2), at: At::Key(format!("cell{}", start + 2)) }) }),
+    ("light-event-move", |s| { light(s); page(s, Page::One(Id::Calendar)); events(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Move(2, None), at: At::Key(format!("cell{}", start + 2)) }) }),
     ("dark-event-delete", |s| { dark(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; event_open(s, 1201, Some(start)); s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Trash, at: At::Key("more".into()) }) }),
     ("light-calendar-new", |s| { light(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("light-events-day", |s| {
@@ -1493,6 +1553,9 @@ pub const SCENES: &[Scene] = &[
     ("light-project-write", |s| { light(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::updates::sample(s, id, crate::project::Health::Careful, "The guest list came in. Next is the seating plan.") }),
     ("dark-project-write", |s| { dark(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::updates::sample(s, id, crate::project::Health::Fine, "") }),
     ("light-project-due", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::details::due(s, id, At::Key("project-due".into()), &mut Tx::default()) }),
+    ("light-today", |s| { light(s); a_day(s); s.visit(Page::Today, &mut Tx::default()) }),
+    ("dark-today", |s| { dark(s); a_day(s); others_calendars(s); s.visit(Page::Today, &mut Tx::default()) }),
+    ("light-today-empty", |s| { light(s); s.apps.tasks = Default::default(); s.apps.tasks.read = true; for h in &mut s.notes { h.date = None } s.visit(Page::Today, &mut Tx::default()) }),
     ("light-projects", |s| { light(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
     ("dark-projects", |s| { dark(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
     ("light-templates", |s| { light(s); *s = { let look = s.prefs.clone(); let mut a = work(); a.set_prefs(|p, _| *p = look); a }; templates(s, "meeting") }),
@@ -2167,7 +2230,7 @@ fn shelf(s: &mut App) {
     let id = |n: &str| s.folders.iter().find(|f| f.name == n).map(|f| f.id);
     let (Some(writing), studio, tower) = (id("Writing"), id("Studio"), id("Harbour Tower")) else { return };
     s.gap = Some(crate::shelf::Gap { space: None, parent: studio, after: tower, under: tower, depth: 1 });
-    s.hand = Some(crate::drag::Hand { what: crate::drag::What::Folder(writing), time: None, words: "Writing".into(), at: [96.0, 222.0], still: false, finger: None, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
+    s.hand = Some(crate::drag::Hand { what: crate::drag::What::Folder(writing), from: [0.0; 2], grab: None, time: None, words: "Writing".into(), at: [96.0, 222.0], still: false, finger: None, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
 }
 
 /// Version `at` of six, with something new in it.
@@ -2431,5 +2494,5 @@ fn vaults() -> Vec<crate::bring::vaults::Vault> {
 fn new_event(s: &mut App) {
     let day = when::today(s.offset);
     let whose = crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None);
-    s.menu = Some(Menu::Name { what: crate::popup::Naming::Event { day, whose }, at: At::Key(format!("day{day}")), edit: crate::ui::typing("") });
+    s.menu = Some(Menu::Name { what: crate::popup::Naming::Event { day, whose, hour: None }, at: At::Key(format!("day{day}")), edit: crate::ui::typing("") });
 }

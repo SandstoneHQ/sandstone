@@ -427,6 +427,10 @@ other months, and what else is in it stands beside it, or in a menu where there 
   `app.places()?` gives those that have something with a day
 - `calendars()` has the calendars of the person, to show, hide and add them. Your plugin isn't told their links
 
+`week(day, […])` takes the same and draws the seven days of that week with their hours. What has an hour is as long as it goes on, can be
+dragged to another hour, and gets longer when its lower edge is pulled. On a phone the days are a list. With `.on("new")` a press on an hour
+says `new 2026-12-28 14:00`. `undated()` beside either has the tasks without a date, to be dragged in.
+
 `kit/examples/calendar` is the Calendar of Sandstone itself.
 
 ### A stage

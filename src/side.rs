@@ -42,15 +42,25 @@ pub fn view(s: &App, t: Theme) -> El {
         .child(foot)
 }
 
+/// The way to a page that isn't a list of notes.
+pub(crate) fn page(s: &App, t: Theme, key: &'static str, i: &'static rune::Icon, name: &'static str, to: apps::Page) -> El {
+    let on = s.apps.page == to && !t.phone;
+    let r = frame(t, key.into()).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink)
+        .on_press(move |s: &mut App, tx: &mut Tx| s.visit(to, tx))
+        .child(icon(i, t.pic()).color(if on || t.phone { t.ink } else { t.soft })).child(text(name).font(if on { theme::UI_ON } else { t.ui() }).color(t.ink).grow(1.0));
+    if on { r.fill(t.chosen) } else { r.hover_fill(t.wash) }
+}
+
 /// Everything between the search and the foot.
 pub fn rows(s: &App, t: Theme) -> El {
     let count = |n: usize| if n == 0 { String::new() } else { thousands(n) };
     let asked = share::asked(s).next().is_some();
     col().w_full().px(if t.phone { 0.0 } else { 10.0 })
         .children(asked.then(|| el().w_full().pb(12.0).child(share::invites(s, t, true))))
+        .child(crate::today::side(s, t))
         .child(place(s, t, "side-inbox", &icons::INBOX, "Inbox", &count(s.in_inbox), Scope::Inbox))
         .child(place(s, t, "side-all", &icons::NOTES, "All notes", "", Scope::All))
-        .children(crate::project::side(s, t))
+        .child(crate::project::side(s, t))
         .children(s.shown_spaces().into_iter().flat_map(|space| {
             std::iter::once(heading(s, t, space)).chain(s.lines(space).into_iter().map(|l| match l {
                 Line::Folder(id, depth) => folder(s, t, id, depth),
