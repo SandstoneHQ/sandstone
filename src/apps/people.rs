@@ -165,13 +165,13 @@ pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear, kid: impl Fn(&Pie
     let said = match (words::terms(&r.written).is_empty(), r.rows.len()) {
         (true, 1) => "1 person".to_owned(),
         (true, n) => format!("{n} people"),
-        (false, 0) => "Nobody like that".to_owned(),
+        (false, 0) => format!("Nobody matches \u{201c}{}\u{201d}", r.written.trim()),
         (false, n) => format!("{n} of {}", r.all.len()),
     };
     let last = p.kids.len().saturating_sub(1);
     // One without a line around it ends where the row does by its words.
     let kids = p.kids.iter().enumerate().map(|(i, k)| { let e = kid(k); if i == last && k.plain && matches!(k.is, Is::Button { .. }) { e.mr(-12.0) } else { e } });
-    let under = row().w_full().h(40.0).gap(8.0).items_center().child(text(said).font(theme::UI).color(t.soft).grow(1.0)).children(kids);
+    let under = row().w_full().h(40.0).gap(8.0).items_center().child(text(said).font(theme::UI).color(t.soft).grow(1.0).min_w(0.0).truncate()).children(kids);
     let (h, on) = (tall(t), On { block: ear.at, live: !ear.deaf });
     let id = ear.id.clone();
     let one = move |s: &App, n: One| match n {

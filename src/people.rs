@@ -147,8 +147,13 @@ pub fn line(t: Theme, face: El, name: &str, more: &str) -> El {
     let who = text(name.to_owned()).font(theme::UI).color(t.ink).min_w(0.0).truncate();
     // What is beside it gives way first. A name is whole unless it is a long one.
     let who = if more.is_empty() { who.shrink() } else { who.shrink_by(1.0).max_w(if t.phone { 112.0 } else { 200.0 }) };
+    // A few letters of it say nothing: "5 people" stays whole, and of what is longer there is enough to know it by.
+    let least = if more.chars().count() <= 10 { None } else { Some(64.0) };
     row().w_full().min_h(34.0).gap(10.0).items_center().child(face)
         .child(row().grow(1.0).min_w(0.0).gap(7.0).items_center()
             .child(who)
-            .children((!more.is_empty()).then(|| text(more.to_owned()).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink_by(4000.0).truncate())))
+            .children((!more.is_empty()).then(|| {
+                let e = text(more.to_owned()).font(theme::UI_SMALL).color(t.soft);
+                match least { None => e.shrink_by(0.0), Some(w) => e.min_w(w).shrink_by(4000.0).truncate() }
+            })))
 }

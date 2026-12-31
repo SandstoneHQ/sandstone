@@ -118,9 +118,15 @@ fn bar(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
 
 /// Where a note would be, before one is chosen. On a phone there is no list beside it with New note over it.
 fn nothing(s: &App, t: Theme) -> El {
-    let any = s.notes.iter().any(|h| h.trashed.is_none());
+    let spaces = s.shown_spaces();
+    let any = s.notes.iter().any(|h| h.trashed.is_none() && spaces.contains(&h.space));
     let here = s.may_add(s.new_space(), s.new_goes_to());
-    let words = if any { "Choose one from the list, or begin a new one." } else { "What you write is saved as you type." };
+    // On a phone, and where the list is empty, there is nothing to choose from.
+    let words = match (any, s.rows.is_empty() || t.phone) {
+        (true, false) => "Choose one from the list, or write a new one.",
+        (true, true) => "Write a new one, or open one from another folder.",
+        _ => "What you write is saved as you type.",
+    };
     col().w_full().grow(1.0).center().px(24.0).pb(if t.phone { 60.0 } else { 90.0 }).child(col().w_full().max_w(340.0).items_center().gap(6.0)
         .child(icon(&icons::NOTES, 26.0).color(t.soft)).child(text(if any { "No note is open" } else { "No notes yet" }).font(theme::UI_PART).color(t.ink).pt(8.0))
         .child(text(words).font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))

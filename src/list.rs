@@ -124,7 +124,7 @@ fn empty(s: &App, t: Theme) -> El {
             .on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx))
             .child(text("New note").font(theme::UI_ON).color(t.ink))
     });
-    col().w_full().grow(1.0).items_center().pt(120.0).gap(14.0).child(text(words).font(theme::UI).color(t.soft)).children(make)
+    col().w_full().grow(1.0).items_center().pt(120.0).gap(14.0).child(text(words).font(theme::UI_ON).color(t.ink)).children(make)
 }
 
 /// A folder in the one that is open. A press goes there.

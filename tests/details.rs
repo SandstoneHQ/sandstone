@@ -127,6 +127,8 @@ fn removing_a_tag_everywhere_can_be_undone() {
 #[test]
 fn the_sidebar_keeps_a_few_tags_and_the_pinned_ones() {
     let mut p = sample_page();
+    let says = |p: &Page| p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("all-tags")).and_then(|e| e.accessible_name).unwrap_or_default();
+    assert_eq!(says(&p), "Edit tags", "all of them are there already");
     for i in 0..100 {
         p.rt.state.add_tag(5, &format!("t{i}"));
     }
@@ -137,6 +139,7 @@ fn the_sidebar_keeps_a_few_tags_and_the_pinned_ones() {
     assert!(p.rt.state.side_tags().contains(&"t99"), "the open one is always there");
     p.rt.invalidate();
     p.frames(3);
+    assert!(says(&p).starts_with("All 10"), "{}", says(&p));
     p.click("all-tags");
     p.typed("t9");
     p.key(Key::Down);

@@ -238,7 +238,7 @@ pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
     let b = with_marks(s, of_piece(s, p, ear));
     // A phone has no room for faces beside the name of the page, so they come first here.
     let faces = p.kids.iter().filter(|k| t.phone && k.is == Is::Bar).flat_map(|k| &k.kids).map(|k| draw::view(s, t, k, 260.0, ear));
-    let above: Vec<El> = faces.chain(p.kids.iter().filter(|k| !matches!(k.is, Is::Lane { .. } | Is::Bar)).map(|k| draw::view(s, t, k, 260.0, ear))).collect();
+    let above: Vec<El> = faces.chain(p.kids.iter().filter(|k| !matches!(k.is, Is::Lane { .. } | Is::Bar)).map(|k| draw::view(s, t, k, 260.0, ear).max_w(260.0))).collect();
     let top = if above.is_empty() { 0.0 } else { 44.0 };
     let above = (top > 0.0).then(|| row().key("boards").w_full().h(top).px(PAD).scroll_x().gap(6.0).items_center().children(above));
     let room = (room.0, room.1 - top);

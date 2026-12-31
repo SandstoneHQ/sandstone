@@ -462,7 +462,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TAG-05 | Take a tag off | Press it on the note, Remove, Undo | It goes and comes back | `details::a_tag_comes_off_and_undo_puts_it_back` |
 | TAG-06 | Rename a tag, or join two | A new name, then the name of another tag | Every note changes, and Undo puts it back | `details::renaming_a_tag_changes_every_note_and_joins_two` |
 | TAG-07 | Remove a tag everywhere | In All tags, then Undo with the window still open | It goes from every note, Undo brings it back with its pin | `details::removing_a_tag_everywhere_can_be_undone` |
-| TAG-08 | A hundred tags | Pin one, open another, find one in All tags | The sidebar has six and the open one, All tags finds the rest | `details::the_sidebar_keeps_a_few_tags_and_the_pinned_ones` |
+| TAG-08 | A hundred tags | Pin one, open another, find one in All tags | The sidebar has six and the open one, All tags finds the rest. While all are in the sidebar it says Edit tags | `details::the_sidebar_keeps_a_few_tags_and_the_pinned_ones` |
 | TAG-09 | Tags in search | Ctrl K, # and a word, or the word alone | The tag opens, or its notes are found | `details::search_finds_tags` |
 | TAG-10 | Date and time | Type them, press a day, change the month, remove | The note has exactly that, another day keeps the time | `details::a_date_is_typed_picked_and_removed` `window::tag_and_date` |
 | TAG-11 | Dates as people write them | tomorrow, fri, 14 nov, 14/11, 9:30, 2pm | The right day and time, nothing for nonsense | `unit::when::tests::a_day_is_understood_however_it_is_written` `unit::when::tests::a_time_is_understood_however_it_is_written` |

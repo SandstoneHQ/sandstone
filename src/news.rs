@@ -475,7 +475,7 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
     let empty = (none && !some).then(|| {
         col().w_full().px(18.0).py(22.0).gap(4.0).items_center()
             .child(text("Nothing new").font(theme::UI_STRONG).color(t.ink))
-            .child(text("Comments, lines that mention you, updates on projects, notes and tasks assigned to you, and tasks others completed for you").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
+            .child(text("Comments, mentions, project updates, what is assigned to you, and what others complete for you show up here").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
     });
     let seen = (some || new > 0).then(|| ui::plain(t, "all-seen", "Mark all as read").h(t.tall(30.0)).px(8.0).on_press(|s: &mut App, tx: &mut Tx| {
         let all: Vec<(u64, i64)> = s.news.fresh.values().map(|f| (f.item, f.at)).collect();

@@ -204,8 +204,12 @@ fn add(s: &mut App, at: super::Place, tag: &str, tx: &mut Tx) {
 fn none(s: &App, t: Theme, r: &Sorted, on: On, ear: &Ear) -> El {
     let tag = r.tag.clone();
     let words = if !tag.is_empty() { format!("No notes with #{tag}") } else if matches!(r.which, Which::Folder(Some(_))) { "No notes in this folder".into() } else { "No notes".into() };
-    col().w_full().items_center().gap(14.0).child(text(words).font(theme::UI).color(t.soft))
-        .children(place(s, r, on, ear).map(|at| ui::outline(t, on.key("table-new"), "New note").on_press(move |s: &mut App, tx: &mut Tx| add(s, at, &tag, tx))))
+    let place = place(s, r, on, ear);
+    // Without a button there is nothing to do about it here.
+    let more = place.is_some().then(|| text("Every note gets a row with its tags, status and date.").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center));
+    let words = col().w_full().px(16.0).gap(4.0).items_center().child(text(words).font(theme::UI_ON).color(t.ink)).children(more);
+    col().w_full().items_center().gap(14.0).child(words)
+        .children(place.map(|at| ui::outline(t, on.key("table-new"), "New note").on_press(move |s: &mut App, tx: &mut Tx| add(s, at, &tag, tx))))
 }
 
 /// Under the last row: a line that makes another note, and how many there are.

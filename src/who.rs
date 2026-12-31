@@ -603,7 +603,7 @@ pub fn contacts(s: &App, w: &Contacts, t: Theme, win: (f32, f32)) -> El {
         .child(text("Who do you want to add?").font(theme::UI_PAGE).color(t.ink).w_full().pr(40.0).wrap())
         .child(text("Only those you tick are added. The rest of the file isn\u{2019}t kept.").font(theme::UI).color(t.soft).w_full().wrap())
         .child(el().w_full().pt(8.0).child(ui::boxed(t, Some(&icons::SEARCH), w.find.focused, field)))
-        .child(if len == 0 { col().w_full().grow(1.0).pt(20.0).child(ui::small(t, "Nobody like that")) } else { ui::scroll("contacts-scroll", list) })
+        .child(if len == 0 { col().w_full().grow(1.0).pt(20.0).child(ui::small(t, format!("Nobody in the file matches \u{201c}{}\u{201d}", w.find.text.trim())).truncate()) } else { ui::scroll("contacts-scroll", list) })
         .child(row().w_full().pt(8.0).items_center().child(ui::small(t, format!("{} in the file", w.all.len())).grow(1.0)).child(if n > 0 { go.on_press(take) } else { go.opacity(0.5) }));
     ui::window(t, win, (480.0, 620.0), true, "Add people from a file", page)
 }

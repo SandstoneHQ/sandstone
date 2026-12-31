@@ -347,7 +347,7 @@ fn the_page_of_everybody_follows_what_happens() {
     assert!(said(&p, "1 of 7") && has(&p, "person3ca") && !has(&p, "person3cc"));
     p.typed("x");
     p.frames(2);
-    assert!(said(&p, "Nobody like that") && has(&p, FIND));
+    assert!(said(&p, "Nobody matches \u{201c}floristx\u{201d}") && has(&p, FIND));
     p.rt.state.plugs.holds = false;
     // What is written there is still there after looking at somebody.
     p.key(Key::Backspace);

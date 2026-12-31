@@ -135,7 +135,9 @@ fn place(s: &App, t: Theme, key: &str, i: &'static Icon, name: &str, count: &str
 }
 
 fn tag_list(s: &App, t: Theme) -> El {
-    let tags = s.side_tags().into_iter().map(|tag| {
+    let some = s.side_tags();
+    let shown = some.len();
+    let tags = some.into_iter().map(|tag| {
         let to = Scope::Tag(tags::fixed(tag));
         let on = s.scope == to && s.notes_page() && !t.phone;
         el().key(format!("side-tag-{tag}")).h(if t.phone { 40.0 } else { 26.0 }).px(if t.phone { 9.0 } else { 7.0 }).radius(6.0).center().max_w(200.0).role("button").label(format!("#{tag}"))
@@ -143,7 +145,8 @@ fn tag_list(s: &App, t: Theme) -> El {
             .focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App| s.go(to)).child(tags::hash(t, tag, on))
     });
     let n = s.tags.len();
-    let all = if n == 1 { "All tags".into() } else { format!("All {} tags", thousands(n)) };
+    // Where every tag is already there, the window is for their names, and for what is pinned.
+    let all = if n <= shown { "Edit tags".into() } else { format!("All {} tags", thousands(n)) };
     col().w_full().pt(16.0)
         .child(row().w_full().h(28.0).px(if t.phone { 0.0 } else { 9.0 }).items_center().child(text("Tags").font(theme::UI_LABEL).color(t.soft)))
         .child(row().w_full().px(if t.phone { 0.0 } else { 2.0 }).ml(if t.phone { -9.0 } else { 0.0 }).flex_wrap().gap(1.0).children(tags))

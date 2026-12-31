@@ -546,7 +546,7 @@ pub fn menu(s: &App, t: Theme) -> El {
         .child(col().key("threads").w_full().max_h(420.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(new.iter().map(one).collect::<Vec<_>>())
             .children(both.then(|| menu::line(t)))
             .children((!done.is_empty()).then(|| head("Resolved"))).children(done.iter().map(one).collect::<Vec<_>>())))
-        .children(more.then(|| ui::outline(t, "remark-all", "Comment on this note").w_full().h(t.tall(34.0)).mt(6.0).on_press(on_all)))
+        .children(more.then(|| el().w_full().px(9.0).pt(8.0).pb(9.0).child(ui::outline(t, "remark-all", "Comment on this note").w_full().h(t.tall(34.0)).on_press(on_all))))
 }
 
 fn name(s: &App, c: &Comment) -> String {
