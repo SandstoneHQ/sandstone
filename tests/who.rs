@@ -579,3 +579,27 @@ fn a_name_from_before_the_update_is_found() {
     db.delete(5).unwrap();
     assert!(db.named_people().unwrap().is_empty());
 }
+
+/// All of a row lights up under the mouse, so all of it opens somebody. Only the two buttons do what they say.
+#[test]
+fn every_place_of_a_row_opens_somebody() {
+    let mut p = weddings();
+    p.rt.state.sync.me = None;
+    p.rt.update(|s, tx| s.open_app(Id::People, tx));
+    drawn(&mut p);
+    let rect = |p: &Page, k: &str| p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect;
+    let (call, mail) = (rect(&p, "call3ca"), rect(&p, "write3ca"));
+    assert!(mail[0] > call[0] + call[2], "there is something between them: {call:?} {mail:?}");
+    for at in [(f32::midpoint(call[0] + call[2], mail[0]), call[1] + call[3] / 2.0), (call[0] + call[2] / 2.0, call[1] - 5.0)] {
+        p.rt.pointer_move(at.0, at.1);
+        p.frames(2);
+        p.rt.pointer_down(at.0, at.1);
+        p.rt.pointer_up(at.0, at.1);
+        settle(&mut p);
+        p.wait(0.3);
+        assert_eq!(p.rt.state.open.as_ref().map(|h| h.id), Some(0x3ca), "at {at:?}");
+        p.click("peek-close");
+        p.wait(0.3);
+        assert!(p.rt.state.peek.is_none());
+    }
+}

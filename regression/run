@@ -112,6 +112,18 @@ def run_tests(name, program, only):
     return got
 
 
+# Each of its tests draws all screens in eight threads, and every screen starts its plugins. In one process they wait for
+# each other over its memory: five minutes, and in processes of their own a minute and a half.
+APART = {"whole"}
+
+
+def calls(name, program, only):
+    """What `run_tests` is called with, so that nothing slow waits for something else that is slow."""
+    if name not in APART:
+        return [(name, program, only)]
+    return [(name, program, [t]) for t in only or in_order(program)]
+
+
 def play(name):
     shutil.rmtree(OUT / name, ignore_errors=True)
     f, w = getattr(scenes, name), None
@@ -184,8 +196,9 @@ def main():
     got = {}
     # Windows mostly wait, so there are more of them than would fit if they worked.
     with ThreadPoolExecutor(max(4, min(8, (os.cpu_count() or 4) // 2))) as pool:
-        jobs = [pool.submit(run_tests, n, p, [t.split("::", 1)[1] for t in want if t.startswith(n + "::")] if args else [])
-                for n, p in programs.items() if any(t.startswith(n + "::") for t in want)]
+        jobs = [pool.submit(run_tests, *part) for n, p in sorted(programs.items(), key=lambda x: x[0] not in APART)
+                if any(t.startswith(n + "::") for t in want)
+                for part in calls(n, p, [t.split("::", 1)[1] for t in want if t.startswith(n + "::")] if args else [])]
         jobs += [pool.submit(play, t.split("::", 1)[1]) for t in sorted(want) if t.startswith("window::")]
         for j in jobs:
             got |= j.result()
@@ -214,7 +227,7 @@ def main():
             os.environ["TZ"] = zone
             time.tzset()
             with ThreadPoolExecutor(4) as pool:
-                bad = [f"{t}: {why}" for r in pool.map(lambda x: run_tests(*x, []), programs.items()) for t, why in r.items() if why]
+                bad = [f"{t}: {why}" for r in pool.map(lambda x: run_tests(*x), [y for n, p in programs.items() for y in calls(n, p, [])]) for t, why in r.items() if why]
             late += bool(bad)
             print(f"At {time.strftime('%H:%M')}: " + ("\n  ".join(["FAILED", *bad]) if bad else "all pass"))
     print(f"{len(picked) - failed} of {len(picked)} scenarios passed in {time.monotonic() - began:.0f} s. Pictures: {OUT}")

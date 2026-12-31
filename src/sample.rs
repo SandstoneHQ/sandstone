@@ -495,7 +495,8 @@ fn full_cards(s: &mut App) {
 }
 
 /// A café that runs on lists: tasks with people, days and repeats, on the page of all tasks or in their note.
-fn plans(s: &mut App, note: bool) {
+/// Gives the first of its notes, with what is in it.
+fn plans(s: &mut App, note: bool) -> (u64, Vec<Data>) {
     page(s, Page::One(Id::Tasks));
     let space = together(s);
     let (now, today) = (when::now(), s.wall().day());
@@ -532,6 +533,7 @@ fn plans(s: &mut App, note: bool) {
     }
     s.saver.settle(std::time::Duration::from_secs(5));
     s.relist();
+    let gives = first.as_ref().map(|(h, all)| (h.id, all.clone())).unwrap_or_default();
     if note {
         s.apps.page = Page::Notes;
         if let Some((h, all)) = first {
@@ -542,9 +544,16 @@ fn plans(s: &mut App, note: bool) {
     } else {
         s.ask_tasks();
     }
+    gives
 }
 
 /// The task with these words, on the page.
+/// A task of those in the list, whose note isn't open.
+fn listed(s: &mut App, words: &str) -> (u64, u64) {
+    let (note, all) = plans(s, false);
+    (note, all.iter().find(|d| d.text == words).map_or(0, |d| d.id))
+}
+
 fn task_id(s: &App, words: &str) -> Option<(u64, u64)> {
     s.doc.blocks().iter().find(|b| b.edit.text == words).and_then(|b| Some((s.open.as_ref()?.id, b.id)))
 }
@@ -1558,13 +1567,13 @@ pub const SCENES: &[Scene] = &[
     }),
     ("dark-calendar-new", |s| { dark(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("light-calendar-shown", |s| { light(s); page(s, Page::One(Id::Calendar)); s.menu = Some(Menu::Shown { of: plug::num("calendar.sandstone"), at: At::Key("folders-shown".into()) }) }),
-    ("light-tasks-team", |s| { light(s); plans(s, false) }),
-    ("dark-tasks-team", |s| { dark(s); plans(s, false) }),
+    ("light-tasks-team", |s| { light(s); plans(s, false); }),
+    ("dark-tasks-team", |s| { dark(s); plans(s, false); }),
     ("light-tasks-folder", |s| { light(s); plans(s, false); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "by folder")], 0.0) }),
     ("light-tasks", |s| { light(s); page(s, Page::One(Id::Tasks)) }),
     ("dark-tasks", |s| { dark(s); page(s, Page::One(Id::Tasks)); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "done")], 0.0) }),
-    ("light-plans", |s| { light(s); plans(s, false) }),
-    ("dark-plans", |s| { dark(s); plans(s, false) }),
+    ("light-plans", |s| { light(s); plans(s, false); }),
+    ("dark-plans", |s| { dark(s); plans(s, false); }),
     ("light-project", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
     ("dark-project", |s| { dark(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
     ("light-project-page", |s| { light(s); updates(s); let id = wedding(s); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
@@ -1593,8 +1602,8 @@ pub const SCENES: &[Scene] = &[
     ("light-starter", |s| { light(s); starter(s) }),
     ("dark-starter", |s| { dark(s); starter(s) }),
     ("light-reminders", |s| { light(s); plans(s, false); s.remind.allowed = Some(rune_notify::Permission::Denied); s.menu = Some(Menu::About { app: Id::Tasks, at: At::Key("app-more".into()) }) }),
-    ("light-plans-note", |s| { light(s); plans(s, true) }),
-    ("dark-plans-note", |s| { dark(s); plans(s, true) }),
+    ("light-plans-note", |s| { light(s); plans(s, true); }),
+    ("dark-plans-note", |s| { dark(s); plans(s, true); }),
     ("light-plan-typed", |s| {
         light(s);
         plans(s, true);
@@ -1606,6 +1615,8 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("light-plan-menu", |s| { light(s); plans(s, true); if let Some((note, id)) = task_id(s, "Clean the oven") { crate::planned::open(s, note, id, At::Key(format!("plan{id:x}")), &mut rune::Tx::default()) } }),
+    ("light-plan-remark", |s| { light(s); let (note, id) = listed(s, "Clean the oven"); crate::remarks::on_line(s, note, id, &mut rune::Tx::default()) }),
+    ("dark-plan-remark", |s| { dark(s); let (note, id) = listed(s, "Clean the oven"); crate::remarks::on_line(s, note, id, &mut rune::Tx::default()) }),
     ("dark-plan-menu", |s| { dark(s); plans(s, true); if let Some((note, id)) = task_id(s, "Clean the oven") { crate::planned::open(s, note, id, At::Key(format!("plan{id:x}")), &mut rune::Tx::default()) } }),
     ("light-plan-drag", |s| { light(s); plans(s, false); s.drop_day = Some(Some(s.wall().day() + 2)); hand(s, crate::drag::What::Task(1), "Send the prices to the printer", [300.0, 640.0]) }),
     ("dark-plan-drag", |s| { dark(s); plans(s, false); s.drop_day = Some(Some(s.wall().day() + 2)); hand(s, crate::drag::What::Task(1), "Send the prices to the printer", [300.0, 640.0]) }),

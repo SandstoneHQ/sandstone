@@ -426,3 +426,48 @@ fn the_window_is_whole_in_any_window() {
         assert!(h < 700.0 || end[1] + end[3] <= r[1] + r[3], "{end:?} is out of {r:?}");
     }
 }
+
+/// From the list of tasks as well, where the note of it isn't open. It opens over the list, with the words marked.
+#[test]
+fn a_task_can_be_talked_about() {
+    use sandstone::remarks;
+    let mut p = studio();
+    p.typed("Send the price @vesna");
+    p.key(Key::Enter);
+    p.typed("For nobody");
+    let note = p.rt.state.open.as_ref().unwrap().id;
+    p.rt.update(|s, tx| s.open_app(Id::Tasks, tx));
+    settle(&mut p);
+    let task = id(&p, "Send the price");
+    p.click(&format!("plan{task:x}"));
+    p.click("task-remark");
+    settle(&mut p);
+    p.wait(0.4);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.apps.page == sandstone::apps::Page::One(Id::Tasks), "the list is still there behind it");
+    p.typed("Is it the new one?").key(Key::Enter);
+    p.wait(0.2);
+    let said: Vec<_> = remarks::threads(&p.rt.state, note).filter(|c| c.text() == "Is it the new one?").map(|c| (c.words(), c.whole())).collect();
+    assert_eq!(said, [("Send the price".to_owned(), false)]);
+    assert_eq!(p.rt.state.doc.blocks().iter().filter(|b| b.edit.text == "Send the price").count(), 1, "nothing of it went into the note");
+    p.key(Key::Escape);
+    p.wait(0.2);
+    p.click("peek-close");
+    settle(&mut p);
+    // Another time the same button shows what was said.
+    p.click(&format!("plan{task:x}"));
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Show comments")));
+    p.click("task-remark");
+    settle(&mut p);
+    p.wait(0.4);
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Is it the new one?")));
+    assert_eq!(remarks::threads(&p.rt.state, note).filter(|c| c.words() == "Send the price").count(), 1);
+}
+
+/// Where nobody else reads it, there is nobody to say it to.
+#[test]
+fn a_task_of_ones_own_has_no_comments() {
+    let mut p = note(vec![todo("Water the plants", ""), text("after")]);
+    p.press(Key::Text("d".into()), Mods { cmd: true, shift: true, ..Mods::NONE });
+    p.frames(3);
+    assert!(on_screen(&p, "every0") && !on_screen(&p, "task-remark"));
+}

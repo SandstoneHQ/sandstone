@@ -142,7 +142,7 @@ impl Line {
         static LINES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let engine = Engine {
             line: LINES.fetch_add(1, Ordering::SeqCst), api: api.clone(), hand: hand.clone(), hear, tell: tell.clone(), news: news_.clone(), files: files.clone(), me, out: None, run: 0, coming: Arc::default(), waiting: HashSet::new(), dark: false, greeted: false, told: false,
-            asked: HashMap::new(), small: HashMap::new(), cards: HashMap::new(), last: 0, busy: HashSet::new(), done: HashSet::new(), later: HashMap::new(), behind: HashSet::new(), held: HashMap::new(), snapped: HashSet::new(), snaps: HashMap::new(), newer: HashSet::new(), next: Some(Instant::now()), tries: 0, open: None, live: None, left: usize::MAX, again: None, unsure: None, astray: Astray::default(), empty: None, unmerged: false, trouble: None,
+            asked: HashMap::new(), small: HashMap::new(), cards: HashMap::new(), last: 0, chores: Chores::default(), behind: HashSet::new(), held: HashMap::new(), snapped: HashSet::new(), snaps: HashMap::new(), newer: HashSet::new(), next: Some(Instant::now()), tries: 0, open: None, live: None, left: usize::MAX, again: None, unsure: None, astray: Astray::default(), empty: None, unmerged: false, trouble: None,
         };
         std::thread::Builder::new().name("sync".into()).spawn(move || engine.run()).expect("a thread for syncing");
         let of = api.clone();
@@ -259,10 +259,8 @@ struct Engine {
     /// Cards that wait for the person of this agent.
     cards: HashMap<i64, Sender<Reply>>,
     last: i64,
-    /// What is being done about keys now, what was done since the server last said how things are, and when to try again what wasn't.
-    busy: HashSet<Duty>,
-    done: HashSet<Duty>,
-    later: HashMap<Duty, Instant>,
+    /// What there is to do about keys.
+    chores: Chores,
     /// Spaces that this device made a first key for, and there was something new in them.
     behind: HashSet<i64>,
     /// Keys for somebody whom another person let in. That one gets a moment to do it. See [`keys::is_host`].
@@ -337,7 +335,7 @@ impl Engine {
             self.hand.arrived();
         }
         loop {
-            let soon = [self.next, self.again, self.unsure, self.astray.next(), self.empty].into_iter().flatten().chain(self.later.values().copied()).min();
+            let soon = [self.next, self.again, self.unsure, self.astray.next(), self.empty].into_iter().flatten().chain(self.chores.next()).min();
             let first = match soon {
                 Some(at) => match self.hear.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(e) => Some(e),
@@ -371,9 +369,7 @@ impl Engine {
                     _ => {}
                 }
             }
-            let had = self.later.len();
-            self.later.retain(|_, t| *t > now);
-            let mut look = had != self.later.len();
+            let mut look = self.chores.due(now);
             if pack {
                 let _ = self.on(|_, s| { s.retry(); Ok(()) });
             }
@@ -456,19 +452,17 @@ impl Engine {
                     }
                     Event::Up(..) | Event::Down(..) => {}
                     Event::Done(d, ring, r) => {
-                        self.busy.remove(&d);
                         self.held.remove(&d);
                         (pack, look) = (true, true);
                         match r {
                             Ok(()) => {
                                 if let Some((space, r)) = ring { let _ = self.on(move |db, _| keys::made(db, space, &r)); }
-                                self.done.insert(d);
+                                self.chores.did(d);
                                 // Names are sealed with a key that is here only now.
                                 self.met_again();
                             }
                             Err(f) => {
-                                // What was new there is on its way here.
-                                self.later.insert(d.clone(), Instant::now() + Duration::from_secs(if f.code == 409 { 2 } else { 20 }));
+                                self.chores.failed(d.clone(), f.code, Instant::now());
                                 // The last thing that was heard counts only with the next one, and here that one may never come: it can be
                                 // what this device just did itself. On a new connection the server says how far the space is.
                                 if let (409, Duty::Turn(space, 1)) = (f.code, d) && !self.behind.insert(space) {
@@ -563,7 +557,7 @@ impl Engine {
     fn duties(&mut self) {
         if !self.greeted || self.out.is_none() { return }
         let (me, caught) = (self.me.clone(), self.waiting.is_empty());
-        let not: HashSet<Duty> = self.busy.iter().chain(&self.done).chain(self.later.keys()).cloned().collect();
+        let not = self.chores.not_now();
         let held = self.held.clone();
         let all = self.on(move |db, _| {
             let (mut all, mut holds) = (Vec::new(), Vec::new());
@@ -578,12 +572,12 @@ impl Engine {
         let (all, holds, unmerged) = all.unwrap_or_default();
         for (d, n) in holds {
             self.held.insert(d.clone(), n);
-            self.later.insert(d, Instant::now() + HOST);
+            self.chores.hold(d, Instant::now() + HOST);
         }
         self.unmerged = unmerged;
         for (ask, d) in all {
             let Some(a) = ask else { continue };
-            self.busy.insert(d.clone());
+            self.chores.begin(d.clone());
             let (api, tell) = (self.api.clone(), self.tell.clone());
             std::thread::spawn(move || {
                 let r = api.ask(a.method, &a.path, a.body.as_ref()).map(drop);
@@ -630,7 +624,7 @@ impl Engine {
         self.asked.clear();
         self.snapped.clear();
         self.snaps.clear();
-        self.done.clear();
+        self.chores.done.clear();
         self.held.clear();
         for (_, x) in self.small.drain() {
             match x {
@@ -741,7 +735,7 @@ impl Engine {
         match s.t {
             Word::Me => {
                 let Some(mut me) = s.me else { return false };
-                self.done.clear();
+                self.chores.told();
                 for x in &me.spaces {
                     if !self.greeted || self.me.space(x.id).is_none() {
                         self.waiting.insert(x.id);
@@ -750,7 +744,7 @@ impl Engine {
                 self.waiting.retain(|id| me.space(*id).is_some());
                 let first = !self.greeted;
                 // What failed because there was no connection doesn't wait any longer.
-                if first { self.later.clear() }
+                if first { self.chores.later.clear() }
                 self.greeted = true;
                 self.unsure = None;
                 if self.trouble.take().is_some() {
@@ -1313,9 +1307,107 @@ fn file_key(hand: &Hand, file: i64, at: &Value) -> Res<Key> {
     })
 }
 
+/// What this device does about keys: what is on its way, what was done since the server last said how things are, and when to try
+/// again what wasn't.
+#[derive(Default)]
+struct Chores {
+    /// With how often the server had said how things are when it was sent.
+    busy: HashMap<Duty, u64>,
+    done: HashSet<Duty>,
+    later: HashMap<Duty, Instant>,
+    /// Those of `later` that the server didn't know or allow. What it says next can be the very thing that was missing.
+    refused: HashSet<Duty>,
+    said: u64,
+}
+
+impl Chores {
+    fn begin(&mut self, d: Duty) { self.busy.insert(d, self.said); }
+
+    fn did(&mut self, d: Duty) {
+        let sent = self.busy.remove(&d);
+        // Something was said while a key for somebody was on its way. If it still says that they have none, they get it again,
+        // which changes nothing for who has it.
+        if matches!(d, Duty::Give { .. } | Duty::Let { .. }) && sent.is_some_and(|n| n != self.said) { return }
+        self.done.insert(d);
+    }
+
+    fn failed(&mut self, d: Duty, code: u16, now: Instant) {
+        let sent = self.busy.remove(&d);
+        let refused = matches!(code, 403 | 404);
+        let secs = match code {
+            // What was new there is on its way here.
+            409 => 2,
+            // The news was faster than the answer, and nobody says it a second time.
+            _ if refused && sent.is_some_and(|n| n != self.said) => 1,
+            _ => 20,
+        };
+        if refused { self.refused.insert(d.clone()); }
+        self.later.insert(d, now + Duration::from_secs(secs));
+    }
+
+    /// Somebody else gets a moment to do it. News doesn't make that shorter.
+    fn hold(&mut self, d: Duty, until: Instant) {
+        self.refused.remove(&d);
+        self.later.insert(d, until);
+    }
+
+    /// The server said how things are.
+    fn told(&mut self) {
+        self.said += 1;
+        self.done.clear();
+        for d in self.refused.drain() { self.later.remove(&d); }
+    }
+
+    /// Whether there is something to try again now.
+    fn due(&mut self, now: Instant) -> bool {
+        let had = self.later.len();
+        self.later.retain(|_, t| *t > now);
+        self.refused.retain(|d| self.later.contains_key(d));
+        had != self.later.len()
+    }
+
+    fn next(&self) -> Option<Instant> { self.later.values().min().copied() }
+
+    fn not_now(&self) -> HashSet<Duty> { self.busy.keys().chain(&self.done).chain(self.later.keys()).cloned().collect() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key that arrived before the server knew who may have it was tried again only after 20 seconds.
+    #[test]
+    fn what_was_refused_is_tried_again_with_the_next_news() {
+        let (mut c, t) = (Chores::default(), Instant::now());
+        let at = |s: u64| t + Duration::from_secs(s);
+        let key = |who| Duty::Let { space: 1, item: 0, who };
+        let waits = |c: &Chores, who| c.not_now().contains(&key(who));
+        for who in 1..=5 { c.begin(key(who)) }
+        c.failed(key(1), 404, t);
+        c.failed(key(2), 429, t);
+        c.failed(key(3), 409, t);
+        c.did(key(4));
+        assert!((1..=5).all(|w| waits(&c, w)) && c.next() == Some(at(2)));
+        c.hold(key(6), at(8));
+        c.told();
+        // The first one goes at once. A server that is too busy isn't asked sooner, and who was left to somebody else still is.
+        assert_eq!([1, 2, 3, 4, 5, 6].map(|w| waits(&c, w)), [false, true, true, false, true, true]);
+        // The news came before the answer.
+        c.failed(key(5), 404, t);
+        assert!(!c.due(t) && waits(&c, 5));
+        assert!(c.due(at(1)) && !waits(&c, 5));
+        // The same with a key that arrived and was lost again meanwhile. What is for this device alone isn't said twice.
+        for d in [key(7), Duty::Knock] { c.begin(d) }
+        c.told();
+        for d in [key(7), Duty::Knock] { c.did(d) }
+        assert!(!waits(&c, 7) && c.not_now().contains(&Duty::Knock));
+        // Nothing new since: not again and again.
+        c.begin(key(5));
+        c.failed(key(5), 404, at(1));
+        assert!(c.due(at(9)) && waits(&c, 5) && !waits(&c, 6) && !waits(&c, 3));
+        assert_eq!(c.next(), Some(at(20)));
+        assert!(c.due(at(21)) && c.next().is_none() && c.refused.is_empty());
+    }
 
     /// It waits as long as things come and go. What is apart again after it was brought together is told again, although the list is the same.
     #[test]

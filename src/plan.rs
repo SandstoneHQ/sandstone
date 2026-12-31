@@ -378,7 +378,7 @@ impl Plan {
         let with = |s: String| time.as_ref().map_or(s.clone(), |t| format!("{s}, {t}"));
         Some(match self.stands(now) {
             Stands::Late(0) => with("Late today".into()),
-            Stands::Late(1) => with("Yesterday".into()),
+            Stands::Late(1) => "1 day late".into(),
             Stands::Late(n) if n < 100 => format!("{n} days late"),
             Stands::Today => with("Today".into()),
             Stands::In(1) => with("Tomorrow".into()),
@@ -1144,6 +1144,6 @@ mod tests {
         let d = NOW.day();
         let words = |day: i32, minute: Option<u16>| Plan { day: Some(day), minute, ..Plan::NONE }.day_words(NOW).unwrap();
         assert_eq!([words(d, None), words(d, Some(960)), words(d, Some(480)), words(d + 1, Some(960)), words(d + 5, None), words(d - 1, None), words(d - 3, Some(3))],
-            ["Today", "Today, 16:00", "Late today, 08:00", "Tomorrow, 16:00", "Fri 1 Jan", "Yesterday", "3 days late"]);
+            ["Today", "Today, 16:00", "Late today, 08:00", "Tomorrow, 16:00", "Fri 1 Jan", "1 day late", "3 days late"]);
     }
 }

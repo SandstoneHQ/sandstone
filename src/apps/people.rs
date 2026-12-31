@@ -202,7 +202,7 @@ fn person(s: &App, t: Theme, h: &Head, c: &who::Card, (tall, w): (f32, f32), on:
         r.cursor(rune::Cursor::Pointer).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
             .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
     } else { r };
-    whole(t, r, &format!("{id:x}"), (&c.phone, &c.mail), (tall, w), on)
+    whole(t, r, &format!("{id:x}"), (&c.phone, &c.mail), (tall, w), on, move |s, tx| s.look_into(id, tx))
 }
 
 /// Somebody with an account. A press shows who they are and what they have to do.
@@ -219,7 +219,7 @@ fn mate(s: &App, t: Theme, p: &Person, size: (f32, f32), on: On) -> El {
     } else { r };
     // Nobody writes to themselves.
     let (phone, mail) = if me { ("", "") } else { (card.map_or("", |c| c.phone.as_str()), p.email.as_str()) };
-    whole(t, r, &format!("-{id}"), (phone, mail), size, on)
+    whole(t, r, &format!("-{id}"), (phone, mail), size, on, move |s, tx| crate::mate::open(s, id, tx))
 }
 
 /// The face, the name and what is under it.
@@ -229,13 +229,14 @@ fn body(t: Theme, key: String, face: El, name: &str, under: String) -> El {
     row().key(key).grow(1.0).min_w(0.0).h_full().gap(13.0).items_center().radius(8.0).child(face).child(words)
 }
 
-/// With how to reach them at the end of the row.
-fn whole(t: Theme, r: El, key: &str, (phone, mail): (&str, &str), (tall, w): (f32, f32), on: On) -> El {
+/// With how to reach them at the end of the row. All of the row lights up, so between those buttons it opens them as well.
+fn whole(t: Theme, r: El, key: &str, (phone, mail): (&str, &str), (tall, w): (f32, f32), on: On, open: impl Fn(&mut App, &mut Tx) + 'static) -> El {
     let full = w > 600.0;
     let phone = (!phone.is_empty()).then(|| if on.live { who::phone_button(t, on.key(format_args!("call{key}")), phone, full) } else { ui::small(t, phone.to_owned()) });
     let mail = (!mail.is_empty()).then(|| if on.live { who::mail_button(t, on.key(format_args!("write{key}")), mail, false) } else { el() });
     let ends = row().gap(4.0).items_center().children(phone.map(|e| if full { e.fill(t.paper) } else { e })).children(mail);
     let line = row().w_full().h(tall).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair).child(r).child(ends);
+    let line = if on.live { line.cursor(rune::Cursor::Pointer).on_press(open) } else { line };
     if on.live && !t.phone { line.hover_fill(t.wash).radius(4.0) } else { line }
 }
 

@@ -262,7 +262,9 @@ fn an_agent_on_a_server_reads_and_writes() {
     soon(&mut d, &b, "folders_list", json!({}), "Inbox");
     let said = ok(&mut d, &b, "notes_write", json!({ "note": "Plan", "append": "- [x] Measured" }));
     assert!(!said.contains("kept on this machine"), "{said}");
-    ok(&mut d, &b, "notes_create", json!({ "title": "Progress", "text": "Half of it is done." }));
+    // It has the key at once, however quickly the two choices followed each other.
+    let said = ok(&mut d, &b, "notes_create", json!({ "title": "Progress", "text": "Half of it is done." }));
+    assert!(!said.contains("kept on this machine"), "{said}");
     b.kill();
     let mut other = Device::new(&s);
     other.sign_in(&s.again("ana@example.com"));

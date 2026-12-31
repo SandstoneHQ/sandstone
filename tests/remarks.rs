@@ -344,3 +344,23 @@ fn the_way_to_a_comment_comes_once_and_stays_where_it_is() {
     p.wait(0.1);
     assert!(there(&p, "say"));
 }
+
+/// On a phone the window lies over the words, so it has to say which they are.
+#[test]
+fn a_phone_says_what_the_comment_is_about() {
+    for phone in [false, true] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == "light-plan-remark").unwrap().1(&mut app);
+        app.phone.set(phone);
+        let mut p = Page::new(sample::app());
+        p.rt = sized(app, if phone { (390.0, 844.0) } else { (1240.0, 820.0) });
+        p.calm = true;
+        p.wait(1.5);
+        assert!(there(&p, "say"), "phone {phone}");
+        let about = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("remark-about"));
+        assert_eq!(about.and_then(|e| e.text), phone.then(|| "Clean the oven".to_owned()));
+        p.typed("With the new cleaner?").key(Key::Enter);
+        p.wait(0.4);
+        assert!(says(&p, "With the new cleaner?") && there(&p, "remark-about") == phone);
+    }
+}

@@ -29,6 +29,8 @@ pub struct Remarks {
     pub open: Option<Open>,
     /// Where the threads of the open note are: the first comment, the block, and the words in it.
     spots: Vec<(u64, u64, Range<usize>)>,
+    /// The note and the line of it that a comment is wanted on, as soon as that note is on the screen.
+    wants: Option<(u64, u64)>,
 }
 
 /// The thread on the screen.
@@ -289,6 +291,37 @@ fn on_all(s: &mut App, tx: &mut Tx) {
     if let Some((note, _)) = here(s).filter(|x| x.1 >= Level::Comment) { begin(s, Comment { note, ..Comment::default() }, tx) }
 }
 
+/// Whether there is a thread on this line of a note, which doesn't have to be open.
+pub fn on_block(s: &App, note: u64, block: u64) -> bool {
+    threads(s, note).any(|c| !c.done() && c.id_at("block") == Some(block))
+}
+
+/// A comment on one line, as on a task. Its note opens over the page when it isn't on the screen.
+pub fn on_line(s: &mut App, note: u64, block: u64, tx: &mut Tx) {
+    popup::close(s, tx);
+    s.remarks.wants = Some((note, block));
+    if s.open.as_ref().is_none_or(|h| h.id != note) || !s.in_notes() { s.look_into(note, tx) }
+    wanted(s, tx);
+}
+
+/// Begins the comment that somebody asked for, once its note is there. Whether anything changed.
+pub(crate) fn wanted(s: &mut App, tx: &mut Tx) -> bool {
+    let Some((note, block)) = s.remarks.wants.filter(|_| s.loading.is_none()) else { return false };
+    s.remarks.wants = None;
+    // Another one was opened meanwhile.
+    if here(s).is_none_or(|(id, may)| id != note || may < Level::Comment) { return false }
+    if let Some(root) = s.remarks.spots.iter().find(|x| x.1 == block).map(|x| x.0) {
+        go(s, root, tx);
+        return true;
+    }
+    let Some(b) = s.doc.blocks().iter().find(|b| b.id == block) else { return false };
+    let Some(data) = words_of(b.id, &b.edit.text, 0, b.edit.text.len()) else { return false };
+    begin(s, Comment { note, data, ..Comment::default() }, tx);
+    tx.scroll_center_highlight_unless_visible_in("page", editor::row_of(s, block), HERE);
+    s.hang_stale = true;
+    true
+}
+
 fn begin(s: &mut App, about: Comment, tx: &mut Tx) {
     let spot = find(s, &about);
     editor::let_go(s);
@@ -302,7 +335,11 @@ fn selected(s: &App) -> Option<std::collections::BTreeMap<String, String>> {
     let ((i, from), (j, to)) = s.doc.ordered(s.doc.selection()?)?;
     let b = &s.doc.blocks()[i];
     let t = &b.edit.text;
-    let to = if i == j { to } else { t.len() };
+    words_of(b.id, t, from, if i == j { to } else { t.len() })
+}
+
+/// What a comment keeps of the letters `from` to `to` of a line.
+fn words_of(block: u64, t: &str, from: usize, to: usize) -> Option<std::collections::BTreeMap<String, String>> {
     let words = t.get(from..to)?;
     let (from, words) = (from + words.len() - words.trim_start().len(), words.trim());
     if words.is_empty() {
@@ -311,7 +348,7 @@ fn selected(s: &App) -> Option<std::collections::BTreeMap<String, String>> {
     let to = from + words.len();
     let before = &t[t.ceil_char_boundary(from.saturating_sub(AROUND))..from];
     let after = &t[to..t.floor_char_boundary((to + AROUND).min(t.len()))];
-    Some([("words", quoted(words)), ("before", quoted(before)), ("after", quoted(after)), ("block", quoted(&format!("{:x}", b.id))), ("at", from.to_string())]
+    Some([("words", quoted(words)), ("before", quoted(before)), ("after", quoted(after)), ("block", quoted(&format!("{block:x}"))), ("at", from.to_string())]
         .into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
 }
 
@@ -575,6 +612,8 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         .child(col().w_full().gap(12.0).child(said(s, t, r, rest.is_empty(), may)).children(rest.iter().map(|c| said(s, t, c, true, may)).collect::<Vec<_>>())));
     let lost = root.is_some_and(|r| r.thing().is_none() && o.spot.is_none() && !r.whole() || r.thing().is_some_and(|x| s.stage().is_none_or(|(_, _, g)| g.place(x).is_none())));
     let body = menu::sheet(t).key("remark").w(W).px(14.0).py(14.0).gap(12.0).role("dialog").label("Comment")
+        // On a phone the window lies over the words, so it says which they are.
+        .children((t.phone && !lost && !o.about.whole()).then(|| text(o.about.words()).key("remark-about").font(theme::UI_ON).color(t.ink).w_full().min_w(0.0).truncate()))
         .children(lost.then(|| text(format!("The words it was about are gone: \u{201c}{}\u{201d}", o.about.words())).font(theme::UI_SMALL).color(t.soft).w_full().wrap()))
         .children(all)
         .children((may >= Level::Comment && !done).then_some(write))

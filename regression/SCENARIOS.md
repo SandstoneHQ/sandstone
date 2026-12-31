@@ -258,6 +258,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | WHO-18 | A name from before the update | Let a line that names somebody arrive on a device with 1.1.7, then update it | The name is found, and gone with its note | `who::a_name_from_before_the_update_is_found` |
 | WHO-19 | The address of a name | Write one and read it, then broken ones and other links | It says who is meant, by whom and when. Broken ones are still ours, so they never open outside | `unit::mention::tests::an_address_says_who_and_when` |
 | WHO-20 | Names in a text | "@Ana Costa and @luka", "Ask @Ana.", an email address, @Anabel | The longest name wins, whatever its capitals. An address and the beginning of another name are nobody | `unit::mention::tests::a_text_names_the_longest_name` |
+| WHO-21 | Every place of a row | On People, press between the two buttons at the end of a row, and just above them | It opens that person, as the rest of the row does | `who::every_place_of_a_row_opens_somebody` |
 
 ## A note over an app
 
@@ -1241,6 +1242,9 @@ With the real server, as Syncing. A stand-in says who has paid.
 | CM-06 | Between people | Comment without an account, sign in, let somebody comment. They answer, comment and resolve. Delete theirs | Everybody has the same threads. Somebody else’s words can’t be changed, and only who may edit can delete them | `remarks::between_people` |
 | CM-07 | On all of a note | Comment with nothing selected, answer it, change the note, open the list, Comment on this note | It is about the whole note and no words have a line under them. The list has both | `remarks::a_comment_on_all_of_a_note` |
 | CM-08 | On a card | Open a card of a shared folder over the board, press Comments, write. The same on a phone | The button is there before the first comment, and one press begins to write | `remarks::the_button_is_there_where_others_read_it` |
+| CM-09 | On one task | In a shared folder, open Tasks, press the day or the people of a task, then Comment. Write, close it and press there again | The note opens over the list with the words of the task marked. The second time the button says Show comments and shows them | `plans::a_task_can_be_talked_about` |
+| CM-10 | On a task of one’s own | Open the window of a task in a note that nobody else reads | There is no button for comments | `plans::a_task_of_ones_own_has_no_comments` |
+| CM-11 | What it is about, on a phone | On a phone, comment on a task and on some words | The window that covers them says the words at its top. On a computer it stands beside them and doesn’t | `remarks::a_phone_says_what_the_comment_is_about` |
 
 ## News
 
@@ -1292,6 +1296,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | LOCK-83 | Events on every device | Give an event an end, repeats, a last day and a reminder. Change its end on one device and its reminder on the other at the same moment. Then update one that heard of it as 1.1.5, and change its note | Both have all of it, both changes stay, and the updated one shows it at once and takes nothing away | `later::an_event_is_the_same_on_every_device_and_after_an_update` |
 | LOCK-84 | A canvas in a folder, beside an older version | Put a canvas in a folder. Draw on it with 1.1.11, which knows nothing of that. Then take it out of the folder | It is in its folder again on every device, and on our server. Taken out by a person it stays out | `later::an_older_version_takes_no_canvas_out_of_its_folder` |
 | LOCK-85 | A canvas in a folder before the update | Put a canvas in a folder on a device that is updated, and update the other one after that | It is in its folder there right away, and still when it gets a new name | `later::a_canvas_is_in_its_folder_after_the_update` |
+| LOCK-86 | A key that comes too early | The server refuses a key because it doesn’t know yet who may have it. Then it says that something changed, before its answer or after it | The key is sent again at once and not after 20 seconds. A server that is too busy isn’t asked sooner | `unit::sync::line::tests::what_was_refused_is_tried_again_with_the_next_news` |
 | LOCK-17 | A server that was broken into | Somebody who has the whole server, its database and one member’s keys looks for the words | They read what that member may read, and nothing else | `attack::the_thief_reads_what_they_may` |
 | LOCK-18 | A stranger is put into a space | The server says that somebody is a member whom nobody invited | They get no key. Somebody is asked first | `attack::somebody_is_put_into_a_space` |
 | LOCK-19 | Another space is called Personal | The server says that a shared space is the private one | Private notes stay where they are | `attack::another_space_is_called_personal` |

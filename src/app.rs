@@ -764,7 +764,7 @@ impl App {
         shown |= apps::calendar::week::poll(self, clock, tx);
         shown |= crate::dash::feed::poll(self, clock, tx);
         shown |= crate::plug::poll(self, clock, tx);
-        shown |= crate::news::poll(self, tx);
+        shown |= crate::news::poll(self, tx) | remarks::wanted(self, tx);
         shown |= crate::remind::poll(self, clock, tx);
         shown |= crate::count::poll(self, clock, tx) | crate::sample::alone(self);
         crate::tell::poll(self, clock, tx);

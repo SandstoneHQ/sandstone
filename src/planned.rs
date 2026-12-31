@@ -11,7 +11,7 @@ use crate::menu::{self, line, sheet};
 use crate::plan::{self, Every, Now, Plan, Said, Stands};
 use crate::popup::{self, At, Menu};
 use crate::theme::{self, Theme};
-use crate::{editor, given, icons, people, spaces, ui, when};
+use crate::{editor, given, icons, people, remarks, spaces, ui, when};
 
 /// The line that is being typed, and whether it may still turn into a plan.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -279,7 +279,8 @@ pub fn menu(s: &App, t: Theme, note: u64, block: u64, d: &Dating, every: &TextEd
         .on_input_change(typed_every).on_submit(popup::close);
     let unclear = !every.text.trim().is_empty() && plan::read_every(&every.text, from).is_none();
     let could = s.note(note).map(|h| given::could(s, h)).filter(|a| a.len() > 1).unwrap_or_default();
-    let who = (!could.is_empty()).then(|| wide(row()).flex_wrap().gap(6.0).role("group").label("Who it is for").children(could.into_iter().map(|x| {
+    let alone = could.is_empty();
+    let who = (!alone).then(|| wide(row()).flex_wrap().gap(6.0).role("group").label("Who it is for").children(could.into_iter().map(|x| {
         let on = p.people().any(|q| q == x);
         let b = row().key(format!("for{x}")).h(t.tall(30.0)).pl(5.0).pr(10.0).gap(7.0).items_center().radius(15.0).role("checkbox").label(s.called(x)).checked(on).focusable(true).focus_ring(2.0, 0.0, t.ink)
             .preserve_focus_on_press(true).max_w(200.0)
@@ -293,6 +294,9 @@ pub fn menu(s: &App, t: Theme, note: u64, block: u64, d: &Dating, every: &TextEd
             .child(people::mark(s, x, 20.0)).child(text(s.called(x)).font(theme::UI_SMALL).color(t.ink).min_w(0.0).truncate());
         if on { b.fill(t.chosen) } else { b.border(1.0, t.line).hover_fill(t.wash) }
     })));
+    // Where nobody else reads the note there is nobody to say it to.
+    let said = remarks::on_block(s, note, block);
+    let talk = said || !alone;
     let last = p.done.map(|(at, who)| {
         let when = when::short(at, when::now(), s.offset);
         ui::small(t, if who == 0 || s.is_me(who) { format!("Last done {when}") } else { format!("Last done by {}, {when}", s.called(who)) }).pl(8.0)
@@ -305,10 +309,15 @@ pub fn menu(s: &App, t: Theme, note: u64, block: u64, d: &Dating, every: &TextEd
         .children(unclear.then(|| ui::small(t, "Try every friday, 2 weeks, or 6 months after done")))
         .child(wide(row()).flex_wrap().gap(6.0).children(chips))
         .children(last)
-        .children(p.planned().then(|| ui::plain(t, "no-plan", "Remove all of this").w_full().on_press(move |s: &mut App, tx: &mut Tx| {
-            popup::close(s, tx);
-            s.replan(note, block, tx, |p| *p = Plan::NONE);
-        }))))
+        .children((talk || p.planned()).then(|| wide(row()).gap(8.0)
+            .children(talk.then(|| {
+                let words = if said { "Show comments" } else { "Comment" };
+                ui::outline_with(t, "task-remark", &icons::COMMENT, words).grow(1.0).on_press(move |s: &mut App, tx: &mut Tx| remarks::on_line(s, note, block, tx))
+            }))
+            .children(p.planned().then(|| ui::plain(t, "no-plan", "Remove all of this").grow(1.0).on_press(move |s: &mut App, tx: &mut Tx| {
+                popup::close(s, tx);
+                s.replan(note, block, tx, |p| *p = Plan::NONE);
+            }))))))
 }
 
 /// The small calendar beside a task without a plan. It shows for the line with the caret, or under the mouse.
