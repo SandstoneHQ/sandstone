@@ -51,11 +51,8 @@ fn post(s: &mut App, tx: &mut Tx) {
     let Some(health) = d.health.filter(|_| ready(d)) else { return };
     if !may(s, folder) { return s.refuse() }
     let Some(space) = s.folder(folder).map(|f| f.space) else { return };
-    let now = when::now();
-    let name = format!("Update, {}", when::day_words(when::today(s.offset), when::today(s.offset) - 400));
-    let mut head = Head { id: new_id(), title: name.clone(), preview: first(&words), created: now, edited: now, space, folder: Some(folder), ..Head::default() };
-    head.update = Some(Update { health, by: s.me().map_or(0, |m| m.id), at: now });
-    let written = std::iter::once((Data::new(Kind::Title, name), 0.0)).chain(words.lines().filter(|l| !l.trim().is_empty()).enumerate().map(|(i, l)| (Data::new(Kind::Text, l.trim_end()), i as f64 + 1.0))).collect();
+    let head = Head { preview: first(&words), ..head(s, space, folder, health) };
+    let written = std::iter::once((Data::new(Kind::Title, head.title.clone()), 0.0)).chain(words.lines().filter(|l| !l.trim().is_empty()).enumerate().map(|(i, l)| (Data::new(Kind::Text, l.trim_end()), i as f64 + 1.0))).collect();
     s.notes.insert(0, head.clone());
     s.saver.save(Save { head, changes: Changes { written, removed: Vec::new() } });
     s.saver.index();
@@ -64,6 +61,13 @@ fn post(s: &mut App, tx: &mut Tx) {
     s.relist();
     over::close(s, tx);
     s.say("Update posted", None, tx);
+}
+
+/// The note that a new one is.
+pub(crate) fn head(s: &App, space: crate::spaces::Id, folder: u64, health: Health) -> Head {
+    let now = when::now();
+    let title = format!("Update, {}", when::day_words(when::today(s.offset), when::today(s.offset) - 400));
+    Head { id: new_id(), title, created: now, edited: now, space, folder: Some(folder), update: Some(Update { health, by: s.me().map_or(0, |m| m.id), at: now }), ..Head::default() }
 }
 
 /// As much of it as the preview of a note has.

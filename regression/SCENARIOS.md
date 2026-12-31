@@ -997,6 +997,9 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | AG-26 | Tasks with a day from an agent | It adds "Clean the glass @Vesna every day", reads, ticks, and changes the words of the note | Who, when and how often are understood and said. Ticked, it goes to its next day, and changed words keep who it is for | `agents::it_plans_tasks_as_people_do` |
 | AG-27 | A folder that is off isn’t there either | Name it by its number, and name another one that is twice there | The same words as for a folder that doesn’t exist. What is off isn’t in any path | `agents::a_folder_that_is_off_is_not_there_either` |
 | AG-28 | An event from an agent | It makes one from 09:15 to 09:30 every week, reads the calendar, leaves out one day, makes it longer, asks for free time, and writes things that say nothing | It is there on each of its days with its end, the day is left out, all of its time is taken, and nonsense changes nothing and says what to write | `agents::an_event_from_an_agent_has_an_end_and_repeats` |
+| AG-29 | An agent reads a project | Read all projects and one of them, with a folder inside that is off for the agent | Status, due date, what is late and what comes next. What is off is in no list and no number | `agents::an_agent_reads_a_project` |
+| AG-30 | An agent sets up a project and posts an update | Give a folder a project page and a due date, post updates, undo one after somebody changed the status, take the page off | Each does what it says, the status somebody chose since stays, and the notes stay | `agents::an_agent_sets_up_a_project_and_says_how_it_goes` |
+| AG-31 | An agent starts from a template | A project with and without a due date, the same twice, a note, a saved template, and one that is off | Days are counted back from the due date, the second gets another name, and what is off can’t be named | `agents::an_agent_starts_from_a_template` |
 
 ## Agents that are somewhere else
 

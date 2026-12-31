@@ -131,6 +131,10 @@ impl Aside {
         !self.0.is_empty() && h.folder.is_some_and(|f| self.0.contains(&f))
     }
 
+    pub(crate) fn holds(&self, folder: u64) -> bool {
+        self.0.contains(&folder)
+    }
+
     pub(crate) fn notes(&self, all: &[Head]) -> HashSet<u64> {
         if self.0.is_empty() { HashSet::new() } else { all.iter().filter(|h| self.has(h)).map(|h| h.id).collect() }
     }

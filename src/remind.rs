@@ -387,7 +387,7 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
 
 /// The tasks were read again.
 pub fn look(s: &mut App) {
-    if !s.installed && !s.remind.trying {
+    if !s.installed && !s.remind.trying || s.is_client() {
         return;
     }
     let now = s.wall();

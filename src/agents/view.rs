@@ -400,7 +400,8 @@ fn actions(s: &App, t: Theme, w: f32) -> El {
             .children(some.into_iter().map(|a| action(s, t, a, w)))
     };
     col().w_full().child(about(t, "What an agent can do, where you let it. Add an app and its actions join the list."))
-        .child(part(&logos::SANDSTONE, "Notes and folders", acts::ALL.iter().filter(|a| a.app.is_none()).collect()))
+        .child(part(&logos::SANDSTONE, "Notes and folders", acts::ALL.iter().filter(|a| a.app.is_none() && !a.of_projects()).collect()))
+        .child(part(&logos::SANDSTONE, "Projects and templates", acts::ALL.iter().filter(|a| a.of_projects()).collect()))
         .children(s.my_apps().map(|app| part(app.logo, app.name, acts::ALL.iter().filter(|a| a.app == Some(app.id)).collect())))
 }
 

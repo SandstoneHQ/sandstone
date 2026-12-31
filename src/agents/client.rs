@@ -466,7 +466,7 @@ fn items(ops: &[Op]) -> HashSet<u64> {
         Op::Head { id, .. } | Op::Text { id, .. } => *id,
         Op::New { head, .. } => head.id,
         Op::Folder { folder, .. } => folder.id,
-        Op::Columns { folder, .. } => *folder,
+        Op::Columns { folder, .. } | Op::Project { folder, .. } => *folder,
         Op::Canvas { canvas, .. } => canvas.id,
         Op::Things { canvas, .. } => *canvas,
     }).collect()

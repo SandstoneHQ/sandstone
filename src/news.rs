@@ -133,7 +133,7 @@ const ONE_BY_ONE: usize = 3;
 
 /// Tells the system what is new while nobody looks at Sandstone. Called when the tasks were read again, which is after every change.
 pub fn tell(s: &mut App) {
-    if !s.installed && !s.remind.trying || s.me().is_none() { return }
+    if !s.installed && !s.remind.trying || s.me().is_none() || s.is_client() { return }
     let all = all(s);
     let here = all.iter().map(|o| (o.key(), o.at)).collect();
     s.news.comments = s.sync.comments.len();

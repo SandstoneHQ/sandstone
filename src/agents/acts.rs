@@ -23,6 +23,8 @@ use crate::when::{self, Date};
 use crate::{links, plan, planned, tags};
 use crate::apps::tasks as page;
 
+mod projects;
+
 /// How much one answer says. Agents cut off what is much longer.
 const LONG: usize = 60_000;
 /// How long a card waits for somebody.
@@ -68,7 +70,7 @@ pub static ALL: &[Tool] = &[
         tells: "Move notes to another folder, or to an Inbox.", takes: r#"$notes,"folder":{"type":"string","description":"Name, path or id, or Inbox"}"#, needs: &["notes", "folder"] },
     Tool { id: "notes_tag", name: "Add or remove tags", line: "On one note or many", app: None, changes: true,
         tells: "Add tags to notes, or take them off.", takes: r#"$notes,"add":{"type":"array","items":{"type":"string"}},"remove":{"type":"array","items":{"type":"string"}}"#, needs: &["notes"] },
-    Tool { id: "notes_people", name: "Give notes to people", line: "Whose a card is", app: None, changes: true,
+    Tool { id: "notes_people", name: "Give notes to people", line: "Say who a note or a card is for", app: None, changes: true,
         tells: "Say who notes are for, or take people off. Their faces are on the cards of the board. Only people who can open the notes. Give names or email addresses, or `me` for the person whose notes these are.", takes: r#"$notes,"add":{"type":"array","items":{"type":"string"}},"remove":{"type":"array","items":{"type":"string"}}"#, needs: &["notes"] },
     Tool { id: "notes_pin", name: "Pin or unpin", line: "Keep a note at the top of its folder", app: None, changes: true,
         tells: "Pin notes to the top of the list, or unpin them with `on` false.", takes: r#"$notes,"on":{"type":"boolean"}"#, needs: &["notes"] },
@@ -83,6 +85,20 @@ pub static ALL: &[Tool] = &[
         tells: "Every space and folder you may see, how many notes are in each, and what you may do there. A good first call.", takes: "", needs: &[] },
     Tool { id: "folders_create", name: "New folder", line: "Make a folder inside another", app: None, changes: true,
         tells: "Make a folder, in another folder or at the top of a space.", takes: r#""name":{"type":"string"},"in":{"type":"string","description":"The folder or space it goes in. Personal if you leave it out"}"#, needs: &["name"] },
+    Tool { id: "projects_read", name: "Look at projects", line: "Status, due date, what is late, and updates", app: None, changes: false,
+        tells: "The projects there are, with their status, due date and how much is done. With `folder`, one of them: what is late, what comes next, and the updates people wrote.",
+        takes: r#""folder":{"type":"string","description":"The folder of a project: its name, path or id"}"#, needs: &[] },
+    Tool { id: "projects_set", name: "Set up a project", line: "Give a folder a project page and a due date", app: None, changes: true,
+        tells: "Give a folder a project page, and set the day it is due. An empty `due` takes the day off. `page` false takes the project page off again; everything in the folder stays.",
+        takes: r#""folder":{"type":"string"},"due":{"type":"string","description":"2026-12-30"},"page":{"type":"boolean"}"#, needs: &["folder"] },
+    Tool { id: "projects_update", name: "Post an update", line: "Say how a project goes. Everybody in it is told", app: None, changes: true,
+        tells: "Post an update on a project: its status and a few sentences. Everybody in the project is told, so read the project first and write only what is true.",
+        takes: r#""folder":{"type":"string"},"status":{"type":"string","enum":["On track","At risk","Blocked"]},"text":{"type":"string","description":"Markdown, a few sentences"}"#, needs: &["folder", "status", "text"] },
+    Tool { id: "templates_list", name: "List templates", line: "Notes and projects to start from", app: None, changes: false,
+        tells: "Templates for notes and for whole projects: those that people saved, and ready-made ones.", takes: "", needs: &[] },
+    Tool { id: "templates_use", name: "Start from a template", line: "Make a note or a project from one", app: None, changes: true,
+        tells: "Start a note or a project from a template. A project gets its folder, notes, cards and tasks, with their days counted back from `due`. Without `due` they have no days.",
+        takes: r#""template":{"type":"string","description":"Its name, or its id from templates_list"},"name":{"type":"string","description":"What the new note or project is called"},"in":{"type":"string","description":"The folder or space it goes in. Personal if you leave it out"},"due":{"type":"string","description":"For a project: 2026-12-30"}"#, needs: &["template"] },
     Tool { id: "kanban_read", name: "Look at Board", line: "The statuses of a folder and the cards in them", app: Some(Id::Kanban), changes: false,
         tells: "The board of a folder: its columns in order, and the notes that are cards in them.", takes: r#""folder":{"type":"string"}"#, needs: &["folder"] },
     Tool { id: "kanban_add", name: "New card", line: "Make a card with a status", app: Some(Id::Kanban), changes: true,
@@ -135,6 +151,10 @@ pub fn with(has: impl Fn(Id) -> bool) -> impl Iterator<Item = &'static Tool> {
 }
 
 impl Tool {
+    pub(crate) fn of_projects(&self) -> bool {
+        matches!(self.id.split_once('_'), Some(("projects" | "templates", _)))
+    }
+
     /// What its fields are, as JSON Schema.
     pub fn schema(&self) -> String {
         let takes = self.takes.replace("$notes", NOTES);
@@ -680,6 +700,8 @@ fn read(c: &Call, t: &'static Tool) -> Yes<String> {
         "notes_versions" => versions(c)?,
         "dashboards_guide" => Read { says: crate::dash::gallery::GUIDE.into(), words: "Read how dashboards are written".into(), place: String::new(), notes: Vec::new() },
         "folders_list" => c.app(|s, who, _| Ok(Read { says: folders(s, who), words: "Looked at the folders".into(), place: String::new(), notes: Vec::new() }))?,
+        "projects_read" => projects::read(c)?,
+        "templates_list" => c.app(|s, who, _| projects::list(s, who))?,
         "kanban_read" => c.app(|s, who, a| board(s, who, a))?,
         "calendar_read" => c.app(|s, who, a| dates(s, who, a))?,
         "calendar_free" => c.app(|s, who, a| free(s, who, a))?,
@@ -1001,6 +1023,9 @@ fn plan(c: &Call, t: &'static Tool) -> Yes<Plan> {
         "notes_pin" => c.app(pin_notes),
         "notes_trash" => c.app(trash_notes),
         "folders_create" => c.app(new_folder),
+        "projects_set" => c.app(projects::set),
+        "projects_update" => c.app(projects::update),
+        "templates_use" => c.app(projects::begin),
         "kanban_add" => c.app(|s, who, a| {
             let f = find_folder(s, who, a.str("folder").unwrap_or_default())?;
             let col = match a.str("column") { Some(n) => find_column(s, Some(f), n)?, None => kanban::first_column(s, Some(f)).ok_or("That board has no columns")? };

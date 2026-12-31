@@ -169,8 +169,15 @@ pub(crate) fn new_days(s: &App, w: &Starter, to: i32) -> HashMap<i32, i32> {
     moved(&all, w.last.as_ref().map_or(today, |l| l.0), to, today)
 }
 
-/// Makes the new one, and gives its folder and how many notes are in it.
-pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize) {
+/// A new project that isn't anywhere yet.
+pub(crate) struct Made {
+    pub folder: Folder,
+    /// Those in it, each after the one it is in.
+    pub folders: Vec<Folder>,
+    pub notes: Vec<Save>,
+}
+
+pub(crate) fn make(s: &App, w: &Starter, to: &To) -> Made {
     let (old, name) = (&w.old, &to.name);
     let today = s.wall().day();
     let parts: Vec<&Part> = w.parts.iter().filter(|p| is_on(w, p)).collect();
@@ -221,16 +228,34 @@ pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize) {
         }).collect();
         notes.push(Save { head, changes: Changes { written, removed: Vec::new() } });
     }
-    let made = s.add_folder_as(root, name, to.parent, to.space);
-    let space = s.folder(made).and_then(|f| f.space);
     let due = match to.dates { Dates::None => None, Dates::Until(to) => old.due.and(Some(to)), Dates::Same => Some(last).filter(|_| w.last.is_some()) };
-    s.change_folder(made, |f| (f.color, f.columns, f.project, f.due) = (old.color.clone(), old.columns.clone(), old.project.map(|_| Health::Unsaid), due));
-    for f in &mut folders {
-        f.space = space;
-        s.saver.write(Write::Folder(f.clone()));
+    let folder = Folder {
+        id: root, name: name.trim().into(), space: to.space, parent: to.parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: old.color.clone(), columns: old.columns.clone(),
+        section: false, project: old.project.map(|_| Health::Unsaid), due, templates: false,
+    };
+    let mut made = Made { folder, folders, notes };
+    made.at(to.space);
+    made
+}
+
+impl Made {
+    /// Everything in it is in one space.
+    fn at(&mut self, space: crate::spaces::Id) {
+        self.folder.space = space;
+        for f in &mut self.folders { f.space = space }
+        for n in &mut self.notes { n.head.space = space }
     }
+}
+
+/// Makes the new one, and gives its folder and how many notes are in it.
+pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize) {
+    let mut new = make(s, w, &to);
+    let made = s.add_folder_as(new.folder.id, &to.name, to.parent, to.space);
+    new.at(s.folder(made).and_then(|f| f.space));
+    let Made { folder, folders, notes } = new;
+    s.change_folder(made, |f| (f.color, f.columns, f.project, f.due) = (folder.color, folder.columns, folder.project, folder.due));
+    for f in &folders { s.saver.write(Write::Folder(f.clone())) }
     s.folders.extend(folders);
-    for n in &mut notes { n.head.space = space }
     let count = notes.len();
     s.notes.splice(0..0, notes.iter().map(|n| n.head.clone()));
     s.saver.write(Write::Notes(notes));

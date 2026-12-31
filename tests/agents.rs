@@ -117,7 +117,7 @@ fn asked(p: &mut Page) {
 }
 
 /// The one about dashboards is read in tests/dashboards.rs.
-const READS: [&str; 12] = ["dashboards_guide", "notes_search", "notes_read", "notes_versions", "folders_list", "kanban_read", "calendar_read", "calendar_free", "tasks_read", "table_read", "people_read", "canvas_read"];
+const READS: [&str; 14] = ["projects_read", "templates_list", "dashboards_guide", "notes_search", "notes_read", "notes_versions", "folders_list", "kanban_read", "calendar_read", "calendar_free", "tasks_read", "table_read", "people_read", "canvas_read"];
 
 /// Something for every action that changes, on notes in Harbour Tower.
 fn changes() -> Vec<(&'static str, Value)> {
@@ -130,6 +130,9 @@ fn changes() -> Vec<(&'static str, Value)> {
         ("notes_pin", json!({"notes": ["Window supplier"]})),
         ("notes_trash", json!({"notes": ["Window supplier"]})),
         ("folders_create", json!({"name": "Lobby", "in": "Harbour Tower"})),
+        ("projects_set", json!({"folder": "Harbour Tower", "due": "2027-03-01"})),
+        ("projects_update", json!({"folder": "Harbour Tower", "status": "At risk", "text": "The frames are late.\n\n- A second quote is on its way"})),
+        ("templates_use", json!({"template": "Website launch", "name": "Site for the tower", "due": "2027-06-01"})),
         ("kanban_add", json!({"folder": "Harbour Tower", "column": "Review", "title": "Bins"})),
         ("kanban_move", json!({"notes": ["Lobby lighting", "Stair handrail"], "column": "Done"})),
         ("kanban_columns", json!({"folder": "Harbour Tower", "columns": ["Backlog", "Now", "Waiting", "Done"], "rename": {"In progress": "Now"}})),
@@ -160,7 +163,7 @@ fn everything(p: &mut Page) -> String {
     heads.sort();
     let words: Vec<String> = s.notes.iter().filter(|h| h.trashed.is_none()).map(|h| format!("{:x} {:?}", h.id, s.saver.hand().load(h.id).unwrap().into_iter().map(|r| (r.0.id, r.0.kind, r.0.text, r.0.marks)).collect::<Vec<_>>())).collect();
     let words: std::collections::BTreeSet<String> = words.into_iter().collect();
-    let folders: Vec<_> = s.folders.iter().map(|f| (f.id, f.name.clone(), f.columns.clone())).collect();
+    let folders: Vec<_> = s.folders.iter().map(|f| (f.id, f.name.clone(), f.columns.clone(), f.project, f.due)).collect();
     let things: Vec<_> = s.apps.canvas.all.iter().map(|c| (c.name.clone(), s.saver.hand().things(c.id).unwrap().iter().map(|t| t.write()).collect::<Vec<_>>())).collect();
     format!("{heads:#?}{words:#?}{folders:?}{things:?}")
 }
@@ -252,8 +255,9 @@ fn people_come_without_the_lines_that_are_off() {
 fn read_reads_and_changes_nothing() {
     let mut p = with(Level::Read);
     others(&mut p, Level::Read);
+    p.rt.update(|s, _| s.change_folder(TOWER, |f| f.project = Some(sandstone::project::Health::Fine)));
     let was = everything(&mut p);
-    for (t, a) in [("notes_read", json!({"notes": "Window supplier"})), ("notes_versions", json!({"note": "Window supplier"})), ("kanban_read", json!({"folder": "Harbour Tower"})), ("table_read", json!({"folder": "Harbour Tower", "status": "Review"})), ("canvas_read", json!({}))] {
+    for (t, a) in [("notes_read", json!({"notes": "Window supplier"})), ("notes_versions", json!({"note": "Window supplier"})), ("projects_read", json!({"folder": "Harbour Tower"})), ("templates_list", json!({})), ("kanban_read", json!({"folder": "Harbour Tower"})), ("table_read", json!({"folder": "Harbour Tower", "status": "Review"})), ("canvas_read", json!({}))] {
         ok(&mut p, t, a);
     }
     for (t, a) in changes() {
@@ -271,6 +275,7 @@ fn every_change_can_be_undone_and_done_again() {
     for (t, a) in changes() {
         let mut p = with(Level::Change);
         if t == "notes_people" { others(&mut p, Level::Change) }
+        if t == "projects_update" { p.rt.update(|s, _| s.change_folder(TOWER, |f| f.project = Some(sandstone::project::Health::Fine))) }
         let a = args(&mut p, &a);
         let was = everything(&mut p);
         let says = ok(&mut p, t, a);
@@ -837,4 +842,109 @@ fn it_plans_tasks_as_people_do() {
     assert_eq!(y, x);
     ok(&mut p, "notes_write", json!({"note": "Window supplier", "old": "- [ ] Clean all", "new": "- [x] Clean all"}));
     assert_eq!(plan(&mut p).1.day, Some(day + 2), "ticked in the words is ticked");
+}
+
+/// A project as an agent hears of it, without what it may not see.
+#[test]
+fn an_agent_reads_a_project() {
+    use sandstone::project::Health;
+    let mut p = with(Level::Read);
+    let e = no(&mut p, "projects_read", json!({"folder": "Harbour Tower"}));
+    assert!(e.contains("without a project page"), "{e}");
+    let today = p.rt.state.wall().day();
+    p.rt.update(move |s, _| {
+        s.change_folder(TOWER, |f| (f.project, f.due) = (Some(Health::Careful), Some(today + 30)));
+        s.add_folder("Secret bids", Some(TOWER));
+    });
+    let inside = p.rt.state.folders.iter().find(|f| f.name == "Secret bids").unwrap().id;
+    let (all, seen) = (ok(&mut p, "projects_read", json!({})), ok(&mut p, "projects_read", json!({"folder": "Harbour Tower"})));
+    assert!(all.starts_with("1 project\n- Studio / Harbour Tower [2]: At risk, due ") && all.contains("(30 days to go)"), "{all}");
+    assert!(seen.contains("At risk") && seen.contains("tasks and cards done") && seen.contains("Ask for the frame drawing") && seen.contains("(task "), "{seen}");
+    let count = |x: &str| x.split(" of ").nth(1).and_then(|x| x.split(' ').next()).unwrap().parse::<usize>().unwrap();
+    // A folder in it that is off changes no number and is in no list.
+    p.rt.update(move |s, _| {
+        let head = sandstone::store::Head { id: 0x77_01, title: "Lowest bid".into(), folder: Some(inside), date: Some(sandstone::when::Date { day: i64::from(today + 1), minute: None }), status: Some("todo".into()), ..Default::default() };
+        s.notes.push(head.clone());
+        let written = vec![(sandstone::doc::Data::new(sandstone::doc::Kind::Title, "Lowest bid"), 0.0), (sandstone::doc::Data::new(sandstone::doc::Kind::Todo { done: false, level: 0, plan: sandstone::plan::Plan::NONE }, "Open the envelope"), 1.0)];
+        s.saver.save(sandstone::store::Save { head, changes: sandstone::doc::Changes { written, removed: Vec::new() } });
+    });
+    let more = ok(&mut p, "projects_read", json!({"folder": "Harbour Tower"}));
+    assert_eq!(count(&more), count(&seen) + 2, "{more}");
+    assert!(more.contains("Lowest bid") && more.contains("Open the envelope"), "{more}");
+    level(&mut p, Spot::Folder(inside), Level::Off);
+    assert_eq!(ok(&mut p, "projects_read", json!({"folder": "Harbour Tower"})), seen);
+    level(&mut p, Spot::Folder(TOWER), Level::Off);
+    assert_eq!(ok(&mut p, "projects_read", json!({})), "0 projects");
+}
+
+#[test]
+fn an_agent_sets_up_a_project_and_says_how_it_goes() {
+    use sandstone::project::Health;
+    let mut p = with(Level::Change);
+    let tower = |p: &Page| p.rt.state.folder(TOWER).map(|f| (f.project, f.due)).unwrap();
+    let e = no(&mut p, "projects_update", json!({"folder": "Harbour Tower", "status": "On track", "text": "Fine"}));
+    assert!(e.contains("projects_set"), "{e}");
+    ok(&mut p, "projects_set", json!({"folder": "Harbour Tower"}));
+    assert_eq!(tower(&p), (Some(Health::Unsaid), None));
+    assert!(no(&mut p, "projects_set", json!({"folder": "Harbour Tower"})).starts_with("Nothing to do"));
+    assert!(no(&mut p, "projects_set", json!({"folder": "Harbour Tower", "due": "soonish"})).contains("isn't a day"));
+    ok(&mut p, "projects_set", json!({"folder": "Harbour Tower", "due": "2027-03-01"}));
+    assert_eq!(tower(&p).1.map(i64::from), sandstone::when::read_day("2027-03-01", 0));
+    for (status, text) in [("Fine", "x"), ("On track", " ")] { no(&mut p, "projects_update", json!({"folder": "Harbour Tower", "status": status, "text": text})); }
+    let says = ok(&mut p, "projects_update", json!({"folder": "Harbour Tower", "status": "blocked", "text": "No frames before March."}));
+    assert_eq!(tower(&p).0, Some(Health::Stuck));
+    let act = did(&p).id;
+    let read = ok(&mut p, "projects_read", json!({"folder": "Harbour Tower"}));
+    assert!(says.starts_with("Done. The update is ") && read.contains("Updates, the latest first (1)") && read.contains("Blocked: No frames before March."), "{says} {read}");
+    // What somebody says after it stays when the update is taken back.
+    p.rt.update(|s, _| s.change_folder(TOWER, |f| f.project = Some(Health::Fine)));
+    p.rt.update(move |s, _| sandstone::agents::take_back(s, act));
+    until(&mut p, |p| p.rt.state.agents.did.iter().any(|d| d.id == act && d.back == Back::Undone).then_some(()));
+    assert_eq!(tower(&p).0, Some(Health::Fine));
+    assert!(!ok(&mut p, "projects_read", json!({"folder": "Harbour Tower"})).contains("No frames"));
+    // Without a due date there is nothing to take off, and without the page the folder and its notes stay.
+    ok(&mut p, "projects_set", json!({"folder": "Harbour Tower", "due": ""}));
+    ok(&mut p, "projects_set", json!({"folder": "Harbour Tower", "page": false}));
+    assert_eq!(tower(&p), (None, None));
+    assert!(p.rt.state.notes.iter().any(|h| h.folder == Some(TOWER)));
+}
+
+#[test]
+fn an_agent_starts_from_a_template() {
+    let mut p = with(Level::Change);
+    let list = ok(&mut p, "templates_list", json!({}));
+    assert!(list.starts_with("For notes\n") && list.contains("\n- Meeting notes: ") && list.contains("\n\nFor projects\n") && list.contains("\n- Moving house: "), "{list}");
+    let today = p.rt.state.wall().day();
+    let end = "in 90 days".to_owned();
+    let says = ok(&mut p, "templates_use", json!({"template": "website launch", "in": "Harbour Tower", "due": end.as_str()}));
+    let f = p.rt.state.folders.iter().find(|f| f.name == "Website launch").unwrap().clone();
+    assert!(says.starts_with(&format!("Done. Website launch is {:x}, with ", f.id)), "{says}");
+    assert_eq!((f.parent, f.due), (Some(TOWER), Some(today + 90)));
+    let days: Vec<i64> = p.rt.state.notes.iter().filter(|h| h.folder == Some(f.id)).filter_map(|h| h.date).map(|d| d.day).collect();
+    assert!(!days.is_empty() && days.iter().all(|d| (i64::from(today)..=i64::from(today + 90)).contains(d)), "{days:?}");
+    let read = ok(&mut p, "projects_read", json!({"folder": "Website launch"}));
+    assert!(read.contains("90 days to go") && read.contains("Coming up"), "{read}");
+    // The same again is called something else. Without a due date nothing has a day.
+    ok(&mut p, "templates_use", json!({"template": "Website launch", "in": "Harbour Tower"}));
+    let two = p.rt.state.folders.iter().find(|f| f.name == "Website launch 2").unwrap().clone();
+    assert!(two.due.is_none() && p.rt.state.notes.iter().filter(|h| h.folder == Some(two.id)).all(|h| h.date.is_none()));
+    // A note, one that somebody saved, and what isn't there.
+    ok(&mut p, "templates_use", json!({"template": "Meeting notes", "name": "Monday with Ana", "in": "Harbour Tower"}));
+    assert_eq!(note(&p, "Monday with Ana").folder, Some(TOWER));
+    let supplier = note(&p, "Window supplier").id;
+    p.rt.update(move |s, tx| sandstone::templates::save_note(s, supplier, tx));
+    p.frames(2);
+    let list = ok(&mut p, "templates_list", json!({}));
+    let id = list.split("- Window supplier [").nth(1).and_then(|x| x.split(']').next()).unwrap_or_else(|| panic!("{list}")).to_owned();
+    ok(&mut p, "templates_use", json!({"template": id.as_str(), "name": "Door supplier"}));
+    assert_eq!(note(&p, "Door supplier").tags, note(&p, "Window supplier").tags);
+    for (a, says) in [(json!({"template": "Nothing"}), "templates_list"), (json!({"template": "Meeting notes", "due": "2027-01-01"}), "no due date"), (json!({"template": "Event", "due": "2020-01-01"}), "in the past")] {
+        let e = no(&mut p, "templates_use", a);
+        assert!(e.contains(says), "{e}");
+    }
+    // A template that is off isn't in the list and can't be named.
+    let folder = p.rt.state.folders.iter().find(|f| f.templates).unwrap().id;
+    level(&mut p, Spot::Folder(folder), Level::Off);
+    assert!(!ok(&mut p, "templates_list", json!({})).contains("Window supplier"));
+    assert_eq!(no(&mut p, "templates_use", json!({"template": id.as_str()})).replace(&id, "X"), no(&mut p, "templates_use", json!({"template": "abcdef"})).replace("abcdef", "X"));
 }

@@ -12,6 +12,7 @@ use crate::apps::{Place, canvas};
 use crate::apps::canvas::{Canvas, Thing};
 use crate::doc::{Data, Doc, Kind};
 use crate::library::{Undo, title};
+use crate::project::Health;
 use crate::stage::{self, Column, Stage};
 use crate::store::{self, Back, Folder, Given, Head, Save, Write};
 use crate::when::{self, Date};
@@ -117,6 +118,8 @@ pub enum Op {
     New { head: Box<Head>, blocks: Vec<Data> },
     Folder { folder: Folder, on: bool },
     Columns { folder: u64, was: Option<Vec<Column>>, now: Option<Vec<Column>> },
+    /// Whether a folder has a project page and how it goes, and the day it is due.
+    Project { folder: u64, was: (Option<Health>, Option<i32>), now: (Option<Health>, Option<i32>) },
     Canvas { canvas: Canvas, on: bool },
     /// Only things that came, changed or went.
     Things { canvas: u64, was: Vec<Thing>, now: Vec<Thing> },
@@ -262,6 +265,13 @@ pub fn apply(s: &mut App, ops: &[Op], mut rows: Rows, strict: bool, tx: &mut Tx)
                 s.sort_folders();
             }
             Op::Columns { folder, now, .. } => s.change_folder(*folder, |f| f.columns = now.clone()),
+            // What somebody chose since then stays.
+            Op::Project { folder, was, now } => match s.folder(*folder).map(|f| (f.project, f.due)) {
+                Some(x) if x == *was => s.change_folder(*folder, |f| (f.project, f.due) = *now),
+                Some(x) if x == *now => {}
+                _ if strict => return Err(Stale),
+                _ => left += 1,
+            },
             _ => {}
         }
     }
@@ -343,7 +353,7 @@ impl Op {
             Op::Folder { folder, .. } => fix(&mut folder.space),
             Op::Canvas { canvas, .. } => fix(&mut canvas.space),
             Op::New { head, .. } => fix(&mut head.space),
-            Op::Text { .. } | Op::Columns { .. } | Op::Things { .. } => {}
+            Op::Text { .. } | Op::Columns { .. } | Op::Project { .. } | Op::Things { .. } => {}
         }
         self
     }
@@ -360,6 +370,7 @@ impl Op {
             }
             Op::Folder { folder, on } => Op::Folder { folder, on: !on },
             Op::Columns { folder, was, now } => Op::Columns { folder, was: now, now: was },
+            Op::Project { folder, was, now } => Op::Project { folder, was: now, now: was },
             Op::Canvas { canvas, on } => Op::Canvas { canvas, on: !on },
             Op::Things { canvas, was, now } => Op::Things { canvas, was: now, now: was },
         }
@@ -483,6 +494,7 @@ fn get_things(v: Option<&Value>) -> Option<Vec<Thing>> {
 
 impl Op {
     fn write(&self) -> Value {
+        let project = |p: (Option<Health>, Option<i32>)| json!({ "is": p.0.map_or(Value::Null, |h| Value::from(h.write())), "due": p.1.map_or(Value::Null, |d| Value::from(i64::from(d))) });
         let columns = |c: &Option<Vec<Column>>| c.as_deref().map_or(Value::Null, |c| Value::from(stage::write(c)));
         match self {
             Op::Head { id, was, now } => json!({ "op": "head", "id": hex(*id), "was": was.write(), "now": now.write() }),
@@ -496,8 +508,10 @@ impl Op {
             // Never kept: it is turned into a note that goes to the Trash.
             Op::New { .. } => Value::Null,
             Op::Folder { folder: f, on } => json!({
-                "op": "folder", "on": *on, "id": hex(f.id), "name": f.name.as_str(), "space": f.space.map_or(Value::Null, hex), "parent": f.parent.map_or(Value::Null, hex), "pos": f.pos
+                "op": "folder", "on": *on, "id": hex(f.id), "name": f.name.as_str(), "space": f.space.map_or(Value::Null, hex), "parent": f.parent.map_or(Value::Null, hex), "pos": f.pos,
+                "columns": columns(&f.columns), "color": f.color.as_deref().map_or(Value::Null, Value::from), "project": project((f.project, f.due))
             }),
+            Op::Project { folder, was, now } => json!({ "op": "project", "id": hex(*folder), "was": project(*was), "now": project(*now) }),
             Op::Columns { folder, was, now } => json!({ "op": "columns", "id": hex(*folder), "was": columns(was), "now": columns(now) }),
             Op::Canvas { canvas: c, on } => json!({ "op": "canvas", "on": *on, "id": hex(c.id), "name": c.name.as_str(), "space": c.space.map_or(Value::Null, hex), "pos": c.pos }),
             Op::Things { canvas, was, now } => json!({ "op": "things", "id": hex(*canvas), "was": put_things(was), "now": put_things(now) }),
@@ -508,13 +522,15 @@ impl Op {
         let on = || v.get("on")?.as_bool();
         let pos = || v.get("pos").and_then(Value::as_f64);
         let columns = |k: &str| word(v, k).map(stage::read);
+        let project = |k: &str| v.get(k).map_or((None, None), |p| (word(p, "is").map(Health::read), p.get("due").and_then(Value::as_i64).and_then(|d| i32::try_from(d).ok())));
         let of = id(v, "id")?;
         Some(match word(v, "op")? {
             "head" => Op::Head { id: of, was: Fit::read(v.get("was")?)?, now: Fit::read(v.get("now")?)? },
             "text" => Op::Text { id: of, steps: v.get("steps")?.as_array()?.iter().map(|s| {
                 Some(Step { after: id(s, "after"), was: s.get("was").and_then(get_data), now: s.get("now").and_then(get_data) })
             }).collect::<Option<_>>()? },
-            "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: None, columns: None, section: false, project: None, due: None, templates: false } },
+            "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: word(v, "color").map(Into::into), columns: columns("columns"), section: false, project: project("project").0, due: project("project").1, templates: false } },
+            "project" => Op::Project { folder: of, was: project("was"), now: project("now") },
             "columns" => Op::Columns { folder: of, was: columns("was"), now: columns("now") },
             "canvas" => Op::Canvas { on: on()?, canvas: Canvas { id: of, name: word(v, "name")?.into(), space: id(v, "space"), pos: pos()? } },
             "things" => Op::Things { canvas: of, was: get_things(v.get("was"))?, now: get_things(v.get("now"))? },

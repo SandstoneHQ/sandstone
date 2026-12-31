@@ -178,9 +178,14 @@ pub(crate) fn settle(s: &mut App) {
 }
 
 pub fn facts(s: &App, folder: u64) -> Facts {
+    facts_of(s, folder, |_| true)
+}
+
+/// The same without the notes that somebody may not know of.
+pub(crate) fn facts_of(s: &App, folder: u64, seen: impl Fn(&Head) -> bool) -> Facts {
     let mut out = Facts { due: s.folder(folder).and_then(|f| f.due), ..Facts::default() };
     let today = s.wall().day();
-    let heads: HashMap<u64, &Head> = s.notes_in(Some(folder)).map(|h| (h.id, h)).collect();
+    let heads: HashMap<u64, &Head> = s.notes_in(Some(folder)).filter(|h| seen(h)).map(|h| (h.id, h)).collect();
     let guests: HashSet<i64> = s.folder(folder).into_iter().flat_map(|f| s.guests_of(folder, f.space, Some(folder))).map(|g| g.0.id).collect();
     let dates: Vec<(i32, u16, u64)> = heads.values().filter_map(|h| h.date.map(|d| {
         // What comes back is there with its next time, and what goes on for days until its last.
