@@ -480,7 +480,7 @@ pub fn forget(s: &mut App, tx: &mut Tx) {
     s.delete_for_good(Some(id), tx);
     // It was asked for by name, so there is no way back that keeps them a little longer.
     s.forget_going();
-    s.say(format!("{name} is forgotten"), None, tx);
+    s.say(format!("{name} is deleted"), None, tx);
 }
 
 pub fn forget_menu(s: &App, t: Theme, id: u64, g: &Going) -> Option<El> {
@@ -494,11 +494,11 @@ pub fn forget_menu(s: &App, t: Theme, id: u64, g: &Going) -> Option<El> {
     let rest = if n > 0 { "This can\u{2019}t be undone. A name that was only typed stays, and older versions of those notes still have it." } else { "This can\u{2019}t be undone. A name that was only typed stays." };
     let locked = (g.locked > 0).then(|| format!("{} can\u{2019}t be changed by you and will still name them.", if g.locked == 1 { "One more note".to_owned() } else { format!("{} more notes", g.locked) }));
     let say = |w: String| text(w).font(theme::UI).color(t.soft).w_full().wrap();
-    Some(sheet(t).w(320.0).px(16.0).py(16.0).gap(8.0).role("dialog").label(format!("Forget {name}"))
-        .child(text(format!("Forget {name}?")).font(theme::UI_PART_SMALL).color(t.ink).w_full().wrap())
+    Some(sheet(t).w(320.0).px(16.0).py(16.0).gap(8.0).role("dialog").label(format!("Delete {name} everywhere"))
+        .child(text(format!("Delete {name} everywhere?")).font(theme::UI_PART_SMALL).color(t.ink).w_full().wrap())
         .child(say(first)).children(locked.map(say)).child(say(rest.to_owned()))
-        .child(row().w_full().pt(8.0).gap(8.0).justify_end().child(ui::plain(t, "forget-no", "Keep").on_press(popup::close))
-            .child(ui::primary(t, "forget-yes", "Forget").fill(t.red).hover_fill(t.red.alpha(0.88)).label(format!("Forget {name}")).on_press(forget))))
+        .child(row().w_full().pt(8.0).gap(8.0).justify_end().child(ui::plain(t, "forget-no", "Cancel").on_press(popup::close))
+            .child(ui::primary(t, "forget-yes", "Delete").fill(t.red).hover_fill(t.red.alpha(0.88)).label(format!("Delete {name} everywhere")).on_press(forget))))
 }
 
 // Contacts from a file.

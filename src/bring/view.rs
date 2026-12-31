@@ -479,13 +479,13 @@ pub fn welcome(s: &App, t: Theme, win: (f32, f32)) -> El {
     let syncs = s.me().is_some_and(|m| m.spaces.iter().any(|x| x.open));
     let dark = s.sync.held.dark;
     let (title, words) = match s.me() {
-        _ if dark => ("Your notes are locked", "They are encrypted, and this device can\u{2019}t open them yet. Let it in from another device, or with your recovery key."),
+        _ if dark => ("Your notes are locked", "They are encrypted, and this device can\u{2019}t open them yet. Approve it on another device, or use your recovery key."),
         _ if s.arriving() => ("Getting your notes", "They show up here as they download. You can keep writing."),
         Some(_) if syncs && s.sync.away => ("You are offline", "Your notes download when you are online again. You can keep writing."),
         Some(_) if syncs => ("You are signed in", "What you write here syncs to your other devices."),
         Some(_) => ("You are signed in", "Your notes are saved on this device. With Plus they are on your other devices too."),
-        None if !s.can_sync() => ("Welcome to Sandstone", "Your notes are saved on this device. There is no account, and every app is free."),
-        None => ("Welcome to Sandstone", "Your notes are saved on this device. You can add an account later if you want them on another computer too."),
+        None if !s.can_sync() => ("Welcome to Sandstone", "Your notes are saved on this device. You don\u{2019}t need an account, and every app is free."),
+        None => ("Welcome to Sandstone", "Your notes are saved on this device. You can add an account later if you want them on your other devices too."),
     };
     let buttons = row().gap(10.0)
         .children(dark.then(|| big(ui::primary(t, "first-let-in", "Approve")).on_press(|s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Door, tx))))

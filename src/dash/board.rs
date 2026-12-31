@@ -108,7 +108,7 @@ fn address(l: &Line) -> Result<String, Wrong> {
     let u = l.raw.find(" //").or_else(|| l.raw.find("\t//")).map_or(l.raw.as_str(), |i| &l.raw[..i]).trim();
     // Its own computer is only for tests, and the part that asks refuses it otherwise.
     if !(u.starts_with("https://") || u.starts_with("http://127.0.0.1:")) || host(u).len() < 3 || host(u).contains(['{', '}', ' ']) {
-        return bad(l.at, "A web address that begins with https:// belongs here.");
+        return bad(l.at, "This needs an address that begins with https://.");
     }
     if host(u) != u.split_once("://").map_or("", |x| x.1).split(['/', '?', '#']).next().unwrap_or("") {
         return bad(l.at, "A name and password don\u{2019}t belong in an address. Sandstone asks for them and keeps them on your device.");

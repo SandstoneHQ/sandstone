@@ -243,6 +243,15 @@ impl Facts {
             None => "No due date".into(),
         }
     }
+
+    /// The same where nothing beside it says that it is due: "Due 3 days ago", and not only "3 days ago".
+    pub fn alone(&self, today: i32) -> String {
+        let said = self.left(today);
+        match self.due {
+            Some(d) if d - today < 2 && !self.is_late(today) => format!("Due {}", said.to_lowercase()),
+            _ => said,
+        }
+    }
 }
 
 /// "159 days to go".
@@ -439,7 +448,7 @@ pub fn strip(s: &App, t: Theme) -> Option<El> {
     let f = s.folder(id).filter(|f| t.phone && f.project.is_some())?;
     let x = facts(s, id);
     let h = f.project.unwrap_or(Health::Unsaid);
-    let said = if x.due.is_some() { x.left(s.wall().day()) } else { "Project page".to_owned() };
+    let said = if x.due.is_some() { x.alone(s.wall().day()) } else { "Project page".to_owned() };
     Some(el().w_full().px(20.0).pb(8.0).child(row().key("project-open").w_full().h(48.0).px(14.0).gap(9.0).items_center().radius(12.0).fill(t.wash).press_fill(t.chosen)
         .role("button").label(format!("About {}", f.name)).focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.visit(Page::Project(id), tx))
         .children((h != Health::Unsaid).then(|| dot(h.color(t), 9.0)))
@@ -500,7 +509,7 @@ pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
         let name = row().gap(9.0).items_center().min_w(0.0).child(icon(s.folder_icon(id), 17.0).color(s.tint(Some(id), t))).child(text(f.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate().shrink_by(0.0).max_w(if t.phone { 170.0 } else { 420.0f32.min(w - 440.0).max(120.0) }))
             .children(around.map(|a| text(a).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate()));
         let color = if x.is_late(today) { t.red } else if x.due.is_none_or(|d| d < today) { t.soft } else { t.ink };
-        let end = text(x.left(today)).font(if x.due.is_some() { theme::UI } else { theme::UI_SMALL }).color(color);
+        let end = text(x.alone(today)).font(if x.due.is_some() { theme::UI } else { theme::UI_SMALL }).color(color);
         let first = text(next.map_or("Nothing planned".into(), |(d, w)| if w.is_empty() { words(d, s) } else { format!("Next: {w}, {}", words(d, s)) })).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate();
         let late = (x.late_all > 0).then(|| text(format!("{} late", x.late_all)).font(if t.phone { theme::UI } else { theme::UI_SMALL }).color(t.red).shrink_by(0.0));
         let said = (h != Health::Unsaid).then(|| row().gap(7.0).items_center().child(dot(h.color(t), 8.0)).child(text(h.name()).font(theme::UI).color(t.ink)));

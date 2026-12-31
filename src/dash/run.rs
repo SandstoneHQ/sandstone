@@ -793,7 +793,7 @@ pub fn near(name: &str, have: &[&str], place: &str) -> String {
         _ if have.is_empty() => String::new(),
         _ => {
             let few: Vec<&str> = have.iter().copied().take(8).collect();
-            format!(" There is {}{}.", few.join(", "), if have.len() > 8 { " and more" } else { "" })
+            format!(" You can use {}{}.", few.join(", "), if have.len() > 8 { " and more" } else { "" })
         }
     };
     format!("There is no {name} {place}.{end}")

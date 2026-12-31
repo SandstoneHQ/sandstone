@@ -428,7 +428,7 @@ fn short(words: &'static str) -> &'static str {
 pub fn foot(s: &App, t: Theme) -> El {
     let st = state(s);
     let on = matches!(s.menu, Some(Menu::Sync { .. }));
-    row().key("sync-state").h(30.0).ml(-8.0).px(8.0).gap(8.0).min_w(0.0).shrink().items_center().radius(8.0).fill(if on { t.chosen } else { Color::TRANSPARENT }).hover_fill(if on { t.chosen } else { t.wash })
+    row().key("sync-state").h(30.0).ml(-8.0).px(8.0).gap(6.0).min_w(0.0).shrink().items_center().radius(8.0).fill(if on { t.chosen } else { Color::TRANSPARENT }).hover_fill(if on { t.chosen } else { t.wash })
         .role("button").label(st.words).expanded(on).focusable(true).focus_ring(2.0, -2.0, t.ink)
         .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Sync { at: At::Key("sync-state".into()) }, tx))
         .children(st.icon.map(|i| icon(i, 14.0).color(if st.wrong { t.red } else { t.soft })))

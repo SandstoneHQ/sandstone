@@ -137,6 +137,8 @@ fn shortened(rt: &rune::Runtime<App>) -> Vec<String> {
     static SAMPLE: &str = include_str!("../src/sample.rs");
     let all = rt.elements();
     let picture = |e: &ElementInfo| {
+        // Behind an open menu the sidebar is asleep, but still there to be read.
+        if e.path.starts_with("root/side") { return false }
         let (mut at, mut within) = (Some(e), false);
         while let Some(x) = at {
             // All behind a window or a menu is asleep, which says nothing about what is in it.
@@ -151,8 +153,8 @@ fn shortened(rt: &rune::Runtime<App>) -> Vec<String> {
         (words.contains(' ') && !SAMPLE.contains(words) && ours().contains(&format!("\"{words}\"")) && !e.path.contains("dash-head") && !words.starts_with("curl ") && {
             // Some may take two lines, which are never filled to the end.
             let lines = (e.text_size.map_or(1.0, |s| s[1]) / look.line_height).round().max(1.0);
-            wide(words, look) > if lines > 1.0 { e.rect[2] * lines * 0.92 } else { e.rect[2] + 1.0 }
-        }).then(|| format!("ends in dots {} {words:?} at {:.0?}, needs {:.0}", e.path, e.rect, wide(words, look)))
+            wide(words, look) > if lines > 1.0 { e.rect[2] * lines * 0.92 } else { e.rect[2] + 0.05 }
+        }).then(|| format!("ends in dots {} {words:?} at {:.0?}, needs {:.2}", e.path, e.rect, wide(words, look)))
     }).collect()
 }
 

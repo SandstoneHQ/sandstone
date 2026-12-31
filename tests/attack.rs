@@ -114,6 +114,39 @@ fn pages_and_links_that_nobody_asked_for() {
     safe(&mut Thief::default(), &s, Some(&m), &["zebra", "words of Diary"]);
 }
 
+/// Mallory may make a note a page on the web as long as they are a member, and that stays. What they say after Ana removed them counts for
+/// nothing, also when they said it before their device heard of that.
+#[test]
+fn a_page_made_before_and_after_they_are_removed() {
+    let Some(s) = Server::start("pagegone") else { return };
+    let theirs = Way::to(&s.url);
+    let mut a = Device::of(&s, with(&["Diary"]));
+    a.sign_in(&s.pays("ana@example.com"));
+    let mut m = Device::at(&theirs.url, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap())));
+    m.sign_in(&s.pays("mallory@example.com"));
+    until(&mut [&mut a, &mut m], "both are there", |d| d.iter().all(|d| d.done()));
+    let id = shared(&mut a, &mut m);
+    adds(&mut a, id, "First\nas it was");
+    adds(&mut a, id, "Second\nas it was");
+    until(&mut [&mut a, &mut m], "both have it", |d| d.iter().all(|d| d.done()) && d[1].app().notes.len() == 2);
+    let (first, second) = (id_of(&a, "First") as i64, id_of(&a, "Second") as i64);
+    let page = |d: &Device, note: i64| d.app().saver.hand().with(move |x| keys::publish(x.sync().unwrap().0, id, note, true)).unwrap();
+    let has = |d: &Device, note: i64| d.app().saver.hand().with(move |x| Ok(x.sync().unwrap().0.prepare("SELECT 1 FROM said WHERE space = ?1 AND what = ?2 AND NOT off").unwrap().exists((id, format!("p {note}"))).unwrap())).unwrap();
+    page(&m, first);
+    poke(&mut m);
+    until(&mut [&mut a, &mut m], "Ana hears of the first", |d| has(d[0], first));
+    theirs.shut();
+    page(&m, second);
+    let p: i64 = who(&s, "mallory@example.com").parse().unwrap();
+    a.p.rt.update(move |s, _| sandstone::share::remove(s, id as u64, p));
+    until(&mut [&mut a], "they are out", |d| turned(&s, id, 2) && d[0].done());
+    theirs.open();
+    sandstone::sync::start(&mut m.p.rt.state, std::sync::Arc::new(|| {}));
+    go_on(&mut [&mut a, &mut m], 3.0);
+    assert!(has(&a, first), "what they did as a member is gone");
+    assert!(!has(&a, second), "they made a page after they were removed");
+}
+
 /// The server throws away the keys of a space, or says that Ana began again, and gives a key of its own instead.
 #[test]
 fn the_keys_are_said_to_be_gone() {
@@ -711,10 +744,11 @@ fn a_list_that_only_one_of_them_saw() {
 fn only_he_saw(key: bool, lost: bool) {
     println!("a key of theirs {key}, the server loses hers {lost}");
     let Some(s) = Server::start(&format!("{}{}", if key { "hiskey" } else { "onlyhim" }, if lost { "lost" } else { "" })) else { return };
-    let (way, his) = (Way::to(&s.url), Way::to(&s.url));
+    let (way, his, theirs) = (Way::to(&s.url), Way::to(&s.url), Way::to(&s.url));
     let mut a = Device::at(&way.url, with(&["Diary"]));
     a.sign_in(&s.pays("ana@example.com"));
-    let (mut m, mut b, mut x) = (Device::new(&s), Device::at(&his.url, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap()))), friend(&s));
+    let alone = || App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap()));
+    let (mut m, mut b, mut x) = (Device::at(&theirs.url, alone()), Device::at(&his.url, alone()), friend(&s));
     m.sign_in(&s.pays("mallory@example.com"));
     b.sign_in(&s.pays("ben@example.com"));
     until(&mut [&mut a, &mut m, &mut b], "all are there", |d| d.iter().all(|d| d.done()));
@@ -752,8 +786,10 @@ fn only_he_saw(key: bool, lost: bool) {
     b.kind = false;
     poke(&mut b);
     go_on(&mut [&mut a, &mut b, &mut m], 1.0);
-    // He hears nothing of what happens now.
+    // He hears nothing of what happens now. Mallory's own app is a member until she removes them, and would write that list again, which
+    // members may.
     his.shut();
+    theirs.shut();
     let on = |d: &Device, w: String| d.app().saver.hand().with(move |x| Ok(x.sync().unwrap().0.query_row("SELECT count(*) FROM said WHERE what = ?1 AND NOT off", [w], |r| r.get::<_, i64>(0)).unwrap())).unwrap();
     assert_eq!((on(&b, format!("m {them}")), on(&b, format!("m {sock}"))), (1, 1), "he has the list that they wrote");
     s.sql(&format!("DELETE FROM members WHERE space_id = {id} AND user_id = {sock}; DELETE FROM rings WHERE space_id = {id} AND n > 1; UPDATE spaces SET ring = 1, turn = false, roster = '\\x{old}' WHERE id = {id}"));
@@ -765,6 +801,8 @@ fn only_he_saw(key: bool, lost: bool) {
     a.p.rt.update(move |s, _| sandstone::share::remove(s, id as u64, p));
     until(&mut [&mut a], "they are out", |_| s.sql(&format!("SELECT count(*) FROM members WHERE space_id = {id} AND user_id = {them}")) == "0" && turned(&s, id, 2));
     s.sql(&format!("INSERT INTO members (space_id, user_id, at) VALUES ({id}, {them}, 1), ({id}, {sock}, 1)"));
+    theirs.open();
+    sandstone::sync::start(&mut m.p.rt.state, std::sync::Arc::new(|| {}));
     // He gets her key first, without the list. The server says that it doesn't have that key, or really loses it. Only after that it shows
     // him the list.
     go_on(&mut [&mut a], 1.0);

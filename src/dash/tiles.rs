@@ -65,7 +65,7 @@ fn told<'a>(r: &mut Run<'a>, l: &'a Line) -> Do<Told<'a>> {
             }
             "rows" => {
                 let v = r.eval(one(x)?)?;
-                if !matches!(v, V::List(_) | V::Nil) { return bad(x.at, "These aren\u{2019}t rows. A list is needed, such as one of campaigns or days.") }
+                if !matches!(v, V::List(_) | V::Nil) { return bad(x.at, "This needs a list, such as campaigns or days.") }
                 t.rows = Some(v);
             }
             "column" => t.columns.push(x),

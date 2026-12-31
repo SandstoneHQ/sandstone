@@ -122,7 +122,7 @@ fn body(s: &App, t: Theme) -> El {
         .child(col().key("quick-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false })
             .child(el().w_full().px(20.0).py(18.0).child(field)))
         .child(ui::hair(t))
-        .child(row().w_full().h(50.0).pl(20.0).pr(9.0).gap(12.0).items_center()
+        .child(row().w_full().h(if t.phone { 60.0 } else { 50.0 }).pl(20.0).pr(9.0).gap(12.0).items_center()
             .child(text(to).font(theme::UI_SMALL).color(t.soft).grow(1.0).min_w(0.0).truncate())
             .child(ui::primary(t, "quick-save", "Save").opacity(if empty { 0.4 } else { 1.0 }).help("Save").help_keys(crate::keys::caps("mod+enter"))
                 .on_press(save)))

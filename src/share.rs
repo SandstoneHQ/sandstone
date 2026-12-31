@@ -478,7 +478,7 @@ fn others(s: &App, x: &Share, id: u64, t: Theme) -> Option<El> {
     let rows = all.into_iter().map(|p| {
         let email = p.email.clone();
         people::line(t, people::mark(s, p.id, 24.0), &p.name, &p.email).key(format!("other{:x}", p.id))
-            .child(ui::outline(t, "let-in", "Approve").key(format!("let-in{:x}", p.id)).h(t.tall(30.0)).label(format!("Approve {}", p.name)).opacity(if x.busy { 0.6 } else { 1.0 }).on_press(move |s: &mut App, tx: &mut Tx| if !at(s).is_some_and(|x| x.busy) { invite(s, &email, tx) }))
+            .child(ui::outline(t, "let-in", "Add").key(format!("let-in{:x}", p.id)).h(t.tall(30.0)).label(format!("Add {}", p.name)).opacity(if x.busy { 0.6 } else { 1.0 }).on_press(move |s: &mut App, tx: &mut Tx| if !at(s).is_some_and(|x| x.busy) { invite(s, &email, tx) }))
     }).collect::<Vec<_>>();
     Some(col().w_full().child(head(format!("Also in {}", around.name))).child(levels(t, "share-", x.level, |s, l| if let Some(x) = at(s) { x.level = l }))
         .children(x.wrong.clone().map(|w| text(w).font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert"))).child(col().w_full().pt(6.0).gap(if t.phone { 6.0 } else { 0.0 }).children(rows)))

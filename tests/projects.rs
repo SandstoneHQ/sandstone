@@ -358,11 +358,11 @@ fn a_project_has_a_due_date() {
     assert_eq!(p.rt.state.folder(id).unwrap().due, Some(today + 1));
     p.click("side-projects");
     settle(&mut p);
-    assert!(says(&p, "Tomorrow"));
+    assert!(says(&p, "Due tomorrow"));
     // It is late only while there is something to do.
     p.rt.update(move |s, _| { s.change_folder(id, |f| f.due = Some(today - 2)) });
     settle(&mut p);
-    assert!(says(&p, "2 days ago"));
+    assert!(says(&p, "Due 2 days ago"));
     p.rt.update(move |s, tx| sandstone::apps::tasks::add_from(s, "Buy the domain", Some(id), None, tx));
     settle(&mut p);
     settle(&mut p);

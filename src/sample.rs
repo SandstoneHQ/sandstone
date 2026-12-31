@@ -1831,7 +1831,7 @@ pub const SCENES: &[Scene] = &[
     ("light-dash-new", |s| { light(s); win(s, Win::fresh()) }),
     ("dark-dash-new", |s| { dark(s); win(s, Win::fresh()) }),
     ("light-dash-web", |s| { light(s); win(s, Win::asking(Kind2::Web, "https://api.example.com/stats", None, None)) }),
-    ("light-dash-web-wrong", |s| { light(s); win(s, Win::asking(Kind2::Web, "stats", None, Some("A web address that begins with https:// belongs here"))) }),
+    ("light-dash-web-wrong", |s| { light(s); win(s, Win::asking(Kind2::Web, "stats", None, Some("Type an address that begins with https://"))) }),
     ("light-dash-tools", |s| { light(s); win(s, Win::asking(Kind2::Mcp, "https://mcp.example.com/mcp", Some(tools()), None)) }),
     ("dark-dash-sign", |s| { dark(s); win(s, Win::asking(Kind2::Mcp, "https://mcp.example.com/mcp", None, None).signs()) }),
     ("light-dash-write", |s| { light(s); win(s, Win::writing(gallery::STARTS[0].source).show_look()) }),
