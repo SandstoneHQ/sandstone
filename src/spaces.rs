@@ -12,7 +12,7 @@ use crate::popup::{self, At, Menu, Naming};
 use crate::store::{Folder, Head, Write};
 use crate::theme::{self, Theme};
 use crate::sync::wire::Role;
-use crate::{badge, icons, menu, share, tags, unspace};
+use crate::{badge, icons, menu, share, tags, ui, unspace};
 use crate::ui::SoftEdge;
 
 /// `id` of a space as notes and folders have it. `None` is Personal.
@@ -353,7 +353,7 @@ pub fn switcher(s: &App, t: Theme) -> El {
 fn line(s: &App, t: Theme, i: usize, w: Within, name: &str) -> El {
     let on = s.within == w || s.spaces.is_empty();
     // On a phone there are no keys, and there are only ten.
-    let key = (!t.phone && i < 10 && !s.spaces.is_empty()).then(|| text(i.to_string()).font(theme::UI_SMALL).color(t.soft));
+    let key = (!t.phone && i < 10 && !s.spaces.is_empty()).then(|| ui::caps(t, &[i.to_string()]));
     let n = if let Within::Only(Some(id)) = w { s.others_in(Some(id)) } else { 0 };
     let many = (n > 0).then(|| text(format!("{} people", n + 1)).font(theme::UI_SMALL).color(t.soft));
     row().key(format!("in{i}")).w_full().h(t.row(32.0)).pl(if t.phone { 9.0 } else { 7.0 }).pr(9.0).gap(if t.phone { 14.0 } else { 8.0 }).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
@@ -389,7 +389,7 @@ pub fn menu(s: &App, t: Theme, at: &At) -> El {
         .child(popup::act("m-space", &icons::PLUS, "New space", t, move |s, tx| popup::name(s, Naming::NewSpace, b.clone(), tx)))
         .children(hint)
         .child(menu::line(t))
-        .child(popup::act("m-import", &icons::DOWN, "Import notes", t, |s, tx| crate::bring::open(s, tx)))
+        .child(popup::act("m-import", &icons::DOWNLOAD, "Import notes", t, |s, tx| crate::bring::open(s, tx)))
         .children(own.map(|id| col().w_full().child(menu::line(t)).child(if ours {
             popup::act("m-remove", &icons::TRASH, "Remove space", t, move |s, tx| unspace::ask(s, id, d.clone(), tx))
         } else {

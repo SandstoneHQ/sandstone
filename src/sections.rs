@@ -301,14 +301,14 @@ pub fn menu(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
     let all: Vec<u64> = s.sections.iter().filter(|y| y.space == space).map(|y| y.id).collect();
     let (first, last) = (all.first() == Some(&id), all.last() == Some(&id));
     let open = !s.closed.contains(&id);
-    let m = popup::list(t, &x.name).child(act("m-fold", if open { &icons::UP } else { &icons::DOWN }, if open { "Close" } else { "Open" }, t, move |s, _| s.close_section(id)));
+    let m = popup::list(t, &x.name).child(act("m-fold", if open { &icons::UP } else { &icons::DOWN }, if open { "Hide its folders" } else { "Show its folders" }, t, move |s, _| s.close_section(id)));
     if !s.may_change_folder(x) { return Some(m) }
-    Some(m.child(act("m-inside", &icons::NEWF, "New folder in it", t, move |s, tx| popup::name(s, Naming::New { parent: None, space, section: Some(id) }, a.clone(), tx)))
+    Some(m.child(act("m-inside", &icons::NEWF, "New folder here", t, move |s, tx| popup::name(s, Naming::New { parent: None, space, section: Some(id) }, a.clone(), tx)))
         .child(act("m-rename", &icons::PEN, "Rename", t, move |s, tx| popup::name(s, Naming::Section(id), b.clone(), tx)))
         .children((!first).then(|| act("m-up", &icons::RAISE, "Move up", t, move |s, _| { s.shift_section(id, false); })))
         .children((!last).then(|| act("m-down", &icons::LOWER, "Move down", t, move |s, _| { s.shift_section(id, true); })))
         .child(menu::line(t))
-        .child(act("m-remove", &icons::TRASH, "Remove, keep folders", t, move |s, tx| s.remove_section(id, tx))))
+        .child(act("m-remove", &icons::MINUS, "Remove, keep folders", t, move |s, tx| s.remove_section(id, tx))))
 }
 
 /// The sections a folder can go to, or all that are chosen.

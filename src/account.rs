@@ -666,8 +666,12 @@ fn settings(s: &App, a: &Account, t: Theme) -> El {
         let (id, now) = (d.id, when::now());
         let seen = if d.this { "This device".to_owned() } else { match when::group(d.seen, now, s.offset) { "Today" => "Used today".into(), "Yesterday" => "Used yesterday".into(), _ => format!("Last used {}", when::short(d.seen, now, s.offset)) } };
         row().w_full().min_h(40.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair)
-            .child(text(d.name.clone()).font(theme::UI).color(t.ink).shrink().min_w(0.0).truncate())
-            .child(text(seen).font(theme::UI_SMALL).color(t.soft).grow(1.0).min_w(0.0).truncate())
+            .child(if t.phone {
+                col().grow(1.0).min_w(0.0).py(6.0).child(text(d.name.clone()).font(theme::UI).color(t.ink).w_full().truncate()).child(ui::small(t, seen).w_full().truncate())
+            } else {
+                row().grow(1.0).min_w(0.0).gap(10.0).items_center().child(text(d.name.clone()).font(theme::UI).color(t.ink).shrink().min_w(0.0).truncate())
+                    .child(text(seen).font(theme::UI_SMALL).color(t.soft).grow(1.0).min_w(0.0).truncate())
+            })
             .children((!d.this).then(|| ui::plain(t, format!("device{id:x}"), "Sign out").on_press(move |s: &mut App, _: &mut Tx| leave_other(s, id))))
     });
     col().w_full().px(30.0).pt(30.0).pb(28.0)
@@ -710,8 +714,8 @@ fn emails(a: &Account, me: &Me, t: Theme) -> El {
     // A company reads what is sent to its addresses, also after somebody left.
     let alone = all.len() == 1 && me.spaces.iter().any(|x| x.role == Role::Member && x.paid && x.seen_as == me.email);
     let words = if alone { "Is this address from your company? Add your own and sign in with that, so your notes stay yours if you ever leave." }
-        else if all.len() > 1 { "In a space, people see only the address you are there with. Sign in with one that stays yours, not one of a company." }
-        else { "Work, a client, a club: add every address you have. All their spaces are in this one app then." };
+        else if all.len() > 1 { "People in a space see only the address you use there. Sign in with an address that you keep when you change jobs." }
+        else { "Do you have another address for work or a client? Add it, and the spaces shared with it are here too." };
     col().w_full().children(rows.collect::<Vec<_>>())
         .child(if t.phone { col().w_full().pt(12.0).gap(12.0).items_start() } else { row().w_full().pt(12.0).gap(14.0).items_center() }
             .child({

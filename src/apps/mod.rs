@@ -60,15 +60,15 @@ const NO_FILES: &str = "Never opens any";
 pub static ALL: [Info; 6] = [
     Info { id: Id::Kanban, key: "kanban", name: "Board", about: "Move notes across a board.", logo: &logos::KANBAN,
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Kanban, opens: "kanban_read", first: true },
-    Info { id: Id::Calendar, key: "calendar", name: "Calendar", about: "Every note and task with a day.", logo: &logos::CALENDAR,
+    Info { id: Id::Calendar, key: "calendar", name: "Calendar", about: "Events, and notes and tasks with a date.", logo: &logos::CALENDAR,
         notes: "Read and change dates on your notes", files: NO_FILES, net: Some("Only to calendars you add by their link"), part: Part::Calendar, opens: "calendar_read", first: true },
     Info { id: Id::Tasks, key: "tasks", name: "Tasks", about: "Checkboxes and cards that are to do, in one list.", logo: &logos::TASKS,
         notes: "Read and tick checklists in your notes", files: NO_FILES, net: None, part: Part::Tasks, opens: "tasks_read", first: true },
-    Info { id: Id::Table, key: "table", name: "Table", about: "Sort notes as rows.", logo: &logos::TABLE,
+    Info { id: Id::Table, key: "table", name: "Table", about: "See notes as rows and sort them.", logo: &logos::TABLE,
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Table, opens: "table_read", first: false },
     Info { id: Id::Canvas, key: "canvas", name: "Canvas", about: "Draw systems and ideas.", logo: &logos::CANVAS,
         notes: "Read notes you place on it", files: NO_FILES, net: None, part: Part::Canvas, opens: "canvas_read", first: false },
-    Info { id: Id::People, key: "people", name: "People", about: "Clients, florists, the plumber.", logo: &logos::PEOPLE,
+    Info { id: Id::People, key: "people", name: "People", about: "Phone numbers, emails and notes about people.", logo: &logos::PEOPLE,
         notes: "Read notes about people, and change their phone and email", files: "Opens a contacts file when you choose one", net: None, part: Part::People, opens: "people_read", first: true },
 ];
 

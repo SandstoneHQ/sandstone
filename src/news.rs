@@ -490,14 +490,14 @@ pub fn menu(s: &App, t: Theme, was: i64) -> El {
     let on = !s.news.off;
     // A phone stops an app that nobody uses, so there it is only promised for as long as that runs.
     let says = if t.phone { "Show pop-ups while Sandstone is open" } else { "Show pop-ups while I use other apps" };
-    let system = row().key("news-system").w_full().h(t.tall(44.0)).pl(20.0).pr(16.0).gap(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], t.hair).cursor(rune::Cursor::Pointer)
+    let system = row().key("news-system").w_full().min_h(t.tall(44.0)).py(4.0).pl(20.0).pr(16.0).gap(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], t.hair).cursor(rune::Cursor::Pointer)
         .role("switch").label(says).checked(on).focusable(true).focus_ring(2.0, -2.0, t.ink)
         .on_press(|s: &mut App| {
             s.news.off = !s.news.off;
             s.saver.write(Write::Setting("news", if s.news.off { "off" } else { "on" }.into()));
             if !s.news.off { crate::remind::allow(s) }
         })
-        .child(text(says).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).truncate()).child(ui::knob(t, on));
+        .child(text(says).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap()).child(ui::knob(t, on));
     menu::sheet(t).w(430.0).role("dialog").label("Notifications").child(top)
         .children(empty)
         .child(col().key("news-all").w_full().max_h(480.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full()

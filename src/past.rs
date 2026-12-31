@@ -194,7 +194,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         format!("Version from {}", if day.starts_with("Today") || day.starts_with("Yesterday") { day.to_lowercase() } else { day })
     });
     let about = match p.at {
-        at if at == n => "Move the slider left to see older versions",
+        at if at == n => "Slide left to see older versions",
         0 => "This is the oldest one",
         _ if p.new.is_empty() => "Nothing was added then",
         _ => "What was added then is green",

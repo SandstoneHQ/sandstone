@@ -89,6 +89,73 @@ fn spill(rt: &rune::Runtime<App>) -> Vec<String> {
     }).collect()
 }
 
+/// All of our own code but the notes of the sample.
+fn ours() -> &'static str {
+    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    fn read(dir: &std::path::Path, to: &mut String) {
+        for f in std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()) {
+            if f.is_dir() { read(&f, to) } else if f.extension().is_some_and(|x| x == "rs") && !f.ends_with("sample.rs") { to.push_str(&std::fs::read_to_string(&f).unwrap()) }
+        }
+    }
+    ALL.get_or_init(|| {
+        let mut all = String::new();
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for d in ["src", "kit/examples"] { read(&here.join(d), &mut all) }
+        all.replace("\\u{2019}", "\u{2019}")
+    })
+}
+
+type Look = (String, [u32; 3], bool);
+
+/// How wide words are as a whole. Of shortened ones the app only knows how wide the short ones are.
+fn wide(words: &str, look: &rune::ResolvedTextStyle) -> f32 {
+    thread_local! {
+        static KNOWN: std::cell::RefCell<std::collections::HashMap<Look, f32>> = std::cell::RefCell::default();
+    }
+    struct One(String, rune::TextStyle);
+    let mono = look.family.as_ref().is_some_and(|f| f.contains("Mono"));
+    let key = (words.to_owned(), [look.size, look.weight, look.tracking].map(f32::to_bits), mono);
+    if let Some(w) = KNOWN.with_borrow(|k| k.get(&key).copied()) { return w }
+    let font = rune::TextStyle::new(look.size, look.weight).tracking(look.tracking);
+    let one = One(words.to_owned(), if mono { font.mono() } else { font });
+    let spec = rune::AppSpec {
+        fonts: sandstone::FONTS,
+        families: sandstone::app::spec(sample::app).families,
+        ..rune::AppSpec::new("Words", (4000.0, 100.0), || One(String::new(), rune::TextStyle::new(14.0, 400.0)), |s: &One, _| rune::row().child(rune::text(s.0.clone()).font(s.1)))
+    };
+    let mut rt = rune::App::new(spec).init(move || one).headless_runtime((4000.0, 100.0), rune::Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    let w = rt.elements().iter().find_map(|e| e.text_size).map_or(0.0, |s| s[0]);
+    KNOWN.with_borrow_mut(|k| k.insert(key, w));
+    w
+}
+
+/// Words of ours that end in three dots because their place is too narrow. Only what people wrote may do that, and what is in the
+/// small pictures of apps and dashboards, which nobody can press. The command to copy is one long line, and a dashboard is called
+/// what somebody called it.
+fn shortened(rt: &rune::Runtime<App>) -> Vec<String> {
+    static SAMPLE: &str = include_str!("../src/sample.rs");
+    let all = rt.elements();
+    let picture = |e: &ElementInfo| {
+        let (mut at, mut within) = (Some(e), false);
+        while let Some(x) = at {
+            // All behind a window or a menu is asleep, which says nothing about what is in it.
+            if x.inert && !within { return true }
+            within |= matches!(x.role, "dialog" | "menu");
+            at = x.parent.and_then(|i| all.get(i));
+        }
+        false
+    };
+    all.iter().filter(|e| seen(e) && !picture(e) && e.truncate).filter_map(|e| {
+        let (words, look) = (e.text.as_deref()?, e.text_style.as_ref()?);
+        (words.contains(' ') && !SAMPLE.contains(words) && ours().contains(&format!("\"{words}\"")) && !e.path.contains("dash-head") && !words.starts_with("curl ") && {
+            // Some may take two lines, which are never filled to the end.
+            let lines = (e.text_size.map_or(1.0, |s| s[1]) / look.line_height).round().max(1.0);
+            wide(words, look) > if lines > 1.0 { e.rect[2] * lines * 0.92 } else { e.rect[2] + 1.0 }
+        }).then(|| format!("ends in dots {} {words:?} at {:.0?}, needs {:.0}", e.path, e.rect, wide(words, look)))
+    }).collect()
+}
+
 const PRESSED: &[&str] = &["button", "checkbox", "switch", "radio", "textbox", "menuitem", "link", "tab", "option", "slider", "combobox"];
 
 /// What somebody who can't see the screen would only hear as "button". The name of a field for a secret is kept back by Rune.
@@ -137,7 +204,7 @@ fn sweep(sizes: &[(f32, f32)], phone: bool, system: bool, long: bool) -> Vec<Str
                         }
                     }
                     assert_eq!(rt.state.phone.get(), phone, "{size:?}");
-                    bad.extend(cut(&rt, *size, kept).into_iter().chain(spill(&rt)).chain(nameless(&rt)).chain(if phone { small(&rt) } else { Vec::new() }).map(|c| format!("{name} {:.0}: {c}", size.0)));
+                    bad.extend(cut(&rt, *size, kept).into_iter().chain(spill(&rt)).chain(nameless(&rt)).chain(if phone { small(&rt) } else { Vec::new() }).chain(if long { Vec::new() } else { shortened(&rt) }).map(|c| format!("{name} {:.0}: {c}", size.0)));
                 }
             }
             bad

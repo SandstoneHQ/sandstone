@@ -98,7 +98,7 @@ pub static ALL: &[Action] = &[
     new(Everywhere, "go_themes", "Themes", "g h", "", Some(&icons::PALETTE), |s, tx| yes(looks::open(s, tx))),
     new(Everywhere, "go_apps", "All apps", "g p", "", Some(&icons::APPS), |s, tx| yes(s.visit(Page::Apps, tx))),
     new(Everywhere, "go_agents", "Agents", "g e", "", Some(&icons::PLUG), |s, tx| yes(agents::open(s, agents::Tab::Who, tx))),
-    new(Everywhere, "go_ask", "Answer an agent that asks", "g y", "", None, |s, tx| !s.agents.asks.is_empty() && yes(tx.focus("ask-yes", true))),
+    new(Everywhere, "go_ask", "Answer an agent", "g y", "", None, |s, tx| !s.agents.asks.is_empty() && yes(tx.focus("ask-yes", true))),
     new(Everywhere, "go_account", "Account", "", "", Some(&icons::USER), |s, tx| s.can_sync() && yes(account::open(s, tx))),
     new(Everywhere, "go_panels", "Show or hide sidebars", "mod+\\", "", Some(&icons::PANEL), |s, _| s.web.is_none() && yes(s.next_panels())),
     over(new(Everywhere, "go_keys", "Keyboard shortcuts", "mod+/", "?", Some(&icons::KEYS), shortcuts::toggle)),
@@ -155,7 +155,7 @@ pub static ALL: &[Action] = &[
     new(Notes, "notes_share", "Share", "shift+s", "", Some(&icons::SHARE), share::open_here),
     new(Notes, "notes_comment", "Comment", "shift+c", "mod+alt+m", Some(&icons::COMMENT), remarks::start),
     over(new(Notes, "notes_task", "Who, when and how often", "mod+shift+d", "", Some(&icons::CALENDAR), planned::open_here)),
-    new(Notes, "notes_import", "Import notes", "", "", Some(&icons::DOWN), |s, tx| yes(bring::open(s, tx))),
+    new(Notes, "notes_import", "Import notes", "", "", Some(&icons::DOWNLOAD), |s, tx| yes(bring::open(s, tx))),
     new(Notes, "notes_export", "Export all notes", "", "", Some(&icons::UPLOAD), |s, tx| yes(export::open(s, tx))),
     new(Folders, "folders_create", "New folder", "shift+f", "", Some(&icons::NEWF), |s, tx| {
         let at = At::Key(button(s).into());
@@ -230,7 +230,7 @@ pub static ALL: &[Action] = &[
 ];
 
 /// What an app can make from everywhere, while it is there.
-const MAKES: [&str; 4] = ["task_create", "event_create", "card_create", "person_create"];
+pub const MAKES: [&str; 4] = ["task_create", "event_create", "card_create", "person_create"];
 
 /// What the Calendar can do from everywhere, while it is there.
 const DATES: [&str; 3] = ["calendar_set", "calendar_others", "calendar_ours"];

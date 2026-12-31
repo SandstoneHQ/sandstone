@@ -324,7 +324,7 @@ impl Habits {
         let map = layer(step * weeks as f32 - 3.0, 20.0 + step * 7.0 - 3.0, on).width(step * weeks as f32 - 3.0).label("Every day of the last months");
         let chip = |words: &str, on: bool, what: String, color: &str| row([dot(4.0).color(color), text(words).size(13.0).weight(if on { 650 } else { 500 }).lines(1)]).gap(7.0).least(32.0).pads(0.0, 11.0).radius(16.0).fill(if on { "line" } else { "wash" }).label(format!("{words}{}", if on { ", chosen" } else { "" })).key(what.clone()).on(what);
         let chips = row([chip("All", one.is_none(), "year".into(), "green")].into_iter().chain(self.all.iter().map(|h| chip(&h.name, one == Some(h), format!("year {}", h.id), &h.color)))).gap(6.0).wrap();
-        let number = |n: String, words: &str, tip: &str| column([text(n).size(24.0).weight(700), small(words)]).gap(1.0).pads(14.0, 16.0).radius(14.0).fill("wash").width(if w < 600.0 { 130.0 } else { 150.0 }).grow(1.0).when(!tip.is_empty(), |p| p.tip(tip));
+        let number = |n: String, words: &str, tip: &str| column([text(n).size(24.0).weight(700), small(words).wrap()]).gap(1.0).pads(14.0, 16.0).radius(14.0).fill("wash").width(if w < 600.0 { 130.0 } else { 150.0 }).grow(1.0).when(!tip.is_empty(), |p| p.tip(tip));
         let month = |h: &Habit| self.days.range(today - 29..=today).filter(|d| d.1.contains(&h.id)).count() as i32;
         let numbers = match one {
             Some(h) => [
@@ -337,11 +337,11 @@ impl Habits {
                 let best = self.all.iter().map(|h| (self.row(today, h), h)).filter(|x| x.1.week == 7).max_by_key(|x| x.0);
                 [
                     number(format!("{strong}%"), "done lately", "The last weeks count the most, so one missed day takes only a little"), number(many((0..30).filter(|i| whole(today - *i)).count() as i32, "day", "days"), "everything done, in 30 days", ""),
-                    number(many(best.map_or(0, |b| b.0), "day", "days"), "most in a row now", ""), number(self.all.iter().map(month).sum::<i32>().to_string(), "times in 30 days", ""),
+                    number(many(best.map_or(0, |b| b.0), "day", "days"), "in a row now", ""), number(self.all.iter().map(month).sum::<i32>().to_string(), "times in 30 days", ""),
                 ]
             }
         };
-        column([title("Your year"), chips, map, row(numbers).gap(10.0).wrap()]).gap(16.0)
+        column([title("Your year"), chips, map, row(numbers).gap(10.0).across("stretch").wrap()]).gap(16.0)
     }
 
     /// In a note there is less room, so each habit is a line with the last days.
@@ -367,12 +367,12 @@ impl Habits {
 
     fn begin(&self, app: &App) -> Piece {
         let (block, reads) = (app.block().is_some(), app.block_reads_only());
-        let words = column([text("What do you want to do every day?").size(if block { 16.0 } else { 26.0 }).weight(700).wrap(), small("Pick one or two to begin with. Small is good.").wrap()]).gap(4.0);
+        let words = column([text("What do you want to do every day?").size(if block { 16.0 } else { 26.0 }).weight(700).wrap(), small("Pick one or two to begin with.").wrap()]).gap(4.0);
         if reads { return words.pad(14.0) }
         let some = row(FIRST.iter().enumerate().map(|(i, f)| {
             let often = if f.4 > 1 { format!("{} times a day", f.4) } else if f.3 < 7 { format!("{} times a week", f.3) } else { "Every day".into() };
             row([row([icon(f.1).size(22.0).color(f.2)]).align("center").width(46.0).height(46.0).radius(23.0).fill(&pale(f.2, 16)), column([text(f.0).size(15.0).weight(600).lines(1), small(often)]).gap(1.0).grow(1.0), icon("plus").size(17.0)])
-                .gap(13.0).pads(13.0, 14.0).radius(16.0).fill("wash").width(220.0).grow(1.0).key(format!("first{i}")).label(format!("Add {}", f.0)).on(format!("first {i}"))
+                .gap(13.0).pads(13.0, 14.0).radius(16.0).fill("wash").width(232.0).grow(1.0).key(format!("first{i}")).label(format!("Add {}", f.0)).on(format!("first {i}"))
         })).gap(10.0).wrap();
         column([words, some, row([button("Something else").on("new")])]).gap(20.0).pad(if block { 14.0 } else { 4.0 })
     }

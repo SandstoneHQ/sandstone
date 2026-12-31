@@ -305,7 +305,7 @@ fn does(r: crate::menu::Row, f: impl Fn(&mut App, &mut Tx) + 'static) -> El {
 }
 
 pub fn list(t: Theme, label: &str) -> El {
-    sheet(t).min_w(200.0).role("menu").label(label.to_owned()).focus_group()
+    sheet(t).min_w(212.0).role("menu").label(label.to_owned()).focus_group()
 }
 
 fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
@@ -385,7 +385,7 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         .children((s.has_app(apps::Id::Canvas) && !aside).then(|| act("m-canvas", &icons::CANVAS, "New canvas", t, move |s, tx| apps::canvas::place::ask(s, inside, Some(id), g.clone(), tx))))
         .children((!aside).then(|| crate::project::folder_row(s, t, id)))
         .children((aside && !f.templates).then(|| act("m-from", &icons::TEMPLATE, "New project from this", t, move |s, tx| crate::templates::from_folder(s, id, tx))))
-        .children((full && !aside).then(|| act("m-starter", &icons::COPY, "Start a new one from this", t, move |s, tx| crate::starter::open(s, id, tx))))
+        .children((full && !aside).then(|| act("m-starter", &icons::COPY, "New from this folder", t, move |s, tx| crate::starter::open(s, id, tx))))
         .children((full && !aside).then(|| act("m-template", &icons::TEMPLATE, "Save as template", t, move |s, tx| crate::templates::save_folder(s, id, tx))))
         .child(act("m-rename", &icons::PEN, "Rename", t, move |s, tx| name_folder(s, Some(id), None, b.clone(), tx)))
         .children(removes.then(|| act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| open(s, Menu::Sections { ids: vec![id], at: d.clone() }, tx))))
@@ -394,7 +394,7 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         .child(dots(t, f.color.as_deref(), true, move |s, c| s.change_folder(id, |f| f.color = c.map(str::to_owned))))))
         .children((may && removes).then(|| col().w_full().child(line(t))
             .child(act("m-several", &icons::CHECK, "Choose several", t, move |s, _| s.picks = crate::picks::Picks { ids: vec![id], each: true, ..Default::default() }))
-            .children((full && !private).then(|| act("m-remove", &icons::UP, "Remove, keep notes", t, move |s, tx| s.remove_folder(id, tx))))
+            .children((full && !private).then(|| act("m-remove", &icons::MINUS, "Remove, keep notes", t, move |s, tx| s.remove_folder(id, tx))))
             .child(act("m-delete", &icons::TRASH, crate::picks::with(s, &[id]), t, move |s, tx| s.remove_folders(&[id], true, tx))))))
 }
 

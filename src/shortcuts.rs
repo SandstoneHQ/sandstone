@@ -243,8 +243,8 @@ fn line(s: &App, w: &Shortcuts, t: Theme, a: &'static Action, small: bool, found
         end = end.child(quiet(said.clone()));
     }
     let id = a.id;
-    row().key(format!("key-{id}")).w_full().h(38.0).px(10.0).gap(12.0).items_center().radius(8.0).hover_fill(t.wash)
-        .role("button").label(format!("{}, {said}", a.name)).focusable(true).focus_ring(2.0, -1.0, t.ink)
+    row().key(format!("key-{id}")).w_full().min_h(38.0).px(10.0).py(4.0).gap(12.0).items_center().radius(8.0).hover_fill(t.wash)
+        .role("button").label(format!("{}{}, {said}", a.name, if actions::MAKES.contains(&id) { " from anywhere" } else { "" })).focusable(true).focus_ring(2.0, -1.0, t.ink)
         .border(2.0, if waits.is_some() { t.ink } else { rune::Color::TRANSPARENT })
         .on_press(move |s: &mut App, tx: &mut Tx| {
             let Some(w) = state(s) else { return };
@@ -252,13 +252,14 @@ fn line(s: &App, w: &Shortcuts, t: Theme, a: &'static Action, small: bool, found
             tx.focus(format!("key-{id}"), false);
         })
         .child(row().grow(1.0).min_w(0.0).gap(8.0).items_center()
-            .child(text(a.name).font(theme::UI).color(t.ink).truncate())
-            .children(found.then(|| quiet(name_of(a.part).into()))))
+            .child(text(a.name).font(theme::UI).color(t.ink).shrink().min_w(0.0).wrap())
+            // An app has one of its own for a new one, which only works in that app.
+            .children(if actions::MAKES.contains(&id) { Some(quiet("from anywhere".into())) } else { found.then(|| quiet(name_of(a.part).into())) }))
         .child(end)
 }
 
 /// One that can't be changed.
 fn plain(t: Theme, name: &str, keys: &str) -> El {
-    row().w_full().h(38.0).px(10.0).gap(12.0).items_center().child(text(name.to_owned()).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).truncate())
+    row().w_full().min_h(38.0).px(10.0).py(4.0).gap(12.0).items_center().child(text(name.to_owned()).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap())
         .child(row().gap(10.0).children(keys.split("  ").map(|k| ui::caps(t, &keys::caps(k)))))
 }

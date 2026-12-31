@@ -164,7 +164,7 @@ fn the_slider_goes_through_them() {
     look(&mut p);
     assert_eq!(words(&p), NOW);
     assert!(!on_screen(&p, "past-restore"), "this is the current one");
-    assert!(says(&p, "The note as it is now") && says(&p, "Move the slider left to see older versions"));
+    assert!(says(&p, "The note as it is now") && says(&p, "Slide left to see older versions"));
     p.key(Key::Left);
     settle(&mut p);
     assert_eq!(words(&p), ["Roof", "It leaks by the stair.", "Call Vesna."]);

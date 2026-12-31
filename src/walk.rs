@@ -394,7 +394,7 @@ pub fn next_view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let one = |(a, k): &(&'static actions::Action, String)| {
         let run = a.run;
         let name = a.name.strip_prefix("Go to ").unwrap_or(a.name);
-        row().key(format!("next-{}", a.id)).h(32.0).pl(8.0).pr(if wide.is_some() { 2.0 } else { 12.0 }).gap(10.0).items_center().radius(8.0).hover_fill(t.wash)
+        row().key(format!("next-{}", a.id)).h(32.0).pl(8.0).pr(if wide.is_some() { 2.0 } else { 12.0 }).gap(if wide.is_some() { 5.0 } else { 10.0 }).items_center().radius(8.0).hover_fill(t.wash)
             .role("button").label(name).preserve_focus_on_press(true)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 s.seq = None;

@@ -1346,3 +1346,20 @@ fn an_icon_is_found_in_its_group_and_put_there() {
     key_of(&mut p, Key::Enter);
     assert!(matches!(&things(&p)[0].what, What::Shape { key, name, .. } if key == "icon-coffee" && name == "Coffee"), "{:?}", things(&p));
 }
+
+#[test]
+fn icons_stand_in_columns_also_in_the_last_line() {
+    let mut p = page(sample::work());
+    p.rt = sized(sample::work(), (390.0, 844.0));
+    p.rt.state.phone.set(true);
+    p.rt.update(|s, _| sandstone::phone::begin(s));
+    shows(&mut p, 901);
+    p.wait(0.8);
+    p.click(&part("tool shape"));
+    rest(&mut p);
+    let of: Vec<[f32; 4]> = p.rt.elements().iter().filter(|e| !e.exiting && e.key.as_ref().is_some_and(|k| k.contains(":used "))).map(|e| e.rect).collect();
+    assert_eq!(of.len(), 9, "nine are used on this canvas");
+    let (first, last) = (of[0], of[8]);
+    assert!(last[1] > of[7][1] + 10.0, "the last one is alone in its line: {of:?}");
+    assert!((first[0] - last[0]).abs() < 1.0 && (first[2] - last[2]).abs() < 1.0, "it is under the first one: {first:?} {last:?}");
+}

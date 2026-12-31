@@ -4,7 +4,7 @@
   "version": "0.9.0",
   "kit": 1,
   "by": "Sandstone",
-  "about": "Every note and task with a day.",
+  "about": "Events, and notes and tasks with a date.",
   "icon": "calendar",
   "color": "#d6453d",
   "page": true,

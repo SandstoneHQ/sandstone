@@ -358,6 +358,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | EDGE-12 | A hand over what can be pressed | Every screen and window there is, with the mouse over each button, row, box and link | The cursor is a pointing hand | `whole::a_hand_over_what_can_be_pressed` |
 | EDGE-13 | What lights up can be pressed | Every screen and window there is, with the mouse over all of the words | Whatever changes its colour under the mouse does something when it is pressed there | `whole::a_press_anywhere_on_what_lights_up` |
 | EDGE-14 | The open app in a low window | A window that isn’t high enough for all of the sidebar. Open People, Board and Table from the search, then Today | Each one’s row is brought into sight, whole. Where there is more, the edge is soft | `apps::the_open_app_is_in_sight_in_the_sidebar` |
+| EDGE-15 | Our own words are never shortened | Every screen and window there is, at every size of the sweep | No menu, button, title or line of ours ends in three dots. Only names and notes that people wrote may | `whole::in_a_window` `whole::on_a_phone` `whole::beside_the_time_on_a_tablet` |
 
 ## Quick note
 
@@ -808,6 +809,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CV-42 | A folder with a canvas is deleted | Delete the folder, then the one around it, and undo each. Move the folder to another space and undo that | The canvas is never lost: it goes to the folder around it or to none, and the message says so. It goes to the other space with its folder | `canvas::a_canvas_stays_when_its_folder_is_deleted` |
 | CV-43 | A copy of a folder with a canvas | Start a new one from a folder with a canvas that has one of its notes on it, then undo | The copy has a canvas of its own, with the new note on it. Undone, both are gone | `canvas::a_canvas_is_copied_with_its_folder` |
 | CV-44 | Folders in Canvas itself | Make a new canvas while one in a folder is open, look at the list at the top left, and press Move to folder there. Open the page of a project that has canvases | The new one is in the same folder. The list has the names of the folders. The page of the project shows its canvases, and a press opens one | `canvas::the_page_of_canvas_knows_folders` |
+| CV-45 | Icons in columns | Open Shape on a phone, on a canvas with nine icons | They stand in columns, and the last one, alone in its line, is under the first | `canvas::icons_stand_in_columns_also_in_the_last_line` |
 | NB-01 | Put a board in a note | In a note of a folder, write / board and press Enter. Write on | The board of that folder, and the words go on under it. Undo takes it out | `inset::slash_puts_a_board_of_the_folder_in_the_note` |
 | NB-02 | Find the three blocks | / and cards, month or diagram | Board, Calendar and Canvas | `inset::slash_finds_each_of_the_three_by_other_words` |
 | NB-03 | A board after words | /kanban at the end of a line | The line stays and the board is under it | `inset::a_board_goes_under_a_line_that_has_words` |

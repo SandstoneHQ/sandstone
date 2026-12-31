@@ -367,7 +367,8 @@ impl Page {
                 let mut used: Vec<&(String, String)> = Vec::new();
                 for t in &self.things { if let Kind::Shape(k) = &t.is && let Some(s) = self.signs.iter().find(|s| s.0 == *k) && !used.contains(&s) && used.len() < 9 { used.push(s) } }
                 let tile = |place: &str, (k, n): &(String, String)| column([sign(k).size(26.0), text(n).size(13.0).lines(1)]).gap(8.0).across("center").align("center").width(84.0).grow(1.0).height(78.0).radius(8.0).label(n).key(format!("{place} {k}")).on(format!("sign {k}"));
-                let grid = |place: &str, all: Vec<&(String, String)>| row(all.into_iter().map(|s| tile(place, s)).collect::<Vec<_>>()).gap(4.0).wrap();
+                // The empty ones at the end keep the last line at the left, in columns with the others.
+                let grid = |place: &str, all: Vec<&(String, String)>| row(all.into_iter().map(|s| tile(place, s)).chain((0..6).map(|_| row([]).width(84.0).grow(1.0).height(0.0))).collect::<Vec<_>>()).gap(4.0).wrap();
                 let all = if self.signs.is_empty() { vec![small(format!("Nothing called \u{201c}{}\u{201d}", self.typed)).wrap(), button("Add it as a plain box").on("first")] } else if used.is_empty() || !self.typed.is_empty() { vec![grid("shape", self.signs.iter().collect())] } else { vec![small("On this canvas"), grid("used", used), small("All"), grid("shape", self.signs.iter().collect())] };
                 let most = (self.signs.len() >= 240).then(|| small("There are more. Search to find them.").wrap());
                 let all = all.into_iter().chain(most).collect::<Vec<_>>();

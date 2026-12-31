@@ -137,9 +137,9 @@ fn another_address_signs_in() {
     click(&mut b, "email-more1");
     click(&mut b, "email-opens");
     until(&mut [&mut b], "it does now", |d| d[0].app().me().unwrap().email == "private@example.com");
-    b.p.frames(3);
+    // The news of it can be here before the answer to the button is.
+    until(&mut [&mut b], "it says so", |d| d[0].says("You sign in with private@example.com now"));
     assert_eq!(emails(&b), ["private@example.com", "bo@studio.example"]);
-    assert!(b.says("You sign in with private@example.com now"));
     assert_eq!(s.sql("SELECT email FROM users"), "private@example.com");
     // The other one can go now, because Bo is nowhere with it.
     click(&mut b, "email-more1");
