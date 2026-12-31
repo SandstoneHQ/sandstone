@@ -328,3 +328,26 @@ pub const UI_PART: TextStyle = style(17.0, 700.0, 1.3, -0.012);
 pub const UI_PART_SMALL: TextStyle = style(15.0, 600.0, 20.0 / 15.0, -0.01);
 pub const UI_PAGE: TextStyle = style(23.0, 700.0, 1.2, -0.02);
 pub const UI_LINE: TextStyle = style(15.0, 420.0, 1.55, 0.0);
+
+/// A small sign on this colour. White, as on every colour of a folder, unless the colour is so light that nobody would see it.
+pub fn over(c: Color) -> Color {
+    let light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    if 1.05 / (light + 0.05) >= 3.0 { Color::WHITE } else { Color::srgb_u8(0x16, 0x16, 0x16) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tick beside Tasks in the calendar was white on nearly white in dark.
+    #[test]
+    fn a_tick_is_seen_on_every_colour() {
+        let light = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let apart = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        for n in 0..4096_u32 {
+            let of = |i: u32| ((n >> (4 * i) & 15) * 17) as u8;
+            let c = Color::srgb_u8(of(2), of(1), of(0));
+            assert!(apart(light(c), light(over(c))) >= 3.0, "{n:03x}");
+        }
+    }
+}

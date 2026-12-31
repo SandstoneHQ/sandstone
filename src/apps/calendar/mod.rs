@@ -728,7 +728,7 @@ impl Space {
         match self {
             Space::One => row().grow(1.0).min_w(0.0).gap(6.0).items_center().children(time.filter(|_| w >= 172.0)).child(name.grow(1.0).min_w(0.0).truncate()),
             Space::Two => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().truncate()).children(time),
-            Space::All(lines) => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().wrap().max_lines(lines)).children(time),
+            Space::All(lines) => col().grow(1.0).min_w(0.0).py(2.0).child(name.w_full().wrap().wrap_anywhere().max_lines(lines)).children(time),
         }
     }
 
@@ -787,7 +787,8 @@ fn entry(s: &App, t: Theme, h: &Head, start: i64, (w, space): (f32, Space), out:
     let label = h.date.and_then(|d| h.times.hours(d)).map_or(name.clone(), |x| format!("{name}, {x}"));
     let held = matches!(&s.hand, Some(h) if h.what == What::Note(id));
     let x = Item::Note(h, start);
-    let e = space.shape(row()).key(on.key(x.key(start))).w_full().mt(2.0).px(7.0).radius(6.0)
+    // In a narrow day the words need the room more.
+    let e = space.shape(row()).key(on.key(x.key(start))).w_full().mt(2.0).px(if w < 100.0 { 5.0 } else { 7.0 }).radius(6.0)
         .fill(c.alpha(if t.dark { 0.28 } else { 0.15 })).hover_fill(c.alpha(if t.dark { 0.58 } else { 0.26 }))
         .opacity(if held { 0.4 } else if out { 0.75 } else { 1.0 })
         .child(space.words(t, text(name.clone()).font(theme::UI_LABEL).color(t.ink), time, w));
@@ -898,7 +899,7 @@ fn soon(s: &App, t: Theme, next: Vec<(i64, Item)>, on: On) -> El {
 /// The box before the name of what is shown, in its colour.
 pub fn tick(c: Color, on: bool) -> El {
     let b = el().size(16.0, 16.0).radius(5.0).center();
-    if on { b.fill(c).child(icon(&icons::CHECK, 12.0).color(Color::WHITE)) } else { b.border(1.5, c) }
+    if on { b.fill(c).child(icon(&icons::CHECK, 12.0).color(theme::over(c))) } else { b.border(1.5, c) }
 }
 
 /// What stands beside the month, for a window with no room there. On a phone what is coming up is below it already.

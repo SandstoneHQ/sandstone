@@ -165,7 +165,7 @@ impl Calendar {
                 out.push(pick("", !off).place(&p.id).on(format!("hide {}", p.id)));
             }
             if self.no_tasks || self.places.iter().any(|p| p.tasks) {
-                out.push(head("Also"));
+                out.push(head("Also show"));
                 out.push(pick("Tasks", !self.no_tasks).on("tasks"));
             }
             if some { out.push(column([button("Show all").on("all")]).pads(8.0, 0.0)) }

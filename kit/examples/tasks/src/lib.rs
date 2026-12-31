@@ -139,11 +139,10 @@ impl Tasks {
     /// How the list is ordered, how much there is, and whose of it is shown.
     fn top(&self, app: &App) -> Piece {
         let phone = app.phone();
-        let (mut open, mut late) = (0, 0);
-        for t in self.seen().filter(|t| !t.done) {
-            open += 1;
-            late += usize::from(t.late);
-        }
+        let open = self.seen().filter(|t| !t.done).count();
+        // As many as there are under Late. One whose hour has passed is still something for today, and stands there in red.
+        let today = app.today();
+        let late = self.wholes().iter().filter(|w| !w.all[0].done && w.day.is_some_and(|d| d.0 < today.0)).count();
         let by = |words: &str, on: bool, what: &str| row([text(words).size(14.0).weight(if on { 600 } else { 400 }).color(if on { "ink" } else { "soft" })]).pads(4.0, 11.0).radius(6.0).when(on, |r| r.fill("paper").lifted()).picked(on).label(words).key(what).on(what);
         let by = row([by("By day", !self.by_folder, "by day"), by("By folder", self.by_folder, BY)]).gap(2.0).pad(3.0).radius(8.0).fill("wash");
         let says = if open == 0 { "Nothing left to do".to_owned() } else { format!("{open} open") };
@@ -274,6 +273,11 @@ mod tests {
         let mut t = open(vec![on("a", "n1", None), on("b", "n1", Some(-2)), on("c", "n1", Some(0)), part, on("e", "n2", Some(3)), on("f", "n2", Some(40)), on("g", "n2", None)]);
         assert_eq!(drawn(&mut t), "Late b' Today c' d- Next 7 days e' Later f' No date n1 a n2 g");
         assert!(t.says("7 open") && t.says("1 late"));
+        // The hour of one for today has passed.
+        let gone = Task { late: true, minute: Some(60), ..on("c", "n1", Some(0)) };
+        let mut t = open(vec![on("b", "n1", Some(-2)), gone]);
+        assert_eq!(drawn(&mut t), "Late b' Today c'");
+        assert!(t.says("2 open") && t.says("1 late"));
     }
 
     #[test]

@@ -663,7 +663,8 @@ pub(crate) fn one(s: &App, t: Theme, i: usize, level: u8, named: bool, live: boo
         // It is done, and this says when it is back.
         p.day_words(s.wall()).map(|d| el().h(t.tall(26.0)).px(6.0).center().child(ui::small(t, format!("Done. Next: {d}"))))
     } else {
-        planned::beside(s, t, id, &p, on, true).map(|e| if live && p.planned() {
+        // On a phone the name of its note is in the same line. Then the sign says enough that it comes back.
+        planned::beside(s, t, id, &p, on, !(t.phone && named)).map(|e| if live && p.planned() {
             e.on_press(move |s: &mut App, tx: &mut Tx| planned::open(s, note, id, At::Key(format!("plan{id:x}")), tx))
         } else { e })
     };
