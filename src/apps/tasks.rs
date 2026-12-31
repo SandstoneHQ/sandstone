@@ -65,6 +65,9 @@ pub struct Tasks {
     /// The same for cards of a board: the column each was in, and its place there.
     cards: HashMap<u64, (Option<String>, f64)>,
     presses: u64,
+    /// How many checkboxes with words each note has, and how many of them are ticked, as somebody counts them who reads it. One that comes
+    /// back is never done, so it doesn't count.
+    pub boxes: HashMap<u64, (usize, usize)>,
 }
 
 const NOTE: f32 = 32.0;
@@ -152,6 +155,13 @@ impl Tasks {
             }
             a = r.end;
         }
+        self.boxes.clear();
+        for (i, x) in self.seen.iter().enumerate() {
+            let t = &self.all[i];
+            if blank(t) || plan_in(self.held.get(&t.data.id).map_or(t.data.kind, |h| h.before)).every.is_some() { continue }
+            let n = self.boxes.entry(t.note).or_default();
+            *n = (n.0 + usize::from(x.done), n.1 + 1);
+        }
     }
 }
 
@@ -162,6 +172,11 @@ impl App {
         self.apps.tasks.asked += 1;
         self.apps.tasks.asked_turn = self.saver.turn();
         self.saver.ticks(self.apps.tasks.asked);
+    }
+
+    /// Reads them again once something was written since they were last asked for.
+    pub(crate) fn keep_tasks(&mut self) {
+        if self.apps.tasks.asked_turn != self.saver.turn() { self.ask_tasks() }
     }
 
     /// Whether nothing changed since they were read. If something did, this gives the turn to read them for.
@@ -715,11 +730,20 @@ pub(crate) fn open_in(s: &App, has: impl Fn(u64) -> bool) -> Vec<Open> {
     }).collect()
 }
 
-/// How many of them are done, and how many there are. One that comes back is never done, so it doesn't count.
-pub(crate) fn done_in(s: &App, has: impl Fn(u64) -> bool) -> (usize, usize) {
+/// Every task that counts, with its note and whether it is done: not a part of another one that is nobody's. One that comes back is never
+/// done, so it doesn't count.
+fn each(s: &App, mut f: impl FnMut(u64, bool)) {
     let k = &s.apps.tasks;
-    k.all.iter().zip(&k.seen).enumerate().filter(|(i, (t, x))| has(t.note) && !blank(t) && (x.root.is_none_or(|r| r == *i) || plan_in(k.kind(*i)).people().next().is_some()) && plan_in(k.kind(*i)).every.is_none())
-        .fold((0, 0), |n, (_, (_, x))| (n.0 + usize::from(x.done), n.1 + 1))
+    for (i, (t, x)) in k.all.iter().zip(&k.seen).enumerate() {
+        if !blank(t) && (x.root.is_none_or(|r| r == i) || plan_in(k.kind(i)).people().next().is_some()) && plan_in(k.kind(i)).every.is_none() { f(t.note, x.done) }
+    }
+}
+
+/// How many of them are done, and how many there are.
+pub(crate) fn done_in(s: &App, has: impl Fn(u64) -> bool) -> (usize, usize) {
+    let mut n = (0, 0);
+    each(s, |note, done| if has(note) { n = (n.0 + usize::from(done), n.1 + 1) });
+    n
 }
 
 /// One on another page.

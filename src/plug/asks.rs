@@ -311,6 +311,12 @@ impl Asks {
                         "columns": columns(s.columns(Some(f.id))) })
                 }).collect::<Vec<_>>()))
             }
+            "tags" => {
+                self.reads()?;
+                let (id, folder) = (self.id.clone(), str(m, "folder").to_owned());
+                let of = if folder.is_empty() { None } else { Some(hex(&folder).ok_or("There is no such folder.")?) };
+                self.app(move |s, _, _| Value::from(apps::table::tags(s, &id, of).into_iter().map(|(tag, n)| json!({ "tag": tag, "notes": n })).collect::<Vec<_>>()))
+            }
             "tasks" => self.tasks(m),
             "dated" => self.dated(m),
             "places" => {
@@ -571,7 +577,9 @@ impl Asks {
                         if on.is_empty() { id } else { Value::from(std::iter::once(id).chain(on.into_iter().map(|p| Value::from(p.to_string()))).collect::<Vec<_>>()) }
                     }).collect::<Vec<_>>()) })).collect();
                     let me = people.first().filter(|p| s.is_me(**p)).map(i64::to_string).unwrap_or_default();
-                    Ok(json!({ "folder": b.folder.map(|f| format!("{f:x}")).unwrap_or_default(), "mixed": b.mixed, "may": may, "lanes": Value::from(lanes), "boards": Value::from(boards), "people": words(people.iter().map(i64::to_string)), "me": me }))
+                    let mut tags = json!({});
+                    for h in b.lanes.iter().flat_map(|l| &l.cards).filter(|h| !h.tags.is_empty()) { tags[format!("{:x}", h.id).as_str()] = words(h.tags.iter().cloned()) }
+                    Ok(json!({ "folder": b.folder.map(|f| format!("{f:x}")).unwrap_or_default(), "tags": tags, "mixed": b.mixed, "may": may, "lanes": Value::from(lanes), "boards": Value::from(boards), "people": words(people.iter().map(i64::to_string)), "me": me }))
                 })?
             }
             "put" => {

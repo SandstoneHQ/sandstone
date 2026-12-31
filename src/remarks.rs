@@ -94,6 +94,12 @@ pub fn may(s: &App) -> bool {
     here(s).is_some_and(|x| x.1 >= Level::Comment)
 }
 
+/// The note of every comment that is still open, with the answers to it.
+pub fn each(s: &App, mut f: impl FnMut(u64)) {
+    let done: std::collections::HashSet<u64> = s.sync.comments.iter().filter(|c| c.to().is_none() && c.done()).map(|c| c.id).collect();
+    for c in s.sync.comments.iter().filter(|c| !done.contains(&c.to().unwrap_or(c.id))) { f(c.note) }
+}
+
 /// The threads of a note, the oldest first.
 pub fn threads(s: &App, note: u64) -> impl Iterator<Item = &Comment> {
     s.sync.comments.iter().filter(move |c| c.note == note && c.to().is_none())

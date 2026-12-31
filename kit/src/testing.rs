@@ -99,6 +99,14 @@ pub fn ask(m: Json) -> Json {
                     .with("time", n.minute.map(|m| format!("{:02}:{:02}", m / 60, m % 60))).with("column", &n.column).with("column_name", &n.column_name).with("pinned", n.pinned)
                     .with("edited", n.edited).with("created", n.created).with("begins", &n.begins)).collect()));
             }
+            "tags" => {
+                let mut all: Vec<(String, usize)> = Vec::new();
+                for t in p.notes.iter().filter(|n| m.get("folder").str().is_empty() || n.0.folder == m.get("folder").str()).flat_map(|n| &n.0.tags) {
+                    match all.iter_mut().find(|x| x.0 == *t) { Some(x) => x.1 += 1, None => all.push((t.clone(), 1)) }
+                }
+                all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                return ok(Json::List(all.into_iter().map(|(t, n)| Json::map().with("tag", t).with("notes", n as f64)).collect()));
+            }
             "read" => return p.notes.iter().find(|n| n.0.id == note).map_or_else(|| no("That note is gone."), |n| ok(&n.1)),
             "sign_groups" => return ok(Json::List(vec![Json::from("Systems"), Json::from("Logos")])),
             "signs" => return ok(Json::List(["database", "server", "redis"].iter().filter(|s| s.contains(m.get("words").str())).map(|s| Json::List(vec![Json::from(*s), Json::from(*s)])).collect())),
@@ -135,8 +143,9 @@ pub fn ask(m: Json) -> Json {
             "board" => {
                 let Some((_, b)) = p.boards.iter().find(|b| b.0 == m.get("folder").str()) else { return no("There is no such folder.") };
                 let card = |c: &crate::Card| if c.people.is_empty() { Json::from(&c.note) } else { Json::List(std::iter::once(&c.note).chain(&c.people).map(Json::from).collect()) };
+                let tags = b.lanes.iter().flat_map(|l| &l.cards).filter(|c| !c.tags.is_empty()).fold(Json::map(), |all, c| all.with(&c.note, c.tags.clone()));
                 let lanes = b.lanes.iter().map(|l| l.column.json().with("cards", Json::List(l.cards.iter().map(card).collect()))).collect();
-                return ok(Json::map().with("folder", &b.folder).with("mixed", b.mixed).with("may", b.may_change).with("lanes", Json::List(lanes)).with("people", b.people.clone()).with("me", &b.me)
+                return ok(Json::map().with("folder", &b.folder).with("mixed", b.mixed).with("may", b.may_change).with("lanes", Json::List(lanes)).with("tags", tags).with("people", b.people.clone()).with("me", &b.me)
                     .with("boards", Json::List(b.boards.iter().map(|x| Json::from(vec![x.0.as_str(), x.1.as_str()])).collect())));
             }
             "put" => for (_, b) in &mut p.boards {

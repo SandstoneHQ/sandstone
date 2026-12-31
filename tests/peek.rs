@@ -324,3 +324,177 @@ fn a_small_window_holds_all_of_it_and_a_phone_has_a_screen_for_it() {
     settle(&mut p);
     assert!(p.rt.state.peek.is_none() && p.rt.state.apps.page == At::Notes && name(&p) == "Design brief");
 }
+
+/// A card shows what is in its note, and only what there is. Ticking a task in the pop-up is on the card behind it.
+#[test]
+fn a_card_says_what_is_in_its_note() {
+    use sandstone::doc::{Data, Doc, Kind};
+    use sandstone::plan::Plan;
+    let mut p = open(Id::Kanban);
+    let n = id(&p, "Fire strategy");
+    let card = card(&p, "Fire strategy");
+    let says = |p: &Page| -> Vec<String> { p.rt.elements().iter().filter(|e| !e.exiting && e.path.contains(&format!("/{card}/"))).filter_map(|e| e.text.clone()).collect() };
+    let plain = says(&p);
+    assert!(plain.iter().all(|w| !w.contains('/')) && !has(&p, &format!("cover{n:x}")), "{plain:?}");
+    p.click(&card);
+    settle(&mut p);
+    let todo = |done: bool, level: u8, words: &str| Data::new(Kind::Todo { level, done, plan: Plan::NONE }, words);
+    p.rt.update(move |s, tx| {
+        s.doc = Doc::new(vec![Data::new(Kind::Title, "Fire strategy"), todo(true, 0, "Ask the engineer"), todo(false, 0, "Price the doors"), todo(false, 1, "The heavy ones too"), todo(false, 0, "Send it in"), todo(false, 0, "")]);
+        s.changed(tx);
+        s.save_now();
+    });
+    settle(&mut p);
+    p.wait(1.0);
+    settle(&mut p);
+    assert!(says(&p).contains(&"1/4".to_owned()), "every checkbox with words counts, an empty one doesn't: {:?}", says(&p));
+    let line = p.rt.state.doc.blocks()[2].id;
+    p.click(&format!("t{line:x}"));
+    assert!(matches!(p.rt.state.doc.blocks()[2].kind, Kind::Todo { done: true, .. }), "it is ticked");
+    p.wait(1.0);
+    settle(&mut p);
+    assert!(says(&p).contains(&"2/4".to_owned()), "{:?}", says(&p));
+    p.key(Key::Escape);
+    settle(&mut p);
+    let said = |id: u64, to: Option<u64>, done: bool| {
+        let mut data: sandstone::sync::wire::Data = [("text".to_owned(), "\"Both?\"".to_owned())].into();
+        if let Some(t) = to { data.insert("to".into(), format!("\"{t:x}\"")); }
+        if done { data.insert("done".into(), "true".into()); }
+        sandstone::sync::book::Comment { id, note: n, by: 2, at: 1, data }
+    };
+    p.rt.update(move |s, _| {
+        s.sync.comments = vec![said(1, None, false), said(2, Some(1), false), said(3, None, true), said(4, Some(3), false)];
+        s.place(n, |h| { h.tags = vec!["doors".into(), "a-very-long-tag-for-a-small-card".into(), "city".into()]; h.picture = Some(77); });
+    });
+    p.wait(1.0);
+    settle(&mut p);
+    let now = says(&p);
+    assert!(now.contains(&"2".to_owned()), "one thread with its answer, and not the one that is closed: {now:?}");
+    assert!(now.contains(&"doors".to_owned()) && now.contains(&"+2".to_owned()) && has(&p, &format!("cover{n:x}")), "{now:?}");
+}
+
+/// On a phone the faces stand under the name of the page, all of them, and the name of the folder is whole.
+#[test]
+fn a_board_on_a_phone_has_room_for_its_name() {
+    let mut p = Page::new(sample::app());
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == "light-board-cards").unwrap().1(&mut app);
+    p.rt = sized(app, (390.0, 844.0));
+    p.rt.state.phone.set(true);
+    p.calm = true;
+    settle(&mut p);
+    let faces: Vec<[f32; 4]> = p.rt.elements().into_iter().filter(|e| !e.exiting && e.label.as_deref().is_some_and(|l| l.starts_with("Only ")) && e.key.is_some()).map(|e| e.rect).collect();
+    assert!(faces.len() >= 5 && faces.iter().all(|r| r[0] >= 0.0 && r[0] + r[2] <= 390.0), "{faces:?}");
+    let name = rect(&p, "app-folder");
+    assert!(faces.iter().all(|r| r[1] > name[1] + name[3] - 1.0) && name[2] > 90.0, "{name:?} {faces:?}");
+}
+
+/// The tags over a board: what they say, what is left, and that a new card isn't hidden by them.
+#[test]
+fn a_tag_shows_only_its_cards() {
+    let mut p = Page::new(sample::app());
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == "light-board-cards").unwrap().1(&mut app);
+    p.rt = sized(app, (1240.0, 820.0));
+    p.calm = true;
+    settle(&mut p);
+    let menu = "plug-kanban.sandstone-page:tags";
+    let cards = |p: &Page| p.rt.elements().iter().filter(|e| !e.exiting && e.role == "button" && e.key.as_deref().and_then(|k| k.strip_prefix('n')).is_some_and(|k| u64::from_str_radix(k, 16).is_ok())).count();
+    let all = cards(&p);
+    assert!(all > 5 && rect(&p, menu)[2] < 130.0, "as wide as its name: {:?}", rect(&p, menu));
+    p.click(menu);
+    settle(&mut p);
+    p.click("plug-kanban.sandstone-page:tag lease");
+    p.wait(1.0);
+    settle(&mut p);
+    assert_eq!(cards(&p), 1);
+    assert!(p.rt.state.menu.is_none(), "the choice closes the menu");
+    assert!(has(&p, &card(&p, "Ground floor tenants")));
+    let e = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(menu)).unwrap();
+    assert_eq!(e.label.as_deref(), Some("Only notes with #lease"));
+    p.click("new0");
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some(), "{:?} {:?}", p.rt.state.toast.as_ref().map(|t| &t.words), p.rt.state.menu.is_some());
+    p.typed("Ask the baker");
+    p.key(Key::Escape);
+    p.wait(1.0);
+    settle(&mut p);
+    let new = p.rt.state.notes.iter().find(|h| h.title == "Ask the baker").cloned();
+    assert_eq!(cards(&p), all + 1, "{new:?} {:?} {:?}", p.rt.state.peek.is_some(), rect(&p, menu));
+    assert!(has(&p, &card(&p, "Ask the baker")));
+}
+
+fn full_table(scene: &str, size: (f32, f32), phone: bool) -> Page {
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == scene).unwrap().1(&mut app);
+    app.phone.set(phone);
+    let mut p = Page::new(sample::app());
+    p.rt = sized(app, size);
+    p.calm = true;
+    settle(&mut p);
+    p.wait(1.0);
+    settle(&mut p);
+    p
+}
+
+/// What stands in the row of this note, from left to right.
+fn row_of(p: &Page, title: &str) -> Vec<String> {
+    let r = rect(p, &format!("tt{:x}", id(p, title)));
+    let (page, y) = (rect(p, "app"), r[1] + r[3] / 2.0);
+    let mut on: Vec<(f32, String)> = p.rt.elements().iter().filter(|e| !e.exiting && e.rect[0] >= page[0] && e.rect[1] < y && e.rect[1] + e.rect[3] > y).filter_map(|e| Some((e.rect[0], e.text.clone()?))).collect();
+    on.sort_by(|a, b| a.0.total_cmp(&b.0));
+    on.into_iter().map(|x| x.1).collect()
+}
+
+/// A row shows what is in its note, and only what there is, and the columns give way where there is no room.
+#[test]
+fn a_row_says_what_is_in_its_note() {
+    let p = full_table("light-rows-all", (1240.0, 820.0), false);
+    let has = |title: &str, words: &[&str]| { let on = row_of(&p, title); for w in words { assert!(on.iter().any(|x| x == w), "{title} doesn't say {w}: {on:?}") } };
+    has("Kitchens", &["drawings", "3/14", "1", "With client", "P", "4 days late", "Canal Houses"]);
+    has("Facade sample", &["bronze", "3/7", "2", "V", "P"]);
+    has("Ground floor tenants", &["1/3", "5", "+2"]);
+    assert_eq!(row_of(&p, "Glass quote").len(), 4, "its name, its day, its folder, and what is offered to whoever points at it: {:?}", row_of(&p, "Glass quote"));
+    let p = full_table("light-rows-all", (412.0, 892.0), true);
+    let on = row_of(&p, "Kitchens");
+    assert!(on.contains(&"3/14".to_owned()) && on.contains(&"4 days late".to_owned()) && !on.contains(&"Canal Houses".to_owned()), "{on:?}");
+}
+
+/// Of a folder: a line under the last row makes another note there, and says how many there are. One tag can be chosen, and a new note
+/// has it then.
+#[test]
+fn a_tag_shows_only_its_rows() {
+    for phone in [false, true] {
+        let mut p = full_table("dark-rows-all", if phone { (412.0, 892.0) } else { (1240.0, 820.0) }, phone);
+        let menu = "plug-table.sandstone-page:tags";
+        let rows = |p: &Page| p.rt.elements().iter().filter(|e| !e.exiting && e.key.as_deref().and_then(|k| k.strip_prefix("tt")).is_some_and(|k| u64::from_str_radix(k, 16).is_ok())).count();
+        let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some(w));
+        assert_eq!(rows(&p), 11);
+        assert!(says(&p, "11 notes"));
+        p.click(menu);
+        settle(&mut p);
+        p.click("plug-table.sandstone-page:tag lease");
+        p.wait(1.0);
+        settle(&mut p);
+        assert!(p.rt.state.menu.is_none(), "the choice closes the menu");
+        assert!(rows(&p) == 1 && says(&p, "1 note") && has(&p, &format!("tt{:x}", id(&p, "Ground floor tenants"))));
+        p.click("table-add");
+        settle(&mut p);
+        p.typed("Ask the baker");
+        p.rt.update(|s, tx| { s.changed(tx); s.save_now(); });
+        settle(&mut p);
+        let new = p.rt.state.note(id(&p, "Ask the baker")).unwrap().clone();
+        assert!(new.folder == Some(2) && new.tags == ["lease"], "{new:?}");
+        if phone { continue }
+        p.key(Key::Escape);
+        p.wait(1.0);
+        settle(&mut p);
+        assert!(rows(&p) == 2 && says(&p, "2 notes"));
+        p.click(menu);
+        settle(&mut p);
+        p.click("plug-table.sandstone-page:tag ");
+        p.wait(1.0);
+        settle(&mut p);
+        assert!(rows(&p) == 12 && says(&p, "12 notes"));
+    }
+}

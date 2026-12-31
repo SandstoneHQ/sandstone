@@ -187,8 +187,10 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
             }
         }
         Is::Menu { icon: i, words } => {
-            let e = row().h(t.tap(28.0)).pl(7.0).pr(5.0).gap(3.0).items_center().min_w(0.0).shrink();
-            e.children(super::icon(i).map(|i| icon(i, 16.0).color(t.soft))).child(text(words.clone()).font(crate::theme::UI).color(t.soft).max_w(260.0).min_w(0.0).truncate()).child(icon(&icons::DOWN, 14.0).color(t.soft))
+            let e = row().h(t.tap(28.0)).pl(7.0).pr(5.0).gap(3.0).items_center().min_w(0.0).shrink().radius(6.0);
+            // Something other than the usual was chosen in it.
+            let e = if p.picked { e.fill(t.wash).border(1.0, t.line) } else { e };
+            e.children(super::icon(i).map(|i| icon(i, 16.0).color(t.soft))).child(text(words.clone()).font(crate::theme::UI).color(if p.picked { t.ink } else { t.soft }).max_w(260.0).min_w(0.0).truncate()).child(icon(&icons::DOWN, 14.0).color(t.soft))
         }
         Is::Text(words) => {
             // Words and lines keep their size when a sheet grows, or a wide one would shout.
@@ -244,7 +246,8 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
     if let Some([x, y]) = p.at.filter(|_| sheet) { e = e.absolute(x * k, y * k) }
     // Lines and shapes cover the sheet they are on.
     let covers = matches!(p.is, Is::Line { .. } | Is::Shape(_));
-    match p.w { Len::Points(n) if !covers => e = e.w(n * k), Len::Part(n) if !covers => e = e.w_frac(n), _ => {} }
+    // How wide a menu says it is, is for what opens and not for its name.
+    match p.w { _ if matches!(p.is, Is::Menu { .. }) => {} Len::Points(n) if !covers => e = e.w(n * k), Len::Part(n) if !covers => e = e.w_frac(n), _ => {} }
     match p.h { Len::Points(n) if !covers => e = e.h(if matches!(p.is, Is::Button { .. }) { t.tap(n * k) } else { n * k }), Len::Part(n) if !covers => e = e.h_frac(n), _ => {} }
     if p.least > 0.0 { e = e.min_h(p.least * k) }
     // With a width as well, that is the least before it goes to the next line.
@@ -270,7 +273,7 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
     if !p.label.is_empty() { e = e.label(says(&p.label)) }
     if p.scroll { e = if p.is == Is::Row { e.scroll_x() } else { e.min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }) } }
     if !p.press.is_empty() && !matches!(p.is, Is::Field { .. }) {
-        let (to, ears2, ends) = (p.press.clone(), ears.clone(), matches!(p.is, Is::Button { .. }));
+        let (to, ears2, ends) = (p.press.clone(), ears.clone(), p.closes || matches!(p.is, Is::Button { .. }));
         e = e.focusable(true).focus_ring(2.0, 1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| { if ends { ears2.chose(s, tx) } ears2.pressed(s, &to, tx) });
         if !matches!(p.is, Is::Button { .. }) {
             e = e.role(if matches!(p.is, Is::Check(_)) { "checkbox" } else if p.press.starts_with("https://") { "link" } else { "button" }).cursor(rune::Cursor::Pointer);

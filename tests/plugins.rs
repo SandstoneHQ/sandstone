@@ -1347,6 +1347,38 @@ fn what_is_built_in_is_what_the_source_says() {
 
 // On two devices.
 
+/// The server hears an old value last, from a device that saved it long before. The later one stays, on the screen and on the disk of both.
+#[test]
+fn an_old_value_that_comes_late_does_not_win() {
+    let Some(server) = Server::start("late") else { return };
+    let (mut a, mut b) = (Device::new(&server), Device::new(&server));
+    for d in [&mut a, &mut b] { put(&mut d.p, HABITS, From::Us, vec![], vec![]) }
+    let id = sandstone::doc::new_id();
+    let save = |d: &mut Device, name: &str, at: i64| {
+        let own = sandstone::sync::book::Own { id, plugin: "habits.sandstone".into(), key: "habit/a".into(), value: format!(r#"{{"name":"{name}","color":"blue","place":1}}"#), at };
+        d.p.rt.update(move |s, _| { s.plugs.kept("habits.sandstone").lock().unwrap().put(own.clone()); s.saver.write(sandstone::store::Write::Own(own)) });
+    };
+    // On the screen, and on the disk.
+    let both = |d: &Device, name: &str| {
+        let seen = d.app().plugs.kept.get("habits.sandstone").and_then(|k| k.lock().unwrap().all.get("habit/a").map(|o| o.value.clone())).unwrap_or_default();
+        assert!(d.app().saver.settle(Duration::from_secs(5)));
+        let kept = d.app().saver.hand().with(move |x| Ok(x.sync().unwrap().0.query_row("SELECT value FROM kept WHERE id = ?1", [id as i64], |r| r.get::<_, String>(0)).unwrap_or_default())).unwrap();
+        seen.contains(name) && kept.contains(name)
+    };
+    a.sign_in(&server.pays("ana@example.com"));
+    b.sign_in(&server.again("ana@example.com"));
+    save(&mut a, "First", 1_000);
+    server::until(&mut [&mut a, &mut b], "both have it", |d| d.iter().all(|d| d.done() && both(d, "First")));
+    for n in 1..=3 {
+        let (old, new) = (format!("Old {n}"), format!("Newest {n}"));
+        save(&mut a, &new, 1_000 + n * 1_000);
+        server::until(&mut [&mut a, &mut b], "both have the newest", |d| d.iter().all(|d| d.done() && both(d, &new)));
+        save(&mut b, &old, 1_000 + n * 1_000 - 500);
+        server::until(&mut [&mut a, &mut b], "the newest is back on both", |d| d.iter().all(|d| d.done() && both(d, &new)));
+    }
+    same(&mut [&mut a, &mut b]);
+}
+
 #[test]
 fn what_it_keeps_is_on_every_device_and_nobody_elses() {
     let Some(mut server) = Server::start("plugs") else { return };

@@ -371,7 +371,7 @@ impl Page {
                 let all = if self.signs.is_empty() { vec![small(format!("Nothing called \u{201c}{}\u{201d}", self.typed)).wrap(), button("Add it as a plain box").on("first")] } else if used.is_empty() || !self.typed.is_empty() { vec![grid("shape", self.signs.iter().collect())] } else { vec![small("On this canvas"), grid("used", used), small("All"), grid("shape", self.signs.iter().collect())] };
                 let most = (self.signs.len() >= 240).then(|| small("There are more. Search to find them.").wrap());
                 let all = all.into_iter().chain(most).collect::<Vec<_>>();
-                let of = menu("group", if self.group.is_empty() { "All groups" } else { &self.group }, std::iter::once(tool("", "All groups").picked(self.group.is_empty()).key("group ").on("group ")).chain(self.groups.iter().map(|g| tool("", g).picked(self.group == *g).key(format!("group {g}")).on(format!("group {g}")))));
+                let of = menu("group", if self.group.is_empty() { "All groups" } else { &self.group }, std::iter::once(tool("", "All groups").picked(self.group.is_empty()).key("group ").on("group ").closes()).chain(self.groups.iter().map(|g| tool("", g).picked(self.group == *g).key(format!("group {g}")).on(format!("group {g}")).closes())));
                 vec![find("Find a shape, icon or logo"), row([of]), column(all).gap(10.0).grow(1.0).scroll()]
             }
             Panel::Notes => vec![find("Find a note"), column(self.notes.iter().map(|n| row([icon("file"), text(if n.title.is_empty() { "Untitled" } else { &n.title }).size(14.0).lines(1)]).gap(10.0).across("center").pads(9.0, 8.0).radius(8.0).key(format!("note {}", n.id)).on(format!("note {}", n.id)))).grow(1.0).scroll()],
@@ -437,14 +437,14 @@ impl Page {
         let mut m = Vec::new();
         for s in &spaces {
             if spaces.len() > 1 { m.push(text(*s)) }
-            m.extend(self.all.iter().filter(|c| c.space == *s).map(|c| tool("canvas", &c.name).picked(c.id == self.now).key(format!("at {}", c.id)).on(format!("at {}", c.id))));
+            m.extend(self.all.iter().filter(|c| c.space == *s).map(|c| tool("canvas", &c.name).picked(c.id == self.now).key(format!("at {}", c.id)).on(format!("at {}", c.id)).closes()));
         }
         if !m.is_empty() { m.push(rule()) }
-        m.push(tool("plus", "New canvas").on("new"));
+        m.push(tool("plus", "New canvas").on("new").closes());
         if let Some(c) = now {
-            if !c.reads { m.extend([tool("pen", "Rename this one").on("rename"), tool("list", "Add from text").on("text")]) }
-            m.push(tool("copy", "Copy as text").on("lines"));
-            if !c.reads { m.extend([rule(), tool("trash", "Remove this canvas").color("bad").on("drop")]) }
+            if !c.reads { m.extend([tool("pen", "Rename this one").on("rename").closes(), tool("list", "Add from text").on("text").closes()]) }
+            m.push(tool("copy", "Copy as text").on("lines").closes());
+            if !c.reads { m.extend([rule(), tool("trash", "Remove this canvas").color("bad").on("drop").closes()]) }
         }
         menu("canvases", now.map_or("First canvas", |c| c.name.as_str()), m).label("Choose a canvas")
     }

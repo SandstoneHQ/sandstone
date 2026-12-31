@@ -403,6 +403,8 @@ pub fn lead(s: &App, t: Theme, n: u64) -> Option<El> {
 pub fn tail(s: &App, t: Theme, n: u64) -> Option<El> {
     let p = s.plugs.by(n).filter(|p| p.stop.is_none())?;
     let ear = Ear::new(p.about.id.clone(), None, false);
+    // A board and a table have them over their columns there.
+    if t.phone && (p.board(None).is_some() || p.notes(None).is_some()) { return None }
     let of: Vec<&Piece> = p.drawn(None)?.piece.kids.iter().filter(|k| k.is == Is::Bar && k.align == crate::pieces::Align::End).flat_map(|b| &b.kids).take(24).collect();
     if of.is_empty() { return None }
     // On a phone what is beside the name needs the room more. The rest comes from the side.

@@ -246,7 +246,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         "coming" => Is::Coming,
         "calendars" => Is::Calendars,
         "pick" => Is::Pick { words: left.letters(word(v, "text")).chars().take(120).collect(), on: flag(v, "ticked"), place: v.get("place").and_then(|p| place(p.as_str()?)) },
-        "notes" => Is::Notes { which: which(v), by: By::read(&word(v, "by")), down: flag(v, "down") },
+        "notes" => Is::Notes { which: which(v), by: By::read(&word(v, "by")), down: flag(v, "down"), tag: crate::tags::name(&word(v, "tag")) },
         "people" => Is::People { which: which(v), find: word(v, "find") },
         _ => return None,
     };
@@ -255,7 +255,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
     let mut p = Piece::new(is);
     if kind == "button" { p.kids.push(Piece::text(word(v, "text").chars().take(80).collect::<String>(), 14.0, Tint::Ink)) }
     p.tabs = flag(v, "tabs");
-    (p.picked, p.plain, p.lifted) = (flag(v, "picked"), flag(v, "plain"), flag(v, "lifted"));
+    (p.picked, p.plain, p.lifted, p.closes) = (flag(v, "picked"), flag(v, "plain"), flag(v, "lifted"), flag(v, "closes"));
     (p.focus, p.live, p.clears, p.head) = (flag(v, "focus"), flag(v, "live"), flag(v, "clears"), flag(v, "head"));
     (p.key, p.tip, p.label, p.press, p.drag, p.drop) = (word(v, "key"), word(v, "tip"), word(v, "label"), word(v, "on"), word(v, "drag"), word(v, "drop"));
     p.at = v.get("at").and_then(|a| pair(a, 100_000.0));

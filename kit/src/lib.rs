@@ -48,7 +48,7 @@ pub mod testing;
 pub use day::Day;
 pub use json::Json;
 pub use keep::keep;
-pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon, ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape, sign, small, space, stage, table, task, text, title, todo, tool, wire};
+pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon, ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape, sign, small, space, stage, table, tag_menu, task, text, title, todo, tool, wire};
 
 /// What something that can be refused gives. The words say why, for the person.
 pub type Answer<T> = Result<T, String>;
@@ -274,6 +274,8 @@ pub struct Card {
     pub note: String,
     /// Who it is for.
     pub people: Vec<String>,
+    /// Its tags, without the sign before them.
+    pub tags: Vec<String>,
 }
 
 impl Column {
@@ -774,12 +776,22 @@ impl App {
     /// The board of a folder, or of all of them when `folder` is empty.
     pub fn board(&self, folder: &str) -> Answer<Board> {
         let b = self.ask("board", Json::map().with("folder", folder))?;
-        let card = |c: &Json| match c { Json::Str(n) => Card { note: n.clone(), people: Vec::new() }, c => { let mut all = ids(c); if all.is_empty() { Card::default() } else { Card { note: all.remove(0), people: all } } } };
+        let card = |c: &Json| {
+            let mut all = if let Json::Str(n) = c { vec![n.clone()] } else { ids(c) };
+            if all.is_empty() { return Card::default() }
+            let note = all.remove(0);
+            Card { tags: ids(b.get("tags").get(&note)), note, people: all }
+        };
         Ok(Board {
             folder: b.get("folder").str().into(), mixed: b.get("mixed").is(), may_change: b.get("may").is(), people: ids(b.get("people")), me: b.get("me").str().into(),
             lanes: b.get("lanes").list().iter().map(|l| Lane { column: Column::read(l), cards: l.get("cards").list().iter().map(card).collect() }).collect(),
             boards: b.get("boards").list().iter().map(|x| (x.at(0).str().to_owned(), x.at(1).str().to_owned())).collect(),
         })
+    }
+
+    /// The tags of the notes in a folder and in those below it, or of all when `folder` is empty, and how many have each. The most used is first.
+    pub fn tags(&self, folder: &str) -> Answer<Vec<(String, usize)>> {
+        self.list("tags", Json::map().with("folder", folder), |t| (t.get("tag").str().to_owned(), t.get("notes").num() as usize))
     }
 
     /// Every checkbox in the notes it may read, as they are in their notes, by the names of those.

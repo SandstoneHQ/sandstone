@@ -249,6 +249,21 @@ pub fn tool(icon: &str, words: impl Into<String>) -> Piece {
     new("tool").set("icon", icon).set("text", words.into())
 }
 
+/// The menu for a [`bar`] to choose one tag with, as in Board and Table: All tags, and each of these with how many have it. `now` is the one that
+/// was chosen, or `""`. Your plugin hears `tag` and the tag, or `tag` and nothing for all of them. `None` when there are no tags.
+/// [`App::tags`](crate::App::tags) says which there are.
+pub fn tag_menu(all: &[(String, usize)], now: &str) -> Option<Piece> {
+    if all.is_empty() { return None }
+    let line = |tag: &str, words: String, n: Option<usize>| {
+        let on = tag == now;
+        row([icon(if on { "check" } else { "tag" }).color("soft"), text(words).grow(1.0)].into_iter().chain(n.map(|n| small(n.to_string())))).gap(9.0).pads(6.0, 9.0).radius(7.0).least(32.0)
+            .key(format!("tag {tag}")).on(format!("tag {tag}")).closes()
+    };
+    let lines = std::iter::once(line("", "All tags".into(), None)).chain(all.iter().take(40).map(|(t, n)| line(t, format!("#{t}"), Some(*n))));
+    let (words, says) = if now.is_empty() { ("All tags".to_owned(), "Show only notes with a tag".to_owned()) } else { (format!("#{now}"), format!("Only notes with #{now}")) };
+    Some(menu("tags", words, lines).label(says).width(240.0).picked(!now.is_empty()))
+}
+
 /// A name that opens a menu. In it go [`tool`]s, a [`rule`] between them, and [`text`] over a group.
 pub fn menu(key: &str, words: impl Into<String>, kids: impl IntoIterator<Item = Piece>) -> Piece {
     holding("menu", kids).set("key", key).set("text", words.into())
@@ -500,9 +515,14 @@ impl Piece {
         self.set("scroll", true)
     }
 
-    /// Of a [`tool`]: it is on.
+    /// Of a [`tool`]: it is on. Of a [`menu`]: something other than the usual was chosen in it.
     pub fn picked(self, on: bool) -> Piece {
         self.set("picked", on)
+    }
+
+    /// In a [`menu`]: a press on it was the choice, so the menu closes, as with a [`button`].
+    pub fn closes(self) -> Piece {
+        self.set("closes", true)
     }
 
     /// Room above it.
@@ -558,6 +578,11 @@ impl Piece {
     /// `down`. For `edited` the newest is first, and last when it is `down`. What has nothing there is last both ways.
     pub fn sorted(self, by: &str, down: bool) -> Piece {
         self.set("by", by).set("down", down)
+    }
+
+    /// Of [`notes_in`] and [`notes`]: only those with this tag, or all when it is `""`. [`App::tags`](crate::App::tags) says which there are.
+    pub fn tagged(self, tag: &str) -> Piece {
+        self.set("tag", tag)
     }
 
     /// Of [`people_in`] and [`people`]: only those that the words in the field with this key find, by name, work, phone or email.

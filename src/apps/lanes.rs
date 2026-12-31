@@ -54,12 +54,32 @@ pub struct Lanes<'a> {
     folder: Option<u64>,
     all: Vec<Lane<'a>>,
     ear: Option<&'a Ear>,
+    marks: HashMap<u64, Marks>,
+}
+
+/// What a note says of itself on its card, beside its day and its people.
+#[derive(Clone, Copy, Default)]
+pub struct Marks {
+    /// Its checkboxes that are done, and all of them.
+    pub done: usize,
+    pub tasks: usize,
+    /// Comments that nobody has closed, with their answers.
+    pub said: usize,
+}
+
+/// Worked out once for a board, not again for each card.
+fn marks(s: &App, all: &[Lane]) -> HashMap<u64, Marks> {
+    let mut out: HashMap<u64, Marks> = all.iter().flat_map(|l| &l.cards).filter_map(|c| if let Card::Note(h) = c { Some((h.id, Marks::default())) } else { None }).collect();
+    if out.is_empty() { return out }
+    for (note, m) in &mut out { if let Some(n) = s.apps.tasks.boxes.get(note) { (m.done, m.tasks) = *n } }
+    crate::remarks::each(s, |note| if let Some(m) = out.get_mut(&note) { m.said += 1 });
+    out
 }
 
 /// The board of a folder.
-pub fn of_notes<'a>(b: &'a Board) -> Lanes<'a> {
-    let all = b.lanes.iter().map(|l| Lane { id: &l.column.id, name: &l.column.name, stage: Some(l.column.stage), cards: l.cards.iter().map(|h| Card::Note(h)).collect(), piece: None }).collect();
-    Lanes { folder: b.folder, all, ear: None }
+pub fn of_notes<'a>(s: &App, b: &'a Board) -> Lanes<'a> {
+    let all: Vec<Lane> = b.lanes.iter().map(|l| Lane { id: &l.column.id, name: &l.column.name, stage: Some(l.column.stage), cards: l.cards.iter().map(|h| Card::Note(h)).collect(), piece: None }).collect();
+    Lanes { folder: b.folder, marks: marks(s, &all), all, ear: None }
 }
 
 /// The one that a plugin drew. Notes that it may not read, or that are gone, are left out.
@@ -74,7 +94,12 @@ pub fn of_piece<'a>(s: &'a App, p: &'a Piece, ear: &'a Ear) -> Lanes<'a> {
         Slot::Note(n) => all.get(n).copied().filter(sees).map(Card::Note),
         Slot::Own(i) => k.kids.get(*i).map(|p| Card::Own(ear.num(&p.drag), p)),
     }).collect() }).collect();
-    Lanes { folder, all, ear: Some(ear) }
+    Lanes { folder, marks: HashMap::new(), all, ear: Some(ear) }
+}
+
+/// The same, to be drawn.
+fn with_marks<'a>(s: &App, b: Lanes<'a>) -> Lanes<'a> {
+    Lanes { marks: marks(s, &b.all), ..b }
 }
 
 /// The plugin that drew the board on this page or in this block of the open note.
@@ -90,6 +115,12 @@ fn from(s: &App, block: Option<u64>) -> Option<Ear> {
 /// The page that is open is a board.
 pub fn on_page(s: &App) -> bool {
     !s.in_notes() && from(s, None).is_some()
+}
+
+/// Cards and projects say how many of their tasks are done, so a tick in a note over the page, or on another device, is read at once.
+pub fn poll(s: &mut App) {
+    let rows = || s.plug_page().and_then(|n| s.plugs.by(n)).is_some_and(|p| p.notes(None).is_some());
+    if !s.notes_page() && (from(s, None).is_some() || rows()) || matches!(s.apps.page, super::Page::Project(_)) { s.keep_tasks() }
 }
 
 /// This card is on the board that a plugin drew in this block.
@@ -204,8 +235,10 @@ pub fn step(s: &App, w: f32) -> f32 {
 
 /// A page that is a board. What isn't a column is in a line above them.
 pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
-    let b = of_piece(s, p, ear);
-    let above: Vec<El> = p.kids.iter().filter(|k| !matches!(k.is, Is::Lane { .. } | Is::Bar)).map(|k| draw::view(s, t, k, 260.0, ear)).collect();
+    let b = with_marks(s, of_piece(s, p, ear));
+    // A phone has no room for faces beside the name of the page, so they come first here.
+    let faces = p.kids.iter().filter(|k| t.phone && k.is == Is::Bar).flat_map(|k| &k.kids).map(|k| draw::view(s, t, k, 260.0, ear));
+    let above: Vec<El> = faces.chain(p.kids.iter().filter(|k| !matches!(k.is, Is::Lane { .. } | Is::Bar)).map(|k| draw::view(s, t, k, 260.0, ear))).collect();
     let top = if above.is_empty() { 0.0 } else { 44.0 };
     let above = (top > 0.0).then(|| row().key("boards").w_full().h(top).px(PAD).scroll_x().gap(6.0).items_center().children(above));
     let room = (room.0, room.1 - top);
@@ -223,7 +256,7 @@ pub fn page(s: &App, t: Theme, p: &Piece, room: (f32, f32), ear: &Ear) -> El {
 
 /// One among other things on a page, or in a note, `w` wide.
 pub fn inside(s: &App, t: Theme, p: &Piece, w: f32, ear: &Ear) -> El {
-    let b = of_piece(s, p, ear);
+    let b = with_marks(s, of_piece(s, p, ear));
     let n = b.all.len().max(1) as f32;
     let each = ((w - (n - 1.0) * 6.0) / n).floor().clamp(158.0, 340.0);
     el().w_full().scroll_x().child(draw(s, t, &b, each, On { block: ear.at, live: !ear.deaf }))
@@ -249,15 +282,15 @@ fn lane(s: &App, t: Theme, b: &Lanes, i: usize, l: &Lane, w: f32, on: On) -> El 
         .child(text(l.cards.len().to_string()).font(theme::UI).color(t.soft).grow(1.0)).children(menu);
     let all = s.apps.long.contains(l.id);
     let shown = if all { l.cards.len() } else { if on.block.is_some() { FEW } else { MOST }.min(l.cards.len()) };
+    let rest = l.cards.len() - shown;
     // The line shows where a card would go.
     let mark = || el().key("drop").absolute(0.0, -5.0).w(w - 16.0).h(2.0).radius(1.0).fill(t.ink);
     let cards = l.cards[..shown].iter().map(|c| {
         let e = card(s, t, b, c, i, w, on);
         if matches!(to, Some(Drop::Lane(at, Some(before))) if *at == i && *before == c.num()) { e.child(mark()) } else { e }
     });
-    let rest = l.cards.len() - shown;
     let id = l.id.to_owned();
-    let more = (rest > 0).then(|| ui::plain(t, on.key(format_args!("rest{i}")), &format!("{rest} more")).w_full()
+    let more = (rest > 0).then(|| ui::plain(t, on.key(format_args!("rest{i}")), &format!("Show {rest} more")).w_full()
         .on_press(move |s: &mut App| {
             s.apps.long.insert(id.clone());
         }));
@@ -279,7 +312,8 @@ fn lane(s: &App, t: Theme, b: &Lanes, i: usize, l: &Lane, w: f32, on: On) -> El 
 
 /// A card by itself, among other things that a plugin drew.
 pub fn alone(s: &App, t: Theme, h: &Head, w: f32, ear: &Ear) -> El {
-    let b = Lanes { folder: None, all: Vec::new(), ear: Some(ear) };
+    let all = [Lane { id: "", name: "", stage: None, cards: vec![Card::Note(h)], piece: None }];
+    let b = Lanes { folder: None, marks: marks(s, &all), all: Vec::new(), ear: Some(ear) };
     card(s, t, &b, &Card::Note(h), 0, w, On { block: ear.at, live: !ear.deaf })
 }
 
@@ -290,21 +324,25 @@ fn card(s: &App, t: Theme, b: &Lanes, c: &Card, lane: usize, w: f32, at: On) -> 
     let moves = match c { Card::Note(_) => true, Card::Own(_, p) => !p.drag.is_empty() };
     let on = (live && moves && lane + 1 < b.all.len() && !(t.phone && at.block.is_some())).then(|| {
         // A finger can't point at a card to see it.
-        let (x, y, size, seen) = if wide { (w - 60.0, 0.0, 42.0, 1.0) } else { (w - 47.0, 7.0, 24.0, 0.0) };
-        el().absolute(x, y).size(size, size).radius(6.0).center().fill(if seen > 0.0 { Color::TRANSPARENT } else { t.lift }).hover_fill(t.chosen).group_opacity(seen, 1.0)
+        let (x, y, size, seen) = if wide { (w - 60.0, 2.0, 42.0, 1.0) } else { (w - 47.0, 7.0, 24.0, 0.0) };
+        // Over a picture it needs a ground of its own.
+        let over = at.block.is_none() && matches!(c, Card::Note(h) if h.picture.is_some());
+        el().absolute(x, y).size(size, size).radius(6.0).center().fill(if seen > 0.0 && !over { Color::TRANSPARENT } else { t.lift }).hover_fill(t.chosen).group_opacity(seen, 1.0)
             .key(at.key(format_args!("mv{n:x}"))).role("button").label(format!("Move {name} to the next status")).help("Move to the next status")
             .on_press(move |s: &mut App, tx: &mut Tx| put(s, at.block, n, lane + 1, None, tx))
             .child(icon(&icons::RIGHT, if size > 40.0 { 18.0 } else { 15.0 }).color(t.soft))
     });
     let held = matches!(&s.hand, Some(h) if h.what == what);
+    // What is done is quieter than what is left to do.
+    let done = b.all.get(lane).is_some_and(|l| l.stage == Some(Stage::Done));
     let near = if t.dark { 0.0 } else { 0.05 };
     let e = col().key(at.key(format_args!("n{n:x}"))).w_full().px(12.0).pt(10.0).pb(11.0).radius(10.0).fill(t.lift).border(1.0, t.hair)
         .shadow(1.0, 2.0, Color::BLACK.alpha(near)).hover_border(if t.dark { t.line } else { t.soft.alpha(0.45) })
         .hover_group_pointer().opacity(if held && live { 0.4 } else { 1.0 });
     let e = match c {
-        Card::Note(h) => e.children(from_folder(s, t, b, h)).child(text(name.clone()).font(theme::UI_STRONG).color(t.ink).w_full().max_lines(3).pr(if wide { 28.0 } else { 0.0 }))
+        Card::Note(h) => e.children(cover(s, t, h, w, at)).children(from_folder(s, t, b, h)).child(text(name.clone()).font(theme::UI_STRONG).color(if done { t.soft } else { t.ink }).w_full().max_lines(3).pr(if wide { 28.0 } else { 0.0 }))
             .children((!h.preview.is_empty()).then(|| text(h.preview.clone()).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2).mt(3.0)))
-            .children(foot(s, t, h)),
+            .children(labels(t, h, w)).children(foot(s, t, h, b.marks.get(&h.id).copied().unwrap_or_default(), w)),
         Card::Own(_, p) => {
             let Some(ear) = b.ear else { return e };
             // The way to the next status lies over its corner.
@@ -335,13 +373,60 @@ fn from_folder(s: &App, t: Theme, b: &Lanes, h: &Head) -> Option<El> {
         .child(text(s.folder_name(h.folder).to_owned()).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate()))
 }
 
-/// The day and the people of a note.
-fn foot(s: &App, t: Theme, h: &Head) -> Option<El> {
+/// The first picture of a note over its name. In a note a board has no room for it.
+fn cover(s: &App, t: Theme, h: &Head, w: f32, at: On) -> Option<El> {
+    if at.block.is_some() { return None }
+    // As wide as the card: the column has 8 on each side.
+    let (w, tall) = (w - 16.0, ((w - 16.0) * 0.46).round());
+    Some(pictures::cover(s, t, h.picture?, w, tall, 10.0).key(format!("cover{:x}", h.id)).mt(-10.0).ml(-12.0).mr(-12.0).mb(10.0).shrink_by(0.0))
+}
+
+/// Its tags, as many as go in one line, and how many more there are.
+fn labels(t: Theme, h: &Head, w: f32) -> Option<El> {
+    tags(t, h, w - 42.0).map(|e| e.w_full().mt(8.0))
+}
+
+/// The tags of a note in a line of this length, the first of them always.
+pub fn tags(t: Theme, h: &Head, room: f32) -> Option<El> {
+    let wide = |x: &str| 14.0 + x.chars().count() as f32 * 6.7;
+    let (mut used, mut n) = (0.0, 0);
+    for x in &h.tags {
+        let more = if n + 1 < h.tags.len() { 24.0 } else { 0.0 };
+        if n > 0 && used + wide(x) + more > room { break }
+        used += wide(x) + 4.0;
+        n += 1;
+    }
+    let rest = h.tags.len() - n;
+    (n > 0).then(|| row().gap(4.0).items_center().help(h.tags.iter().map(|x| format!("#{x}")).collect::<Vec<_>>().join(" "))
+        .children(h.tags[..n].iter().map(|x| row().min_w(0.0).shrink().h(22.0).px(7.0).radius(6.0).items_center().fill(t.wash).child(text(x.clone()).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate())))
+        .children((rest > 0).then(|| text(format!("+{rest}")).font(theme::UI_SMALL).color(t.soft))))
+}
+
+/// How many of the tasks in a note are done, and how many comments it has, of those that it has.
+pub fn counts(t: Theme, m: Marks) -> [Option<El>; 2] {
+    let mark = |i, words: String, help: String, ink| row().gap(4.0).items_center().shrink_by(0.0).help(help).child(icon(i, 13.0).color(ink)).child(text(words).font(theme::UI_SMALL).color(ink));
+    let all = m.tasks > 0 && m.done == m.tasks;
+    [
+        (m.tasks > 0).then(|| mark(&icons::CHECK, format!("{}/{}", m.done, m.tasks), if all { "All tasks in this note are done".into() } else { format!("{} of {} tasks in this note are done", m.done, m.tasks) }, if all { t.green } else { t.soft })),
+        (m.said > 0).then(|| mark(&icons::COMMENT, m.said.to_string(), format!("{} comment{}", m.said, if m.said == 1 { "" } else { "s" }), t.soft)),
+    ]
+}
+
+/// The day of a note, how many of its tasks are done, its comments and its people.
+fn foot(s: &App, t: Theme, h: &Head, m: Marks, w: f32) -> Option<El> {
     let late = crate::details::late(s, h);
     let date = h.date.map(|d| if late { row().gap(5.0).items_center().min_w(0.0).child(icon(&icons::TIME, 13.0).color(t.red)).child(text(crate::details::late_words(s, d)).font(theme::UI_LABEL).color(t.red).min_w(0.0).truncate()).help(format!("Due date {}", when::date_words(d, when::today(s.offset)))) }
         else { text(when::date_words(d, when::today(s.offset))).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate().help("Due date") });
     let given = crate::given::on(s, h);
-    let faces = (!given.is_empty()).then(|| crate::given::faces(s, t, t.lift, &given, 20.0, match (date.is_some(), given.len()) { (true, 3..) => 1, (true, _) => 2, _ => 3 }).help(given.iter().map(|p| s.called(*p)).collect::<Vec<_>>().join(", ")));
-    (date.is_some() || faces.is_some()).then(|| row().w_full().mt(8.0).h(20.0).gap(10.0).items_center().children(date)
-        .child(el().grow(1.0)).children(faces.map(|f| f.shrink_by(0.0))))
+    let [tasks, said] = counts(t, m);
+    let marks = tasks.is_some() || said.is_some();
+    // In a narrow column the day has a line of its own, or neither of them could be read.
+    let apart = w < 300.0 && date.is_some() && marks;
+    let beside = date.is_some() && !apart || marks;
+    let most = match (beside, given.len()) { (false, _) => 3, (true, 3..) if w < 300.0 => 1, (true, _) => if w < 300.0 { 2 } else { 3 } };
+    let faces = (!given.is_empty()).then(|| crate::given::faces(s, t, t.lift, &given, 20.0, most).help(given.iter().map(|p| s.called(*p)).collect::<Vec<_>>().join(", ")).shrink_by(0.0));
+    if date.is_none() && !marks && faces.is_none() { return None }
+    let line = || row().w_full().h(20.0).gap(10.0).items_center();
+    let (above, date) = if apart { (date.map(|d| line().child(d)), None) } else { (None, date) };
+    Some(col().w_full().mt(8.0).gap(4.0).children(above).child(line().children(date).children(tasks).children(said).child(el().grow(1.0)).children(faces)))
 }

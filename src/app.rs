@@ -756,6 +756,7 @@ impl App {
         shown |= agents::poll(self, clock, tx);
         shown |= sync::poll(self, clock, tx);
         shown |= beside::poll(self, clock, tx);
+        apps::lanes::poll(self);
         shown |= apps::tasks::poll(self, clock, tx);
         shown |= apps::calendar::outside::poll(self, clock, tx);
         apps::calendar::ours::poll(self, clock, tx);

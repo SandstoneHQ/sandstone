@@ -284,6 +284,18 @@ pub fn filling(s: &App, t: Theme, file: u64, w: f32, h: f32) -> El {
     }
 }
 
+/// The same over the words of a card, with round corners above.
+pub fn cover(s: &App, t: Theme, file: u64, w: f32, h: f32, r: f32) -> El {
+    let e = el().w(w).h(h).corners([r, r, 0.0, 0.0]).fill(t.wash);
+    match image(s, file, w.max(h)) {
+        Some(i) if i.error().is_none() => {
+            let e = e.pixels_fit(i.pixels(), SurfaceFit::Fill);
+            if t.dark { e.child(el().absolute(0.0, 0.0).w(w).h(h).corners([r, r, 0.0, 0.0]).fill(Color::BLACK.alpha(0.08))) } else { e }
+        }
+        _ => e,
+    }
+}
+
 /// Bright pictures are a little quieter on a dark page.
 pub fn dim(e: El, t: Theme, w: f32, h: f32, r: f32) -> El {
     if t.dark { e.child(el().absolute(0.0, 0.0).w(w).h(h).radius(r).fill(Color::BLACK.alpha(0.08))) } else { e }

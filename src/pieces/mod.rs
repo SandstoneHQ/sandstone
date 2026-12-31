@@ -220,7 +220,8 @@ pub enum Is {
     /// A box to show or hide something: a folder or an Inbox, or what the words say.
     Pick { words: String, on: bool, place: Option<(crate::spaces::Id, Option<u64>)> },
     /// Notes as rows with a column for each thing they have. A press on the head of a column is the press of this piece.
-    Notes { which: Which, by: Option<By>, down: bool },
+    /// Only those with this tag, unless it is empty.
+    Notes { which: Which, by: Option<By>, down: bool, tag: String },
     /// People by their names, with how to reach them. What is written in the field with the key `find` finds some of them, and what is in
     /// it stands beside how many there are.
     People { which: Which, find: String },
@@ -369,6 +370,8 @@ pub struct Piece {
     pub scroll: bool,
     /// Of a tool: it is on, or the one that was chosen.
     pub picked: bool,
+    /// A press on it closes the menu it is in.
+    pub closes: bool,
     /// Said aloud as the name of a part of the page.
     pub head: bool,
     /// A field that is empty again as soon as somebody pressed Return.

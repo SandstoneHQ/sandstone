@@ -1953,16 +1953,27 @@ impl State {
                 }
             }
         }
-        if local.is_some() && (to.space != k.space || to.parent != k.parent || to.data != k.data) {
+        // What a plugin keeps is one thing with a time on it, and the later one counts, whichever the server heard last. Without a connection an old
+        // one may have waited here for days, or on the device that sent this.
+        let mut late = false;
+        if let Some(l) = local.as_ref().filter(|_| k.kind == ItemKind::Kept) {
+            let time = |d: &BTreeMap<String, String>| d.get("at").and_then(|a| a.parse::<i64>().ok()).unwrap_or(0);
+            match time(&k.data).cmp(&time(&l.data)) {
+                std::cmp::Ordering::Greater => {
+                    // The old one may be on its way from here right now, and then it would be the last that the server hears.
+                    late = db.prepare_cached("SELECT 1 FROM changed WHERE item = ?1").and_then(|mut q| q.exists([id])).map_err(why)?;
+                    to.data = k.data.clone();
+                }
+                std::cmp::Ordering::Less => to.data = l.data.clone(),
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+        if local.is_some() && (to.space != k.space || to.parent != k.parent || to.data != k.data || late) {
             // The server has to hear that it is different here. It may not be marked any more: moved, sent, and moved back before the
             // answer, it was as it was known. And when it is marked, words of it can be on their way, whose answer is not about this.
             db.execute("UPDATE sync SET turn = turn + 1", []).map_err(why)?;
             db.prepare_cached("INSERT INTO changed (item, kind, n) SELECT ?1, ?2, turn FROM sync WHERE true ON CONFLICT (item) DO UPDATE SET n = excluded.n").and_then(|mut q| q.execute(params![id, k.kind])).map_err(why)?;
         }
-        // What a plugin keeps is one thing with a time on it. Without a connection an old one may have waited here for
-        // days, and what another device saved since is newer.
-        let time = |d: &BTreeMap<String, String>| d.get("at").and_then(|a| a.parse::<i64>().ok()).unwrap_or(0);
-        if k.kind == ItemKind::Kept && local.is_some() && time(&k.data) > local.as_ref().map_or(0, |l| time(&l.data)) { to.data = k.data.clone() }
         let personal: Option<i64> = db.query_row("SELECT personal FROM sync", [], |r| r.get(0)).map_err(why)?;
         let space = (Some(to.space) != personal).then_some(to.space as u64);
         let parent = (to.parent != 0 && is_there(db, "folders", to.parent)?).then_some(to.parent as u64);

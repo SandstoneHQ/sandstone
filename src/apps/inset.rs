@@ -151,7 +151,7 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, x: Inset) -> El {
             let b = kanban::board(s, x.folder());
             let n = b.lanes.len() as f32;
             let lane = ((w - 16.0 - (n - 1.0) * 6.0) / n).floor().clamp(LANE, 300.0);
-            el().key(format!("inset-body{id:x}")).w_full().scroll_x().child(lanes::draw(s, t, &lanes::of_notes(&b), lane, place).px(8.0).py(8.0))
+            el().key(format!("inset-body{id:x}")).w_full().scroll_x().child(lanes::draw(s, t, &lanes::of_notes(s, &b), lane, place).px(8.0).py(8.0))
         }
         Id::Calendar => {
             let all = calendar::days(s, x.folder(), calendar::first_day(s, by));

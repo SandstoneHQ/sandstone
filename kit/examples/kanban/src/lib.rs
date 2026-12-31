@@ -10,6 +10,8 @@ pub struct Kanban {
     no: String,
     /// Only the cards for this person are shown.
     only: String,
+    /// Only the cards with this tag are shown.
+    tag: String,
 }
 
 const STAGES: [(&str, &str); 4] = [("ideas", "Backlog"), ("doing", "In progress"), ("review", "Review"), ("done", "Done")];
@@ -27,9 +29,24 @@ impl Kanban {
         Some(self.only.as_str()).filter(|w| self.board.people.iter().any(|p| p == w))
     }
 
+    /// The tags on this board, the one that most cards have first.
+    fn tags(&self) -> Vec<(String, usize)> {
+        let mut all: Vec<(String, usize)> = Vec::new();
+        for x in self.board.lanes.iter().flat_map(|l| &l.cards).flat_map(|c| &c.tags) {
+            match all.iter_mut().find(|t| t.0 == *x) { Some(t) => t.1 += 1, None => all.push((x.clone(), 1)) }
+        }
+        all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        all
+    }
+
+    /// The tag whose cards are shown, as long as the board has any.
+    fn tag(&self) -> Option<&str> {
+        Some(self.tag.as_str()).filter(|w| self.board.lanes.iter().flat_map(|l| &l.cards).any(|c| c.tags.iter().any(|x| x == w)))
+    }
+
     fn lane(&self, i: usize, l: &Lane) -> Piece {
         let c = &l.column;
-        let cards = l.cards.iter().filter(|c| self.only().is_none_or(|w| c.people.iter().any(|p| p == w))).map(|c| card(&c.note));
+        let cards = l.cards.iter().filter(|c| self.only().is_none_or(|w| c.people.iter().any(|p| p == w)) && self.tag().is_none_or(|w| c.tags.iter().any(|x| x == w))).map(|c| card(&c.note));
         let menu = self.board.may_change.then(|| self.menu(i, c));
         lane(&c.id, &c.name, cards.chain(menu)).stage(&c.stage).on(format!("add {}", c.id))
     }
@@ -62,7 +79,15 @@ impl Kanban {
                 self.only = if self.only == of { String::new() } else { of.into() };
                 Ok(())
             }
-            "add" => app.new_card(&self.board.folder, of),
+            "tag" => {
+                self.tag = of.into();
+                Ok(())
+            }
+            "add" => {
+                // The new card has no tag and is nobody's, so it would not be there.
+                (self.only, self.tag) = Default::default();
+                app.new_card(&self.board.folder, of)
+            }
             "name" => {
                 let name = app.field(&format!("name {of}")).trim().to_owned();
                 if name.is_empty() { return Ok(()) }
@@ -103,7 +128,9 @@ impl Plugin for Kanban {
             let on = self.only() == Some(p);
             person(p).key(format!("only {p}")).picked(on).label("Only {}").on(format!("only {p}")).tip(if on { "Show all cards" } else if *p == b.me { "Only your cards" } else { "Only {}" }).when(self.only().is_some() && !on, |f| f.faint(0.45))
         });
-        let faces = (b.people.len() > 1).then(|| bar(faces.take(24)).align("end"));
+        let faces = (b.people.len() > 1).then(|| faces.take(24)).into_iter().flatten();
+        let top: Vec<Piece> = tag_menu(&self.tags(), self.tag().unwrap_or("")).into_iter().chain(faces).collect();
+        let faces = (!top.is_empty()).then(|| bar(top).align("end"));
         board(boards.chain(b.lanes.iter().enumerate().map(|(i, l)| self.lane(i, l))).chain(faces)).folder(&b.folder)
     }
 
@@ -130,7 +157,7 @@ mod tests {
     fn a_board() -> Board {
         let lane = |id: &str, name: &str, stage: &str, cards: &[(&str, &[&str])]| Lane {
             column: Column { id: id.into(), name: name.into(), stage: stage.into() },
-            cards: cards.iter().map(|(n, who)| Card { note: (*n).into(), people: who.iter().map(|w| (*w).to_owned()).collect() }).collect(),
+            cards: cards.iter().map(|(n, who)| Card { note: (*n).into(), people: who.iter().map(|w| (*w).to_owned()).collect(), tags: Vec::new() }).collect(),
         };
         Board { folder: "f".into(), may_change: true, people: vec!["1".into(), "2".into()], me: "1".into(), lanes: vec![lane("a", "Later", "ideas", &[("n1", &["1"]), ("n2", &["2"])]), lane("b", "Now", "doing", &[("n3", &[])])], ..Board::default() }
     }
@@ -167,6 +194,27 @@ mod tests {
         assert_eq!(drawn(&mut t), [1, 0]);
         t.press("only 2");
         assert_eq!(drawn(&mut t), [2, 1]);
+    }
+
+    #[test]
+    fn the_cards_with_a_tag() {
+        let mut b = a_board();
+        b.lanes[0].cards[0].tags = vec!["client".into(), "site visit".into()];
+        b.lanes[1].cards[0].tags = vec!["client".into()];
+        let mut t = Test::<Kanban>::new();
+        t.board("", b);
+        assert!(t.says("All tags"));
+        t.press("tag client");
+        assert_eq!(drawn(&mut t), [1, 1]);
+        t.press("tag site visit");
+        assert_eq!(drawn(&mut t), [1, 0]);
+        t.press("only 2");
+        assert_eq!(drawn(&mut t), [0, 0]);
+        t.press("tag ");
+        assert_eq!(drawn(&mut t), [1, 0]);
+        // A new one is nobody's and has no tag, so all of them are there with it.
+        t.press("add a");
+        assert_eq!(drawn(&mut t).iter().sum::<usize>(), t.on_board("").lanes.iter().map(|l| l.cards.len()).sum::<usize>());
     }
 
     #[test]

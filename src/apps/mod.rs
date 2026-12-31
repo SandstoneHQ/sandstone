@@ -262,8 +262,8 @@ impl App {
         }
         if self.in_notes() {
             crate::who::again(self);
-            // A month in the note has tasks in it.
-            if self.doc.blocks().iter().any(|b| matches!(b.kind, crate::doc::Kind::Inset(x) if x.app == Id::Calendar)) { self.ask_tasks() }
+            // A month in the note has tasks in it, and the cards of a board say how many are done.
+            if self.doc.blocks().iter().any(|b| matches!(b.kind, crate::doc::Kind::Inset(x) if matches!(x.app, Id::Calendar | Id::Kanban))) { self.ask_tasks() }
         }
         // In a note that is soon enough together with what a plugin hears.
         if !self.notes_page() { table::again(self); people::again(self) }

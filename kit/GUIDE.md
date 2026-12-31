@@ -167,6 +167,7 @@ never fails. `j.there()` says whether it is.
 
     let found = app.notes(&Find { folder, tag, words, most })?;   // Find::default() is all it may read
     let words = app.read(&note.id)?;                              // as Markdown
+    let tags = app.tags(folder)?;                                 // each with how many notes have it, the most used first
     let folders = app.folders()?;                                 // with the columns of their boards
     let tasks = app.tasks()?;                                     // the checkboxes in those notes
     let some = app.tasks_in(app.folder(), false)?;                // for a list: where and when, without the words, and quick
@@ -306,7 +307,7 @@ something at the end of the bar.
 
 With `"notes"` in `wants` the boards of the person are yours too, those that Board shows:
 
-    let b = app.board(app.folder())?;                          // lanes with cards, people, may_change
+    let b = app.board(app.folder())?;                          // lanes with cards, their tags, people, may_change
     app.put_card(&b.folder, note, lane, before)?;              // what came with Event::Drop
     app.new_card(&b.folder, lane)?;                            // makes a note there and opens it, after a press
     app.set_columns(&b.folder, &columns)?;                     // after a press. One without an id is new
@@ -314,19 +315,25 @@ With `"notes"` in `wants` the boards of the person are yours too, those that Boa
 `person(id)` is the face of somebody in `b.people`, and `{}` in its `.tip` and `.label` is what they are called. Your plugin isn't told.
 `kit/examples/kanban` is the Board app of Sandstone itself, made this way in a little more than a hundred lines.
 
-In a menu a button and Return in a field close it, and `app.open_menu("key")` opens one after a press, also one that you only draw then.
+In a menu a button, what `.closes()` and Return in a field close it, and `app.open_menu("key")` opens one after a press, also one that you only draw then.
 
 ### Notes as rows
 
     notes_in(app.folder()).sorted(&self.by, self.down).on("by")
 
-All notes in a folder and in those below it, or all that you may read when that is `""`, with a column for the name, the status, the day, the folder and
-when each was edited, or fewer where there is no room. Sandstone puts them in order and draws those that show, so twenty thousand are as quick
+All notes in a folder and in those below it, or all that you may read when that is `""`, with a column for the name, the status, who has it, the day, the
+folder and when each was edited, or fewer where there is no room. Tags, checkboxes and comments stand beside the name, and there is a line for a new note. Sandstone puts them in order and draws those that show, so twenty thousand are as quick
 as twenty. A press on a name opens the note, one on a status or a day changes it, with Undo, and a note that changed goes to its new place at once.
 You do nothing for that, and you don't have to ask for the notes. It only needs `"notes"` in `wants`.
 
 `.sorted(by, down)` is the order: `title`, `status`, `date` or `edited`, where `down` is the other way round. With `.on("by")` people press the names of
 the columns, and you hear `Event::Press("by title")` and so on. Keep which one it is and draw it so.
+
+`.tagged(tag)` leaves only the notes with that tag, and `""` all of them. `app.tags(folder)` says which tags there are and how many notes have each, and
+`tag_menu(&tags, &now)` is the menu to choose one with, the same as in Board and Table. You hear `Event::Press("tag client")`, and `"tag "` for all:
+
+    let rows = notes_in(app.folder()).tagged(&self.tag);
+    match tag_menu(&self.tags, &self.tag) { Some(m) => rows.with(bar([m]).align("end")), None => rows }
 
 To choose the notes yourself, `notes(ids)` shows these in the order you give them:
 
@@ -335,7 +342,7 @@ To choose the notes yourself, `notes(ids)` shows these in the order you give the
 
 Rows that are all of your page get all of the room, and the names of the columns stay at the top. `bar([…]).align("end")`, added with `.with(…)`, puts something at
 the end of the bar. There are such rows once in a page or a block, and in a block of a note the first 200 are there. `kit/examples/table` is the Table of
-Sandstone itself, and it is about thirty lines.
+Sandstone itself, and it is about fifty lines.
 
 ### People
 

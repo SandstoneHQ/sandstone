@@ -46,7 +46,7 @@ fn picture(s: &App, t: Theme, id: Id, (w, h): (f32, f32), at: [f32; 2], scale: f
         Id::Kanban => {
             // The folder with the most cards says the most.
             let b = kanban::board(s, s.app_folder(id));
-            lanes::draw(s, t.wide(), &lanes::of_notes(&b), 232.0, On::STILL)
+            lanes::draw(s, t.wide(), &lanes::of_notes(s, &b), 232.0, On::STILL)
         }
         Id::Calendar => {
             let all = calendar::days(s, None, calendar::first_day(s, 0));

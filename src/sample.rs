@@ -419,6 +419,26 @@ fn given(s: &mut App) {
     }
 }
 
+/// The same board with everything that a card can say: a picture, tags, tasks and comments.
+fn full_cards(s: &mut App) {
+    given(s);
+    let find = |s: &App, name: &str| s.notes.iter().find(|h| h.title.starts_with(name)).map(|h| h.id);
+    for (file, name) in [(77, "harbour"), (78, "stockholm")] { s.saver.write(Write::File(file, photo(name).into())) }
+    let all: [(&str, Option<u64>, &[&str], (usize, usize), u64); 7] = [
+        ("Facade sample", Some(77), &["bronze", "supplier"], (3, 7), 2), ("Lobby lighting", None, &["client", "electrical", "ground-floor", "second-round"], (0, 0), 0),
+        ("Weekly review", None, &[], (4, 4), 0), ("Ground floor tenants", None, &["lease"], (1, 3), 5), ("Kitchens", Some(78), &["drawings"], (2, 12), 1),
+        ("Measure no. 14", None, &["site"], (0, 2), 0), ("Stair handrail", None, &[], (0, 0), 1),
+    ];
+    for (name, picture, tags, (done, tasks), said) in all {
+        let Some(id) = find(s, name) else { continue };
+        s.place(id, |h| (h.picture, h.tags) = (picture, tags.iter().map(|x| tagged(x)).collect()));
+        let Some(head) = s.note(id).cloned() else { continue };
+        for i in 0..tasks { s.saver.write(Write::Append(Box::new(head.clone()), Data::new(Kind::Todo { level: 0, done: i < done, plan: own(Plan::NONE) }, format!("Step {}", i + 1)))) }
+        for i in 0..said { remark(s, 9000 + id * 10 + i, id, 2, 5, None, &[], "Can we see both?") }
+    }
+    s.ask_tasks();
+}
+
 /// A café that runs on lists: tasks with people, days and repeats, on the page of all tasks or in their note.
 fn plans(s: &mut App, note: bool) {
     page(s, Page::One(Id::Tasks));
@@ -1332,6 +1352,10 @@ pub const SCENES: &[Scene] = &[
     ("dark-apps", |s| { dark(s); page(s, Page::Apps); s.lose_app(Id::Kanban); s.lose_app(Id::Table) }),
     ("light-offer", |s| { light(s); page(s, Page::Apps); s.lose_app(Id::Table); s.over = Some(Over::Offer(Id::Table)) }),
     ("dark-offer", |s| { dark(s); page(s, Page::Apps); s.lose_app(Id::Kanban); s.over = Some(Over::Offer(Id::Kanban)) }),
+    ("light-board-cards", |s| { light(s); page(s, Page::One(Id::Kanban)); full_cards(s) }),
+    ("light-board-tags", |s| { light(s); page(s, Page::One(Id::Kanban)); full_cards(s); s.menu = Some(Menu::PlugMenu { of: plug::num("kanban.sandstone"), place: None, menu: "tags".into(), at: At::Key("plug-kanban.sandstone-page:tags".into()) }) }),
+    ("light-board-tag", |s| { light(s); page(s, Page::One(Id::Kanban)); full_cards(s); plug::tell(s, "kanban.sandstone", None, "press", &[("what", "tag client")], 0.0) }),
+    ("dark-board-cards", |s| { dark(s); page(s, Page::One(Id::Kanban)); full_cards(s); s.show_folder(Id::Kanban, Some(2)) }),
     ("light-kanban", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)) }),
     ("dark-kanban", |s| { dark(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(3)) }),
     ("light-folder-inside", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
@@ -1504,6 +1528,10 @@ pub const SCENES: &[Scene] = &[
     ("dark-plan-drag", |s| { dark(s); plans(s, false); s.drop_day = Some(Some(s.wall().day() + 2)); hand(s, crate::drag::What::Task(1), "Send the prices to the printer", [300.0, 640.0]) }),
     ("light-tray", |s| { light(s); let f = s.folders.first().map(|f| f.id); s.step(crate::phone::Stop::List(Scope::All)); s.drop_on = f.map(Scope::Folder); hand(s, crate::drag::What::Note(1), "Harbour Tower", [200.0, 620.0]) }),
     ("dark-tray", |s| { dark(s); let f = s.folders.first().map(|f| f.id); s.step(crate::phone::Stop::List(Scope::All)); s.drop_on = f.map(Scope::Folder); hand(s, crate::drag::What::Note(1), "Harbour Tower", [200.0, 620.0]) }),
+    ("light-rows-all", |s| { light(s); page(s, Page::One(Id::Table)); full_cards(s) }),
+    ("light-rows-tags", |s| { light(s); page(s, Page::One(Id::Table)); full_cards(s); s.menu = Some(Menu::PlugMenu { of: plug::num("table.sandstone"), place: None, menu: "tags".into(), at: At::Key("plug-table.sandstone-page:tags".into()) }) }),
+    ("light-rows-tag", |s| { light(s); page(s, Page::One(Id::Table)); full_cards(s); plug::tell(s, "table.sandstone", None, "press", &[("what", "tag client")], 0.0) }),
+    ("dark-rows-all", |s| { dark(s); page(s, Page::One(Id::Table)); full_cards(s); s.show_folder(Id::Table, Some(2)) }),
     ("light-rows", |s| { light(s); page(s, Page::One(Id::Table)) }),
     ("dark-rows", |s| { dark(s); page(s, Page::One(Id::Table)); s.show_folder(Id::Table, Some(2)) }),
     ("light-rows-status", |s| { light(s); page(s, Page::One(Id::Table)); s.menu = Some(Menu::Status { id: 2, at: At::Key("ts2".into()) }) }),

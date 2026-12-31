@@ -263,7 +263,7 @@ fn leaving_a_space() {
     until(&mut [&mut a, &mut b], "it is there", |d| invites(d[1]) == 1);
     let i = b.app().me().unwrap().invites[0].id;
     click(&mut b, &format!("join{i:x}"));
-    until(&mut [&mut a, &mut b], "Bo is in", |d| d[1].app().spaces.len() == 1);
+    until(&mut [&mut a, &mut b], "Bo is in, and the space is open", |d| d[1].app().spaces.first().is_some_and(|x| d[1].app().within == sandstone::spaces::Within::Only(Some(x.id))));
     b.p.wait(0.2);
     b.p.click("space");
     assert!(b.says("2 people") && !there(&b, "m-rename"), "only its owner names it");
