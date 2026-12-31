@@ -21,6 +21,7 @@ use crate::theme::{self, Theme};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     Note(u64),
+    Canvas(u64),
     /// The block whose handle it is.
     Block(u64),
     Folder(u64),
@@ -132,6 +133,7 @@ fn menu(s: &mut App, what: What, at: At, tx: &mut Tx) {
     match what {
         What::Note(id) if s.with_list() && !(s.phone.get() && s.trail.here() == Stop::Home) => picks::note_menu(s, id, at, tx),
         What::Note(id) => popup::open(s, Menu::Note { id, at }, tx),
+        What::Canvas(id) => popup::open(s, Menu::Canvas { id, at }, tx),
         What::Folder(id) => picks::menu(s, id, at, tx),
         What::Section(id) => popup::open(s, Menu::Section { id, at }, tx),
         What::Block(id) => if let Some(note) = s.open.as_ref().map(|h| h.id).filter(|_| s.doc.plan(id).is_some() && !s.reads()) { planned::open(s, note, id, at, tx) },
@@ -240,9 +242,10 @@ pub fn look(s: &mut App, tx: &mut Tx) {
             inset::aim(s, id, x, y, all);
             landed(s, [x, y], tx);
         }),
-        What::Note(_) => tx.elements_at_in("side", x, y, move |s: &mut App, hit, tx| {
+        What::Note(_) | What::Canvas(_) => tx.elements_at_in("side", x, y, move |s: &mut App, hit, tx| {
             s.apps.drop = None;
-            let to = hit.iter().find_map(|p| scope(s, p.key.as_deref()?)).filter(|to| *to != Scope::Trash || s.scope != Scope::Trash);
+            let drawn = matches!(s.hand, Some(Hand { what: What::Canvas(_), .. }));
+            let to = hit.iter().find_map(|p| scope(s, p.key.as_deref()?)).filter(|to| if drawn { matches!(to, Scope::Folder(_)) } else { *to != Scope::Trash || s.scope != Scope::Trash });
             s.drop_on = to;
             s.drop_space = if to.is_some() { None } else { hit.iter().find_map(|p| space(s, p.key.as_deref()?)) };
             shelf::linger(s, tx);
@@ -284,6 +287,14 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
             _ => {}
         },
         What::Plug(n) => crate::plug::view::dropped(s, n, tx),
+        What::Canvas(id) => match (to, s.drop_space) {
+            (Some(Scope::Folder(f)), _) => {
+                let space = s.folder(f).and_then(|f| f.space);
+                s.move_canvas_to(id, space, Some(f), tx);
+            }
+            (_, Some(space)) => s.move_canvas_to(id, space, None, tx),
+            _ => {}
+        },
         What::Section(id) => if let Some(g) = s.gap { s.move_section(id, g.after) },
         What::Note(id) if s.drop_day.is_some() => if let Some(day) = s.drop_day { tray::put_card_day(s, id, day, tx) },
         What::Note(id) if s.apps.drop.is_some() => match s.apps.drop.take() {

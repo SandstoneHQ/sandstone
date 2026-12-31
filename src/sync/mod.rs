@@ -208,7 +208,7 @@ pub fn sign_out(s: &mut App, chosen: bool) {
     let canvases: Vec<u64> = s.apps.canvas.all.iter().filter(|c| of(c.space)).map(|c| c.id).collect();
     for id in canvases {
         if kept.contains(&id) {
-            s.apps.canvas.all.iter_mut().filter(|c| c.id == id).for_each(|c| c.space = None);
+            s.apps.canvas.all.iter_mut().filter(|c| c.id == id).for_each(|c| (c.space, c.folder) = (None, None));
         } else {
             canvas::lost(s, id);
         }
@@ -332,7 +332,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
                 }
             }
             Came::NoNote(id) => drop(gone.insert(*id)),
-            Came::Folder(f, folders, inside) => {
+            Came::Folder(f, [folders, inside, drawn]) => {
                 let all = if f.section { &mut s.sections } else { &mut s.folders };
                 match all.iter_mut().find(|x| x.id == f.id) {
                     Some(x) => *x = f.clone(),
@@ -344,6 +344,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
                 for h in s.notes.iter_mut().chain(&mut s.open).chain(&mut s.going).filter(|h| inside.contains(&h.id)) {
                     h.folder = Some(f.id);
                 }
+                for c in s.apps.canvas.all.iter_mut().filter(|c| drawn.contains(&c.id)) { c.folder = Some(f.id) }
             }
             Came::NoFolder(id) => {
                 s.folders.retain(|f| f.id != *id);
@@ -354,6 +355,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
                 for h in s.notes.iter_mut().chain(&mut s.open).chain(&mut s.going).filter(|h| h.folder == Some(*id)) {
                     h.folder = None;
                 }
+                for c in s.apps.canvas.all.iter_mut().filter(|c| c.folder == Some(*id)) { c.folder = None }
                 if s.scope == Scope::Folder(*id) {
                     s.scope = Scope::All;
                 }
@@ -426,6 +428,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
                     canvas::lost(s, *was);
                     s.apps.canvas.all.push(canvas::Canvas { id: *now, ..c });
                 }
+                for c in s.apps.canvas.all.iter_mut().filter(|c| c.folder == Some(*was)) { c.folder = Some(*now) }
                 if s.scope == Scope::Folder(*was) { s.scope = Scope::Folder(*now) }
                 if s.unfolded.remove(was) { s.unfolded.insert(*now); }
                 let whole = !said.is_empty();
@@ -450,7 +453,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
                     }
                     if let Some(c) = s.apps.canvas.all.iter().find(|c| c.id == *was).cloned() {
                         canvas::lost(s, *was);
-                        s.apps.canvas.all.push(canvas::Canvas { id: *now, space: None, ..c });
+                        s.apps.canvas.all.push(canvas::Canvas { id: *now, space: None, folder: c.folder.filter(|_| c.space.is_none()), ..c });
                     }
                     for c in &mut s.sync.comments { if let Some((_, new)) = h.said.iter().find(|(old, _)| *old == c.id) { *c = new.clone() } }
                     s.sync.comments.retain(|c| c.note != *was);
@@ -459,7 +462,7 @@ pub(crate) fn merged(s: &mut App, done: u64, all: Vec<Came>, clock: f64, tx: &mu
                 if let Some(x) = h.closed {
                     s.say(format!("You can only {} {} now. What you wrote there is in Personal", if s.shared(Some(x)).is_some_and(|x| x.level == wire::Level::Comment) { "comment in" } else { "read" }, s.space_name(Some(x))), None, tx);
                 }
-                outside(s, &h.folders.iter().chain(&h.notes).chain(h.again.iter().map(|(_, now)| now)).copied().collect());
+                outside(s, &h.folders.iter().chain(&h.notes).chain(&h.canvases).chain(h.again.iter().map(|(_, now)| now)).copied().collect());
             }
         }
     }
@@ -500,6 +503,9 @@ fn outside(s: &mut App, home: &HashSet<u64>) {
     }
     for n in s.notes.iter_mut().chain(&mut s.open).chain(&mut s.going).filter(|n| home.contains(&n.id)) {
         n.folder.take_if(|p| !own.contains(p));
+    }
+    for c in s.apps.canvas.all.iter_mut().filter(|c| home.contains(&c.id)) {
+        c.folder.take_if(|p| !own.contains(p));
     }
 }
 
@@ -575,6 +581,9 @@ pub(crate) fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
             }
             News::Refused(item, code) => if let Some(c) = &mut s.agents.client {
                 c.refused.insert(item, code);
+            } else if code == Why::Wrong && s.apps.canvas.all.iter().any(|c| c.id == item && c.folder.is_some()) {
+                s.put_canvas_at(&[item], None);
+                shown = true;
             } else if code == Why::Wrong && s.folder(item).is_some_and(|f| f.parent.is_some()) {
                 // It can't be in there, as when that went into this one on another device. So it is in none.
                 s.change_folder(item, |f| f.parent = None);

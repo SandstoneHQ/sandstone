@@ -479,7 +479,7 @@ that one is joined to. For words on a thing, `field(…).plain()` looks like the
 With `"canvases": "change"` in `wants` a plugin draws on the canvases of the person. Everybody who has one open sees it at
 once, agents can draw on it too, and it is on every device.
 
-    let all = app.canvases()?;                                 // id, name, space, reads
+    let all = app.canvases()?;                                 // id, name, space, folder, reads
     let things = app.things(&all[0].id)?;                      // cards, shapes, areas, notes, lines and arrows, with their places
     let card = Thing { words: "Call the mill".into(), hue: "yellow".into(), x: 40.0, y: 40.0, w: 220.0, ..Thing::default() };
     let ids = app.put(&all[0].id, &[card], &[])?;              // the last is what to take off, by ids

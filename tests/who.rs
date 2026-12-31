@@ -572,7 +572,7 @@ fn a_name_from_before_the_update_is_found() {
     let was = db.named_people().unwrap();
     assert_eq!((was.len(), was[0].to, was[0].words.as_str()), (1, to, "Ask @Luka"));
     drop(db);
-    rusqlite::Connection::open(&file).unwrap().execute_batch("DROP TABLE mentions; PRAGMA user_version = 26").unwrap();
+    rusqlite::Connection::open(&file).unwrap().execute_batch("DROP TABLE mentions; ALTER TABLE canvases DROP COLUMN folder; PRAGMA user_version = 26").unwrap();
     let mut db = Sqlite::open(&file).unwrap();
     assert_eq!(db.named_people().unwrap(), was);
     // Gone with its note.

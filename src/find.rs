@@ -398,8 +398,12 @@ fn line(s: &App, t: Theme, f: &Find, item: &Item, terms: &[String]) -> El {
         }
         Item::Canvas(i) => {
             let d = &f.drawn[*i];
-            let space = s.apps.canvas.all.iter().find(|c| c.id == d.id).map(|c| c.space);
-            let place = space.filter(|_| (s.within == Within::All || f.wide) && !s.spaces.is_empty()).map(|x| s.space_name(x).to_owned()).unwrap_or_default();
+            // Its folder, as with a note, or its space when that isn't clear.
+            let place = s.canvas(d.id).map(|c| match c.folder {
+                Some(x) if !f.wide => s.folder_name(Some(x)).to_owned(),
+                _ if (s.within == Within::All || f.wide) && !s.spaces.is_empty() => s.space_name(c.space).to_owned(),
+                _ => String::new(),
+            }).unwrap_or_default();
             base(&icons::CANVAS, match (d.line.is_empty(), t.phone) { (true, false) => 36.0, (true, true) => 48.0, (false, false) => 48.0, (false, true) => 56.0 }).label(d.name.clone())
                 .child(col().grow(1.0).min_w(0.0)
                     .child(marked(&d.name, &d.name_marks, t).font(theme::UI_ON).color(t.ink).w_full().truncate())

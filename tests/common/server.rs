@@ -566,7 +566,7 @@ impl Device {
         out.extend(s.apps.canvas.all.iter().map(|c| {
             let mut things = s.saver.hand().with({ let id = c.id; move |x| x.things(id) }).unwrap();
             things.sort_by_key(|t| t.id);
-            format!("canvas {} in {} {:?}", c.name, space(c.space), things)
+            format!("canvas {} in {}/{} {:?}", c.name, space(c.space), folder(c.folder), things)
         }));
         out.extend(s.sections.iter().map(|x| format!("section {x:?}")));
         out.extend(s.spaces.iter().map(|x| format!("space {} {:?}", x.name, x.look)));

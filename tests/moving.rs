@@ -1032,12 +1032,23 @@ fn canvases_of_a_vault_come_too() {
     let cards: Vec<&str> = all.iter().filter_map(|t| if let What::Card { words, .. } = &t.what { Some(words.as_str()) } else { None }).collect();
     assert_eq!(cards, ["Buy\n- seeds\n- soil (https://example.com/soil)\nsee Shed", "rose.png"]);
     assert!(p.rt.state.has_app(sandstone::apps::Id::Canvas), "there is somewhere to see it");
+    // It is in the folder that its file was in, and written into the same one again.
+    let c = p.rt.state.apps.canvas.all[0].clone();
+    assert_eq!(p.rt.state.folder_name(c.folder), "Plans");
     // It goes away with the rest.
     p.key(rune::Key::Escape);
     p.frames(3);
     p.click("undo");
     p.frames(3);
     assert!(p.rt.state.apps.canvas.all.is_empty() && p.rt.state.notes.is_empty());
+    let mut p = empty();
+    bring(&mut p, OBSIDIAN, &[&at.0.join("Vault")]);
+    p.key(rune::Key::Escape);
+    p.frames(3);
+    let out = Place::new("vault-canvas-out");
+    std::fs::create_dir_all(&out.0).unwrap();
+    let to = export(&mut p, &out.0);
+    assert!(to.join("From Obsidian/Plans/Garden.canvas").exists(), "{to:?}");
 }
 
 /// Obsidian's own list of vaults is read, and the one that is open is the first.

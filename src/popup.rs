@@ -23,6 +23,7 @@ pub enum Menu {
     /// The open note's, from the bar above it.
     More { at: At },
     Folder { id: u64, at: At },
+    Canvas { id: u64, at: At },
     /// Everything that is chosen.
     Picked { at: At },
     /// The rows and columns of the table the caret is in.
@@ -105,6 +106,9 @@ pub enum Naming {
     NewSection(spaces::Id),
     Section(u64),
     Folder(u64),
+    Canvas(u64),
+    /// In a folder, or in none.
+    NewCanvas { space: spaces::Id, folder: Option<u64> },
     NewSpace,
     /// A folder in this space that only those can open who are let in.
     NewPrivate(u64),
@@ -124,7 +128,9 @@ pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
     // What only changes something doesn't open where nothing may be changed.
     let locked = match &m {
         Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Repeat { id, .. } | Menu::Bell { id, .. } | Menu::Times { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
-        Menu::Move { id, .. } => s.note(*id).is_some_and(|h| !s.may_take(h)),
+        Menu::Move { id, .. } => s.note(*id).map_or_else(|| s.canvas(*id).is_some() && !s.may_take_canvas(*id), |h| !s.may_take(h)),
+        Menu::Name { what: Naming::Canvas(id), .. } => !s.may_draw(*id),
+        Menu::Name { what: Naming::NewCanvas { space, folder }, .. } => !s.may_add(*space, *folder),
         Menu::Name { what: Naming::Folder(id), .. } | Menu::Due { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_change_folder(f)),
         Menu::Carry { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_take_folder(f)),
         _ => false,
@@ -170,6 +176,7 @@ pub fn name_folder(s: &mut App, folder: Option<u64>, parent: Option<u64>, at: At
 pub fn name(s: &mut App, what: Naming, at: At, tx: &mut Tx) {
     let edit = ui::typing(match what {
         Naming::Folder(f) => s.folder_name(Some(f)),
+        Naming::Canvas(id) => s.canvas(id).map_or("", |c| c.name.as_str()),
         Naming::Space(x) => s.space_name(Some(x)),
         Naming::Section(x) => s.section(x).map_or("", |x| x.name.as_str()),
         Naming::Outside(id) => s.apps.outside.all.iter().find(|x| x.kept.id == id).map_or("", |x| x.kept.name.as_str()),
@@ -180,7 +187,7 @@ pub fn name(s: &mut App, what: Naming, at: At, tx: &mut Tx) {
 
 pub fn move_note(s: &mut App, id: u64, at: At, tx: &mut Tx) {
     s.picks.moving = false;
-    let (now, space) = s.note(id).map(|h| (h.folder, h.space)).unwrap_or_default();
+    let (space, now) = s.place_of(id).unwrap_or_default();
     let pick = s.places("", space).iter().position(|p| p.folder == now).unwrap_or(0);
     open(s, Menu::Move { id, at, edit: ui::typing(""), pick }, tx);
 }
@@ -212,6 +219,7 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
         Menu::More { at } => (at, Align::End, note(s, t, s.open.as_ref()?.id, at, false)),
         Menu::Table { at } => (at, Align::End, tables::menu(s, t)?),
         Menu::Folder { id, at } => (at, Align::End, folder(s, t, *id, at)?),
+        Menu::Canvas { id, at } => (at, Align::Start, apps::canvas::place::menu(s, t, *id, at)?),
         Menu::Picked { at } => (at, Align::End, crate::picks::all(s, t, at)),
         Menu::Move { id, at, edit, pick } => (at, Align::End, mover(s, t, *id, edit, *pick)),
         Menu::Name { what, at, edit } => (at, Align::Start, naming(s, t, *what, at, edit)),
@@ -352,7 +360,7 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
     let sharing = share::folder_row(s, t, id, at);
     let (may, removes) = (s.may_change_folder(f), s.may_take_folder(f));
     let (private, hides, home) = (s.is_private_folder(f), s.may_hide(f) && removes, s.around(f.space));
-    let (e, inside) = (at.clone(), f.space);
+    let (e, g, inside) = (at.clone(), at.clone(), f.space);
     // Who can open it is said for all of it, and not for a folder in a space that everybody is in.
     let sharing = if private { inside.filter(|_| s.can_sync()).map(|x| act("m-share", &icons::PEOPLE, "People", t, move |s, tx| share::open_people(s, x, tx))) } else { sharing };
     let mut others = s.all_spaces().filter(|x| *x != home);
@@ -366,13 +374,14 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         .map(|(app, key, i, name)| act(key, i, name, t, move |s, tx| apps::show_in(s, app, id, tx))).collect::<Vec<_>>();
     let some = !shows.is_empty();
     let aside = s.is_template(Some(id));
-    let full = s.has_children(id) || s.notes.iter().any(|h| h.folder == Some(id) && h.trashed.is_none());
+    let full = s.has_children(id) || s.canvases_of(id).next().is_some() || s.notes.iter().any(|h| h.folder == Some(id) && h.trashed.is_none());
     Some(list(t, &f.name).children(shows).children(some.then(|| line(t)))
         .children(sharing)
         .children(hides.then(|| act("m-hide", &icons::FOLDER_LOCK, "Make private", t, move |s, tx| { s.make_private(id, tx); })))
         .children((private && s.may_unhide(f)).then(|| act("m-unhide", &icons::FOLDER, "Open to everybody", t, move |s, tx| if s.others_in(s.around(inside)) == 0 { s.open_private(id, tx) } else { open(s, Menu::Unhide { folder: id, at: e.clone() }, tx) })))
         .children(may.then(|| col().w_full()
         .child(act("m-inside", &icons::NEWF, "New folder inside", t, move |s, tx| name_folder(s, None, Some(id), a.clone(), tx)))
+        .children((s.has_app(apps::Id::Canvas) && !aside).then(|| act("m-canvas", &icons::CANVAS, "New canvas", t, move |s, tx| apps::canvas::place::ask(s, inside, Some(id), g.clone(), tx))))
         .children((!aside).then(|| crate::project::folder_row(s, t, id)))
         .children((aside && !f.templates).then(|| act("m-from", &icons::TEMPLATE, "New project from this", t, move |s, tx| crate::templates::from_folder(s, id, tx))))
         .children((full && !aside).then(|| act("m-starter", &icons::COPY, "Start a new one from this", t, move |s, tx| crate::starter::open(s, id, tx))))
@@ -424,6 +433,8 @@ fn naming(s: &App, t: Theme, what: Naming, at: &At, edit: &TextEdit) -> El {
     let (label, hint, make) = match what {
         Naming::New { .. } => ("New folder", "Folder name", "Create"),
         Naming::Folder(_) => ("Rename folder", "Folder name", "Rename"),
+        Naming::Canvas(_) => ("Rename canvas", "Canvas name", "Rename"),
+        Naming::NewCanvas { .. } => ("New canvas", "Canvas name", "Create"),
         Naming::NewSection(_) => ("New section", "Section name", "Create"),
         Naming::Section(_) => ("Rename section", "Section name", "Rename"),
         Naming::NewPrivate(_) => ("New private folder", "Folder name", "Create"),
@@ -500,6 +511,8 @@ fn named(s: &mut App, tx: &mut Tx) {
     close(s, tx);
     match what {
         Naming::Folder(id) => s.change_folder(id, |f| f.name = name),
+        Naming::Canvas(id) => s.rename_canvas(id, &name),
+        Naming::NewCanvas { space, folder } => if let Some(id) = s.add_canvas(&name, space, folder) { apps::canvas::go(s, id, None, tx) },
         Naming::New { parent, space, section } => {
             let id = s.add_folder_to(&name, parent, space);
             if section.is_some() && s.folder(id).is_some_and(|f| f.space == space) {
@@ -541,14 +554,16 @@ fn new_name(s: &App, word: &str, space: spaces::Id) -> Option<String> {
 }
 
 fn mover(s: &App, t: Theme, id: u64, edit: &TextEdit, pick: usize) -> El {
-    let now = s.note(id).map(|h| (h.space, h.folder));
+    let now = s.place_of(id);
+    // What is in no folder is in the Inbox. A canvas is not.
+    let drawn = s.canvas(id).is_some();
     let home = now.and_then(|n| n.0);
     let field = input(edit, "move-to", "Move to", t)
         .on_edit_opt(|s: &mut App| match &mut s.menu { Some(Menu::Move { edit, .. }) => Some(edit), _ => None })
         .on_input_change(|s: &mut App, _| if let Some(Menu::Move { pick, .. }) = &mut s.menu { *pick = 0 })
         .on_input_key(|s: &mut App, ev, tx| {
             let Some(Menu::Move { id, edit, .. }) = &s.menu else { return false };
-            let home = s.note(*id).and_then(|h| h.space);
+            let home = s.place_of(*id).and_then(|p| p.0);
             let n = s.places(&edit.text, home).len() + usize::from(new_name(s, &edit.text, home).is_some());
             let Some(Menu::Move { pick, .. }) = &mut s.menu else { return false };
             match ev.key {
@@ -570,7 +585,7 @@ fn mover(s: &App, t: Theme, id: u64, edit: &TextEdit, pick: usize) -> El {
                 .child(text(s.space_name(p.space).to_owned()).font(theme::UI_LABEL).color(t.soft).grow(1.0).min_w(0.0).truncate())
         });
         let color = to.and_then(|f| s.folder(f)).and_then(|f| f.color.as_deref()).and_then(hex);
-        let mut el = item(format!("to{i}"), to.map_or(&icons::INBOX, |f| s.folder_icon(f)), s.folder_name(to), t)
+        let mut el = item(format!("to{i}"), to.map_or(if drawn { &icons::CANVAS } else { &icons::INBOX }, |f| s.folder_icon(f)), if drawn && to.is_none() { "Not in a folder" } else { s.folder_name(to) }, t)
             .chosen(i == pick).tint(color).end(if many && typed { s.space_name(p.space) } else { "" }).el().pl(9.0 + depth as f32 * 16.0)
             .preserve_focus_on_press(true).on_press(move |s: &mut App, tx: &mut Tx| moved(s, i, tx));
         if now == Some((p.space, to)) {
@@ -591,7 +606,7 @@ fn mover(s: &App, t: Theme, id: u64, edit: &TextEdit, pick: usize) -> El {
 
 fn moved(s: &mut App, i: usize, tx: &mut Tx) {
     let Some(Menu::Move { id, edit, .. }) = &s.menu else { return };
-    let home = s.note(*id).and_then(|h| h.space);
+    let home = s.place_of(*id).and_then(|p| p.0);
     let (id, places, new) = (*id, s.places(&edit.text, home), new_name(s, &edit.text, home));
     let (space, to) = match (places.get(i), new) {
         (Some(p), _) => (p.space, p.folder),
@@ -599,7 +614,7 @@ fn moved(s: &mut App, i: usize, tx: &mut Tx) {
         _ => return,
     };
     close(s, tx);
-    if std::mem::take(&mut s.picks.moving) { crate::picks::move_to(s, space, to, tx) } else { s.move_note_to(id, space, to, tx) }
+    if std::mem::take(&mut s.picks.moving) { crate::picks::move_to(s, space, to, tx) } else if s.canvas(id).is_some() { s.move_canvas_to(id, space, to, tx) } else { s.move_note_to(id, space, to, tx) }
 }
 
 /// A plain row for the sidebar.

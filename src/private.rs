@@ -36,6 +36,7 @@ pub struct Inner {
     pub spaces: Vec<Space>,
     folders: Vec<Folder>,
     notes: Vec<(u64, u64)>,
+    canvases: Vec<crate::apps::canvas::Was>,
 }
 
 pub const STAYS: &str = "A private folder can\u{2019}t go into another one";
@@ -213,12 +214,15 @@ impl App {
         let mut folders: Vec<Folder> = self.folders.iter().filter(|f| theirs(f.space)).cloned().collect();
         folders.sort_by_key(|f| self.path(f.id).len());
         let notes: Vec<(u64, u64)> = self.notes.iter().filter(|h| theirs(h.space)).filter_map(|h| Some((h.id, h.space?))).collect();
+        let drawn: Vec<u64> = self.apps.canvas.all.iter().filter(|c| theirs(c.space)).map(|c| c.id).collect();
+        let canvases = self.canvases_were(&drawn);
         for f in folders.iter().filter(|f| f.parent.is_none()) {
             self.change_folder(f.id, |f| f.space = None);
             self.put_in(f.id, None);
         }
         self.place_many(|h| theirs(h.space), |h| h.space = None);
-        Inner { spaces, folders, notes }
+        self.move_canvases(|c| theirs(c.space), None);
+        Inner { spaces, folders, notes, canvases }
     }
 
     pub(crate) fn drop_private(&mut self, around: u64) {
@@ -240,6 +244,7 @@ impl App {
         for f in inner.folders { self.change_folder(f.id, |x| (x.space, x.pos) = (f.space, f.pos)) }
         let to: std::collections::HashMap<u64, u64> = inner.notes.into_iter().collect();
         self.place_many(|h| to.contains_key(&h.id), |h| h.space = to.get(&h.id).copied());
+        self.canvases_back(&inner.canvases);
         self.sort_folders();
     }
 

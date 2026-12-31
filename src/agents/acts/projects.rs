@@ -189,8 +189,10 @@ pub fn begin(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
     if let Some(d) = due { show.push(Line::Row("Due date".into(), day(d))) }
     show.extend(made.folders.iter().map(|f| Line::Added(f.name.clone())));
     show.extend(made.notes.iter().map(|n| Line::Added(match n.head.date { Some(d) => format!("{}, {}", n.head.title, date_words(d)), None => n.head.title.clone() })));
+    show.extend(made.canvases.iter().map(|c| Line::Added(c.0.name.clone())));
     let says = format!("Done. {name} is {:x}, with {}", made.folder.id, some(made.notes.len(), "note"));
     let ops = std::iter::once(made.folder).chain(made.folders).map(|folder| Op::Folder { folder, on: true })
+        .chain(made.canvases.into_iter().flat_map(|(canvas, now)| { let id = canvas.id; [Op::Canvas { canvas, on: true }, Op::Things { canvas: id, was: Vec::new(), now }] }))
         .chain(made.notes.into_iter().map(|n| Op::New { head: Box::new(n.head), blocks: n.changes.written.into_iter().map(|x| x.0).collect() })).collect();
     Ok(Plan { wants: format!("start a project in {inside} from {called}"), did: format!("Started the project {name} from {called}"), says, spots: vec![(space, folder)], show: few(show), ops, ..Plan::default() })
 }

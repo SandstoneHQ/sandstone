@@ -89,6 +89,7 @@ impl Brought {
 pub struct Before {
     pub notes: Vec<Head>,
     pub folders: Vec<Folder>,
+    pub canvases: Vec<crate::apps::canvas::Was>,
     pub replaced: usize,
     /// Those that were changed here, and stayed.
     pub kept: usize,
@@ -98,6 +99,7 @@ impl Before {
     pub fn add(&mut self, other: Before) {
         self.notes.extend(other.notes);
         self.folders.extend(other.folders);
+        self.canvases.extend(other.canvases);
         self.replaced += other.replaced;
         self.kept += other.kept;
     }
@@ -277,6 +279,9 @@ pub fn settle(s: &mut App, source: Source, origin: u64, root: u64, came: &HashSe
         }
     });
     before.notes = changed.into_iter().filter(|h| !came.contains(&h.id)).collect();
+    let drawn: Vec<(u64, u64)> = s.apps.canvas.all.iter().filter_map(|c| Some((c.id, *into.get(&c.folder?)?))).collect();
+    before.canvases = s.canvases_were(&drawn.iter().map(|x| x.0).collect::<Vec<_>>());
+    for (c, to) in drawn { s.put_canvas_at(&[c], Some(to)) }
     s.folders.retain(|f| !into.contains_key(&f.id));
     for id in into.keys() { s.saver.write(Write::DropFolder(*id)) }
     if let Some(open) = s.open.as_ref().and_then(|h| going.get(&h.id)).copied() {
@@ -320,4 +325,5 @@ pub fn undo(s: &mut App, b: Before) {
         let w = &was[&h.id];
         (h.folder, h.trashed) = (w.folder, w.trashed);
     });
+    s.canvases_back(&b.canvases);
 }

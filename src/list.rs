@@ -3,6 +3,7 @@
 use rune::{El, GrowthSpec, ScrollSpec, Spring, Tx, col, el, icon, row, text};
 
 use crate::app::App;
+use crate::apps::canvas::place;
 use crate::library::{Row, Scope, title};
 use crate::popup::{self, At, Menu};
 use crate::theme::{self, Theme};
@@ -20,9 +21,13 @@ fn height(s: &App, i: usize) -> f32 {
     match s.rows.get(i) {
         Some(Row::Head(_)) => HEAD_H,
         Some(Row::Folder(..)) => FOLDER_H,
+        Some(Row::Canvas(_)) => place::row_h(s.phone.get(), is_last(s, i)),
         _ => (if s.phone.get() { PHONE_H } else { NOTE_H }) + 2.0,
     }
 }
+
+/// The last canvas before something else, which gets more room under it.
+fn is_last(s: &App, i: usize) -> bool { !matches!(s.rows.get(i + 1), Some(Row::Canvas(_))) }
 
 /// A square button with an icon.
 pub fn tool(key: impl Into<String>, i: &'static rune::Icon, name: impl Into<String>, t: Theme) -> El {
@@ -62,11 +67,13 @@ pub fn view(s: &App, t: Theme, side_hidden: bool) -> El {
             Some(Row::Note(n)) => format!("n{:x}", s.notes[*n].id).into(),
             Some(Row::Head(h)) => format!("g{h}").into(),
             Some(Row::Folder(f, _)) => format!("in{f:x}").into(),
+            Some(Row::Canvas(c)) => format!("c{c:x}").into(),
             None => String::new().into(),
         }, move |s: &App, i| match s.rows.get(i) {
             Some(Row::Note(n)) => note(s, t, i, *n),
             Some(Row::Head(h)) => row().w_full().h(HEAD_H).px(10.0).items_center().child(text(*h).font(theme::UI_SMALL).color(t.soft)),
             Some(Row::Folder(f, n)) => folder(s, t, *f, *n),
+            Some(Row::Canvas(c)) => place::line(s, t, *c, is_last(s, i)),
             None => el(),
         })
         .virtual_rows_version(s.rows_version)

@@ -553,7 +553,7 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
         };
         match drawn::read(&text_of(b), &mut file, &plain) {
             Some((things, lost)) => {
-                into.canvas(&name, things)?;
+                into.canvas(&name, &folders(&dir, false), things)?;
                 if lost > 0 { into.leave(format!("{} on the canvas {name}, because {} to a whole group", if lost == 1 { "An arrow".to_owned() } else { format!("{lost} arrows") }, if lost == 1 { "it leads" } else { "they lead" })); }
             }
             None => into.leave(format!("{name}.canvas, which isn\u{2019}t a canvas")),

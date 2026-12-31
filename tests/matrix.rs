@@ -53,7 +53,7 @@ fn store(at: Option<&std::path::Path>, notes: usize, lines: usize, deep: usize, 
     }).collect();
     s.save_all(&all).unwrap();
     if things > 0 {
-        let c = Canvas { id: new_id(), name: format!("Map {SECRET}"), space: Some(studio), pos: 1.0 };
+        let c = Canvas { id: new_id(), name: format!("Map {SECRET}"), space: Some(studio), pos: 1.0, ..Default::default() };
         s.put_canvas(&c).unwrap();
         let all: Vec<Thing> = (0..things).map(|i| Thing::read(new_id(), i as f64, &format!(r#"{{"is":"card","x":{},"y":{},"w":220,"words":"{SECRET} {i}","hue":"violet"}}"#, i % 50 * 240, i / 50 * 90)).unwrap()).collect();
         s.put_things(c.id, &all, &[]).unwrap();

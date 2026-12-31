@@ -94,7 +94,7 @@ fn make() {
     click(&mut a, 1);
     a.p.rt.paste_content(rune::ClipboardContent::new("").with_image(rune::ClipboardImage::from_rgba(60, 40, &px).unwrap()));
     a.p.wait(0.5);
-    let map = Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: None, pos: 1.0 };
+    let map = Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: None, pos: 1.0, ..Default::default() };
     let card = Thing::read(sandstone::doc::new_id(), 1.0, r##"{"is":"card","x":1,"y":0,"w":160,"words":"A card","hue":"grey"}"##).unwrap();
     a.p.rt.state.saver.write(Write::Canvas(map.clone()));
     a.p.rt.state.apps.canvas.all.push(map.clone());

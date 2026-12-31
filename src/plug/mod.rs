@@ -625,6 +625,14 @@ impl App {
         let own = if p.may(&Want::Canvases { change: true }) { Level::Change } else if p.may(&Want::Canvases { change: false }) { Level::Read } else { Level::Off };
         own.min(if self.may_add(space, None) { Level::Change } else { Level::Read })
     }
+
+    /// The same for one that is there. Somebody may draw in a folder of a space where they can only read.
+    pub(crate) fn plug_canvas(&self, id: &str, c: &crate::apps::canvas::Canvas) -> Level {
+        let level = self.plug_canvases(id, c.space);
+        if level == Level::Off || c.folder.is_none() { return level }
+        let own = self.plugs.get(id).is_some_and(|p| p.may(&Want::Canvases { change: true }));
+        if own && self.may_draw(c.id) { Level::Change } else { Level::Read }
+    }
 }
 
 impl App {
@@ -653,7 +661,7 @@ impl App {
     /// The page of a plugin that shows a canvas, when that is on the screen and the plugin may see the canvas.
     pub(crate) fn stage(&self) -> Option<(&Plug, &str, &stage::Stage)> {
         let p = self.plugs.by(self.plug_page()?).filter(|_| !self.notes_page())?;
-        p.stages.iter().filter(|x| x.0.0.is_none()).find(|x| x.1.canvas.is_some_and(|c| self.apps.canvas.all.iter().any(|k| k.id == c && self.plug_canvases(&p.about.id, k.space) >= Level::Read))).map(|x| (p, x.0.1.as_str(), x.1))
+        p.stages.iter().filter(|x| x.0.0.is_none()).find(|x| x.1.canvas.is_some_and(|c| self.apps.canvas.all.iter().any(|k| k.id == c && self.plug_canvas(&p.about.id, k) >= Level::Read))).map(|x| (p, x.0.1.as_str(), x.1))
     }
 
     /// The canvas that is on the screen, for tests.
@@ -1159,7 +1167,7 @@ fn notes_mark(s: &App, id: &str) -> (u64, bool) {
     if app_of(id).is_some() { format!("{:?}", s.within).hash(&mut h) }
     if let Some(p) = s.plugs.get(id) && p.may(&Want::Canvases { change: false }) {
         s.apps.canvas.changes.hash(&mut h);
-        for c in s.apps.canvas.all.iter().filter(|c| s.plug_canvases(id, c.space) >= Level::Read) { (c.id, &c.name, c.space).hash(&mut h) }
+        for c in s.apps.canvas.all.iter().filter(|c| s.plug_canvas(id, c) >= Level::Read) { (c.id, &c.name, c.space, c.folder.map(|f| s.folder_name(Some(f)))).hash(&mut h) }
     }
     if s.plugs.get(id).is_some_and(|p| p.may(&Want::People { change: false })) {
         for n in s.notes.iter().filter(|n| n.card.is_some() && n.trashed.is_none() && s.plug_people(id, n.space) >= Level::Read) {

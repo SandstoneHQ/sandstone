@@ -498,7 +498,7 @@ mod tests {
     fn who_only_looks_at_a_canvas_moves_nothing_on_it() {
         let mut s = crate::sample::app();
         let space = crate::sample::together(&mut s);
-        s.apps.canvas.all.push(Canvas { id: 4242, name: "Ours".into(), space: Some(space), pos: 1.0 });
+        s.apps.canvas.all.push(Canvas { id: 4242, name: "Ours".into(), space: Some(space), pos: 1.0, ..Default::default() });
         let lets = |s: &mut App, item: i64, level: Level| {
             let me = s.sync.me.as_mut().unwrap();
             me.spaces.iter_mut().find(|x| x.id == space as i64).unwrap().people.iter_mut().find(|p| p.id == 6).unwrap().lets = vec![Let { item, level }];

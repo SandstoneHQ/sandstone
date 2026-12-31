@@ -138,7 +138,7 @@ pub static ALL: &[Tool] = &[
         takes: r#""canvas":{"type":"string","description":"Name or id"}"#, needs: &[] },
     Tool { id: "canvas_draw", name: "Add from text", line: "Place shapes and arrows from a few lines of text", app: Some(Id::Canvas), changes: true,
         tells: "Draw on a canvas from lines of text, below what is there. One line for each connection: `Phone app -> API -> PostgreSQL: saves`. `-->` is dashed and `<->` points both ways. `Name (details)` adds a smaller line. `[Our servers]` on a line of its own begins an area, and a blank line ends it. Known names such as PostgreSQL, Redis, S3 or Stripe get their logo. A canvas that isn't there is made.",
-        takes: r#""canvas":{"type":"string","description":"Name or id"},"text":{"type":"string"},"space":{"type":"string","description":"For a new canvas: the space it goes in, Personal if you leave it out"}"#, needs: &["canvas", "text"] },
+        takes: r#""canvas":{"type":"string","description":"Name or id"},"text":{"type":"string"},"folder":{"type":"string","description":"For a new canvas: the folder it goes in"},"space":{"type":"string","description":"For a new canvas in no folder: the space it goes in, Personal if you leave it out"}"#, needs: &["canvas", "text"] },
 ];
 
 pub fn get(id: &str) -> Option<&'static Tool> {
@@ -574,6 +574,10 @@ fn place_path(s: &App, (space, folder): Place) -> String {
     if s.spaces.is_empty() { path } else { format!("{} / {path}", s.space_name(space)) }
 }
 
+fn canvas_path(s: &App, c: &canvas::Canvas) -> String {
+    if c.folder.is_none() { s.space_name(c.space).to_owned() } else { place_path(s, (c.space, c.folder)) }
+}
+
 /// The same with only the folders around it that somebody may know of.
 fn seen_path(s: &App, who: &str, (space, folder): Place) -> String {
     let Some(f) = folder else { return place_path(s, (space, folder)) };
@@ -655,7 +659,7 @@ fn notes_in<'a>(s: &'a App, who: &str, folder: Option<&str>) -> Yes<Vec<&'a Head
 }
 
 fn find_canvas(s: &App, who: &str, said: &str) -> Yes<Option<canvas::Canvas>> {
-    let seen = |c: &&canvas::Canvas| !hidden(s, who, c.space, None);
+    let seen = |c: &&canvas::Canvas| !hidden(s, who, c.space, c.folder);
     let low = said.trim().to_lowercase();
     let id = u64::from_str_radix(said.trim(), 16).ok();
     let all: Vec<&canvas::Canvas> = s.apps.canvas.all.iter().filter(|c| Some(c.id) == id || c.name.to_lowercase() == low).collect();
@@ -998,7 +1002,7 @@ fn everybody(c: &Call) -> Yes<Read> {
 fn drawing(c: &Call) -> Yes<Read> {
     let Some(said) = c.args.str("canvas").map(str::to_owned) else {
         return c.app(|s, who, _| {
-            let all: Vec<String> = s.apps.canvas.all.iter().filter(|c| !hidden(s, who, c.space, None)).map(|c| format!("- {} [{:x}] in {}", c.name, c.id, s.space_name(c.space))).collect();
+            let all: Vec<String> = s.apps.canvas.all.iter().filter(|c| !hidden(s, who, c.space, c.folder)).map(|c| format!("- {} [{:x}] in {}", c.name, c.id, canvas_path(s, c))).collect();
             Ok(Read { says: if all.is_empty() { "There are no canvases.".into() } else { all.join("\n") }, words: "Looked at the list of canvases".into(), place: String::new(), notes: Vec::new() })
         });
     };
@@ -1007,7 +1011,7 @@ fn drawing(c: &Call) -> Yes<Read> {
     c.app(move |s, who, _| {
         // The title of a note it may not see is not on it either.
         let says = canvas::words::write(&things, |n| s.note(n).filter(|h| !unseen(s, who, h)).map(|h| title(h).to_owned()));
-        Ok(Read { says: if says.is_empty() { "It is empty.".into() } else { cut(&says, 0) }, words: format!("Looked at the canvas {}", k.name), place: s.space_name(k.space).to_owned(), notes: Vec::new() })
+        Ok(Read { says: if says.is_empty() { "It is empty.".into() } else { cut(&says, 0) }, words: format!("Looked at the canvas {}", k.name), place: canvas_path(s, &k), notes: Vec::new() })
     })
 }
 
@@ -1524,9 +1528,13 @@ fn draw(c: &Call) -> Yes<Plan> {
             Some(x) => s.all_spaces().find(|id| s.space_name(*id).to_lowercase() == x.trim().to_lowercase()).ok_or_else(|| format!("There is no space {x}"))?,
             None => None,
         };
-        if hidden(s, who, space, None) { return Err(off_place(s, who, s.space_name(space), (space, None))) }
+        let (space, folder) = match a.str("folder").filter(|f| !f.trim().is_empty()) {
+            Some(f) => find_place(s, who, f, false).map(|w| if let Where::At(p) = w { p } else { (space, None) })?,
+            None => (space, None),
+        };
+        if hidden(s, who, space, folder) { return Err(off_place(s, who, s.space_name(space), (space, folder))) }
         let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
-        Ok((canvas::Canvas { id: new_id(), name: write::line(&said), space, pos }, true))
+        Ok((canvas::Canvas { id: new_id(), name: write::line(&said), space, folder, pos }, true))
     })?;
     let there = if new { Vec::new() } else { c.door.hand.things(canvas.id)? };
     c.app(move |s, _, a| {
@@ -1536,7 +1544,7 @@ fn draw(c: &Call) -> Yes<Plan> {
         let show = text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| Line::Added(l.into())).collect();
         let name = canvas.name.clone();
         let says = format!("Done. The canvas is {:x}", canvas.id);
-        let (id, spots) = (canvas.id, vec![(canvas.space, None)]);
+        let (id, spots) = (canvas.id, vec![(canvas.space, canvas.folder)]);
         let mut ops = Vec::new();
         if new { ops.push(Op::Canvas { canvas, on: true }) }
         ops.push(Op::Things { canvas: id, was: Vec::new(), now: put });

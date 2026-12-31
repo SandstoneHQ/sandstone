@@ -60,7 +60,7 @@ fn hers(name: &str) -> Option<(Server, Device, Device, [i64; 3])> {
         f.set(s.add_folder_to("Ideas", None, None));
         s.move_note_to(diary, None, Some(f.get()), tx);
     });
-    let c = sandstone::apps::canvas::Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: None, pos: 1.0 };
+    let c = sandstone::apps::canvas::Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: None, pos: 1.0, ..Default::default() };
     a.p.rt.state.saver.write(sandstone::store::Write::Canvas(c.clone()));
     a.p.rt.state.apps.canvas.all.push(c.clone());
     a.p.wait(0.2);
@@ -101,6 +101,30 @@ fn details_that_a_later_version_adds_stay() {
     same(&mut [&mut a, &mut b]);
     assert_eq!(s.sql(&format!("SELECT count(*) FROM items WHERE space_id = {studio} AND NOT gone")), "3");
     calm(&s, &b, "after a move");
+}
+
+/// Versions before canvases were in folders say that one is in none whenever somebody draws on it there. The others know better, and put it
+/// back. One that is taken out by somebody stays out.
+#[test]
+fn an_older_version_takes_no_canvas_out_of_its_folder() {
+    let Some((s, mut a, mut b, [folder, _, map])) = hers("older-canvas") else { return };
+    let (f, c) = (folder as u64, map as u64);
+    a.p.rt.update(move |s, tx| s.move_canvas_to(c, None, Some(f), tx));
+    same(&mut [&mut a, &mut b]);
+    let parent = |s: &Server| s.sql(&format!("SELECT parent FROM items WHERE id = {map}"));
+    let at = |d: &Device| d.app().canvas(c).and_then(|c| c.folder);
+    assert_eq!((parent(&s), at(&b)), (folder.to_string(), Some(f)));
+    let own = personal(&a);
+    let key = seal(&ring(&a, own), &format!("item {map} key"), &ring(&a, map).bytes());
+    s.sql(&format!("UPDATE spaces SET seq = seq + 1 WHERE id = {own}; UPDATE items SET data = (data::jsonb || '{{\"key\":\"{key}\"}}')::text, parent = 0, moves = moves + 1, seq = (SELECT seq FROM spaces WHERE id = {own}) WHERE id = {map}"));
+    hear(&mut [&mut a, &mut b]);
+    until(&mut [&mut a, &mut b], "it is in its folder again", |d| d.iter().all(|d| d.done() && at(d) == Some(f)) && parent(&s) == folder.to_string());
+    same(&mut [&mut a, &mut b]);
+    a.p.rt.update(move |s, tx| s.move_canvas_to(c, None, None, tx));
+    same(&mut [&mut a, &mut b]);
+    go_on(&mut [&mut a, &mut b], 1.0);
+    assert_eq!((at(&a), at(&b), parent(&s)), (None, None, "0".to_owned()));
+    assert_eq!(detail(&s, &a, map, "in"), None);
 }
 
 /// There is something that isn't a note, a folder or a canvas. This version can't show it. It stays where it is while the folder around it
@@ -303,6 +327,36 @@ fn what_a_later_version_says_about_a_note_stays() {
     }
 }
 
+/// The same with a canvas that was put in a folder on the device that was updated first.
+#[test]
+fn a_canvas_is_in_its_folder_after_the_update() {
+    // The second time somebody drew on it there before the update, so that device believes that it is in no folder.
+    for (name, drew) in [("canvas-learned", false), ("canvas-drawn", true)] { learns_of_a_canvas(name, drew) }
+}
+
+fn learns_of_a_canvas(name: &str, drew: bool) {
+    let Some((s, mut a, mut b, [folder, _, map])) = hers(name) else { return };
+    let (f, c) = (folder as u64, map as u64);
+    a.p.rt.update(move |s, tx| s.move_canvas_to(c, None, Some(f), tx));
+    same(&mut [&mut a, &mut b]);
+    let file = s.dir.join("b.notes");
+    let was = Device::of(&s, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap())));
+    let secret = std::mem::replace(&mut b, was).secret;
+    let db = rusqlite::Connection::open(&file).unwrap();
+    if drew { assert_eq!(db.execute("UPDATE known SET parent = 0, lock = 'another' WHERE item = ?1", [map]).unwrap(), 1) }
+    db.execute_batch("ALTER TABLE canvases DROP COLUMN folder; PRAGMA user_version = 27").unwrap();
+    drop(db);
+    b = Device::of(&s, App::at(&file));
+    b.secret = secret;
+    let at = |d: &Device| d.app().canvas(c).and_then(|c| c.folder);
+    assert_eq!(at(&b), Some(f), "at once");
+    until(&mut [&mut a, &mut b], "it says so too", |d| d.iter().all(|d| d.done()) && asks(d[1], move |db| db.query_row("SELECT parent FROM known WHERE item = ?1", [map], |r| r.get::<_, i64>(0))).unwrap() == folder);
+    b.p.rt.update(move |s, _| s.rename_canvas(c, "Chart"));
+    same(&mut [&mut a, &mut b]);
+    go_on(&mut [&mut a, &mut b], 1.0);
+    assert!([&a, &b].iter().all(|d| at(d) == Some(f) && d.app().canvas(c).unwrap().name == "Chart"));
+}
+
 /// One device was updated first, and gave a project a due date, an update and a template. The other one heard all of that while it didn't know
 /// what it is. Updated, it shows it, and nothing of it goes when it changes something.
 #[test]
@@ -328,9 +382,9 @@ fn what_came_before_the_update_is_there_after_it() {
     let was = Device::of(&s, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap())));
     let secret = std::mem::replace(&mut b, was).secret;
     let db = rusqlite::Connection::open(&file).unwrap();
-    let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('notes', 'folders')").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('notes', 'folders', 'canvases')").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     for t in all { db.execute_batch(&format!("DROP TRIGGER {t}")).unwrap() }
-    db.execute_batch("ALTER TABLE folders DROP COLUMN due; ALTER TABLE folders DROP COLUMN templates; ALTER TABLE notes DROP COLUMN said; ALTER TABLE notes DROP COLUMN times; DROP TABLE unread; PRAGMA user_version = 23").unwrap();
+    db.execute_batch("ALTER TABLE folders DROP COLUMN due; ALTER TABLE folders DROP COLUMN templates; ALTER TABLE notes DROP COLUMN said; ALTER TABLE notes DROP COLUMN times; ALTER TABLE canvases DROP COLUMN folder; DROP TABLE unread; PRAGMA user_version = 23").unwrap();
     drop(db);
     // It is updated, and somebody renames the project and writes in the update right away.
     b = Device::of(&s, App::at(&file));
@@ -377,9 +431,9 @@ fn an_event_is_the_same_on_every_device_and_after_an_update() {
     let was = Device::of(&s, App::new(Box::new(sandstone::store::Sqlite::in_memory().unwrap())));
     let secret = std::mem::replace(&mut b, was).secret;
     let db = rusqlite::Connection::open(&file).unwrap();
-    let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'notes'").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let all: Vec<String> = db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('notes', 'canvases')").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
     for t in all { db.execute_batch(&format!("DROP TRIGGER {t}")).unwrap() }
-    db.execute_batch("ALTER TABLE notes DROP COLUMN times; PRAGMA user_version = 25").unwrap();
+    db.execute_batch("ALTER TABLE notes DROP COLUMN times; ALTER TABLE canvases DROP COLUMN folder; PRAGMA user_version = 25").unwrap();
     drop(db);
     b = Device::of(&s, App::at(&file));
     b.secret = secret;

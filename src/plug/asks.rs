@@ -176,8 +176,8 @@ impl Asks {
         self.needs(&Want::Canvases { change: least > Level::Read }, if least > Level::Read { "changing canvases" } else { "seeing canvases" })?;
         let (id, n) = (self.id.clone(), hex(str(m, "canvas")).ok_or("There is no such canvas.")?);
         self.app(move |s, _, _| {
-            let c = s.apps.canvas.all.iter().find(|c| c.id == n).filter(|c| s.plug_canvases(&id, c.space) >= Level::Read).ok_or("There is no such canvas.")?;
-            if s.plug_canvases(&id, c.space) < least { return Err("That canvas can only be looked at.".to_owned()) }
+            let c = s.apps.canvas.all.iter().find(|c| c.id == n).filter(|c| s.plug_canvas(&id, c) >= Level::Read).ok_or("There is no such canvas.")?;
+            if s.plug_canvas(&id, c) < least { return Err("That canvas can only be looked at.".to_owned()) }
             Ok((c.id, c.space))
         })?
     }
@@ -449,9 +449,9 @@ impl Asks {
                 self.needs(&Want::Canvases { change: false }, "seeing canvases")?;
                 let (id, own) = (self.id.clone(), super::app_of(&self.id).is_some());
                 self.app(move |s, _, _| Value::from(s.apps.canvas.all.iter().filter_map(|c| {
-                    let l = s.plug_canvases(&id, c.space);
+                    let l = s.plug_canvas(&id, c);
                     // An app of ours goes with the space that is open.
-                    (l >= Level::Read && (!own || s.shown().has(c.space))).then(|| json!({ "id": format!("{:x}", c.id), "name": c.name.as_str(), "space": s.space_name(c.space), "reads": l == Level::Read }))
+                    (l >= Level::Read && (!own || s.shown().has(c.space))).then(|| json!({ "id": format!("{:x}", c.id), "name": c.name.as_str(), "space": s.space_name(s.around(c.space)), "folder": c.folder.map_or("", |f| s.folder_name(Some(f))), "reads": l == Level::Read }))
                 }).collect::<Vec<_>>()))
             }
             // Nothing of anybody's is in there.
@@ -498,12 +498,22 @@ impl Asks {
                 self.was_pressed()?;
                 self.app(move |s, _, _| { if !s.may_draw(n) { return Err("That canvas can only be looked at.".to_owned()) } s.rename_canvas(n, &name); Ok(Value::Null) })?
             }
+            "move_canvas" => {
+                self.was_pressed()?;
+                let (n, _) = self.canvas(m, Level::Change)?;
+                let at = crate::popup::At::Key(format!("plug-{}-page:canvases", self.id));
+                self.app(move |s, _, tx| {
+                    if !s.may_take_canvas(n) { return Err("Only somebody who may add to this place can do that.".to_owned()) }
+                    crate::popup::move_note(s, n, at.clone(), tx);
+                    Ok(Value::Null)
+                })?
+            }
             "drop_canvas" => {
                 // The person sees that it is gone, with a way to have it back.
                 self.was_pressed()?;
-                let (n, space) = self.canvas(m, Level::Change)?;
+                let (n, _) = self.canvas(m, Level::Change)?;
                 let there = self.door.hand.things(n)?;
-                self.app(move |s, _, tx| { if !s.may_add(space, None) { return Err("Only somebody who may add to this space can do that.".to_owned()) } s.take_canvas(n, there, tx); Ok(Value::Null) })?
+                self.app(move |s, _, tx| { if !s.may_take_canvas(n) { return Err("Only somebody who may add to this place can do that.".to_owned()) } s.take_canvas(n, there, tx); Ok(Value::Null) })?
             }
             "raise" => {
                 let (n, space) = self.canvas(m, Level::Change)?;
@@ -528,11 +538,17 @@ impl Asks {
                 let to = str(m, "space").to_owned();
                 let own = super::app_of(&self.id).is_some();
                 self.draws_on("canvas_draw", move |s| {
+                    let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
+                    // Beside the one that is on the page of Canvas, also in a folder.
+                    let beside = s.drawing().filter(|_| own).and_then(|d| s.canvas(d.0)).and_then(|c| Some((c.space, c.folder?)))
+                        .filter(|(x, f)| (to.is_empty() || s.space_name(s.around(*x)) == to) && s.may_add(*x, Some(*f)));
+                    if let Some((space, f)) = beside {
+                        return Ok((space, format!("Made the canvas {name}"), vec![Op::Canvas { canvas: Canvas { id: n, name: name.clone(), space, folder: Some(f), pos }, on: true }]));
+                    }
                     let may = |x: &spaces::Id| s.plug_canvases(&id, *x) >= Level::Change && (!own || s.shown().has(*x)) && (to.is_empty() || s.space_name(*x) == to);
                     // Two spaces can have the same name. Then it is the one of the canvas that is on the screen.
                     let space = s.drawing().map(|d| d.1).filter(|x| !to.is_empty() && may(x)).or_else(|| s.all_spaces().find(may)).ok_or("There is no space where it may make a canvas.")?;
-                    let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
-                    Ok((space, format!("Made the canvas {name}"), vec![Op::Canvas { canvas: Canvas { id: n, name: name.clone(), space, pos }, on: true }]))
+                    Ok((space, format!("Made the canvas {name}"), vec![Op::Canvas { canvas: Canvas { id: n, name: name.clone(), space, pos, ..Default::default() }, on: true }]))
                 })?;
                 Ok(Value::from(format!("{n:x}")))
             }

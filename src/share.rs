@@ -72,7 +72,7 @@ fn thing(s: &App, what: What) -> Option<Thing> {
         }
         What::Canvas(id) => {
             let c = s.apps.canvas.all.iter().find(|c| c.id == id)?;
-            Thing { id, space: c.space, folder: None, name: c.name.clone(), word: "canvas" }
+            Thing { id, space: c.space, folder: c.folder, name: c.name.clone(), word: "canvas" }
         }
         What::Space(id) => Thing { id: 0, space: Some(id), folder: None, name: s.called_space(id).to_owned(), word: "space" },
     })

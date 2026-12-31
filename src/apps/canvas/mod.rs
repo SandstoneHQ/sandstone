@@ -1,8 +1,9 @@
 //! Canvas: shapes, cards, notes and areas on a page without edges, joined by arrows that find their own way. A canvas
-//! belongs to a space. It can be written as lines of text and read back from them (`words`).
+//! belongs to a space, and can be in a folder of it. It can be written as lines of text and read back from them (`words`).
 
 pub mod hand;
 pub mod open;
+pub mod place;
 pub mod route;
 mod shapes;
 pub(crate) mod thing;
@@ -200,6 +201,9 @@ pub fn places(s: &App, things: &[Thing]) -> HashMap<u64, Rect> {
 
 // Which canvas is open.
 
+/// A canvas, and the space and the folder it was in.
+pub type Was = (u64, spaces::Id, Option<u64>);
+
 impl App {
     pub fn canvases_in(&self, space: spaces::Id) -> impl Iterator<Item = &Canvas> {
         self.apps.canvas.all.iter().filter(move |c| c.space == space)
@@ -218,6 +222,7 @@ impl App {
             c.name = name.into();
             self.saver.write(Write::Canvas(c.clone()));
             touched(self);
+            self.relist();
         }
     }
 
@@ -228,6 +233,7 @@ impl App {
         self.apps.canvas.shown.remove(&id);
         touched(self);
         self.saver.write(Write::DropCanvas(id));
+        self.relist();
         self.say(format!("{} removed", canvas.name), Some(Undo::Canvas(canvas, things)), tx);
     }
 
@@ -247,13 +253,17 @@ impl App {
         self.apps.canvas.all.retain(|x| x.id != id);
         self.apps.canvas.all.push(c);
         self.apps.canvas.all.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.id.cmp(&b.id)));
+        self.relist();
     }
 
     /// Everything in one space goes to another. Gives the canvases that did.
     pub(crate) fn move_canvases(&mut self, which: impl Fn(&Canvas) -> bool, to: spaces::Id) -> Vec<u64> {
         touched(self);
+        let own: std::collections::HashSet<u64> = self.folders.iter().filter(|f| f.space == to).map(|f| f.id).collect();
         let all: Vec<Canvas> = self.apps.canvas.all.iter_mut().filter(|c| which(c)).map(|c| {
             c.space = to;
+            // A folder that stays where it is can't have it any more.
+            c.folder.take_if(|f| !own.contains(f));
             c.clone()
         }).collect();
         all.into_iter().map(|c| {

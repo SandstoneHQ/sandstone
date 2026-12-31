@@ -191,7 +191,9 @@ impl App {
         }
         self.sort_folders();
         let notes: Vec<u64> = self.place_many(|h| h.space == Some(id), |h| h.space = to).iter().map(|h| h.id).collect();
-        let canvases = self.move_canvases(|c| c.space == Some(id), to);
+        let there: Vec<u64> = self.apps.canvas.all.iter().filter(|c| c.space == Some(id)).map(|c| c.id).collect();
+        let canvases = self.canvases_were(&there);
+        self.move_canvases(|c| c.space == Some(id), to);
         self.drop_private(id);
         self.saver.write(Write::DropSpace(id));
         let (within, scope) = (self.within, self.scope);
@@ -261,6 +263,9 @@ impl App {
             self.change_folder(f, |f| f.space = space);
         }
         self.place_many(|h| h.space != space && h.folder.is_some_and(|f| all.contains(&f)), |h| h.space = space);
+        if self.apps.canvas.all.iter().any(|c| c.space != space && c.folder.is_some_and(|f| all.contains(&f))) {
+            self.move_canvases(|c| c.space != space && c.folder.is_some_and(|f| all.contains(&f)), space);
+        }
     }
 
     /// What is in a folder is in its space. A folder can go to another one while somebody puts something into it on another
@@ -293,6 +298,15 @@ impl App {
         }
         // One that isn't in the space of its folder is taken out of it there.
         if !mine.is_empty() { self.place_many(|h| mine.contains_key(&h.id), |h| h.space = mine[&h.id]); }
+        let drawn: Vec<(u64, u64)> = self.apps.canvas.all.iter().filter_map(|c| Some((c.id, c.folder?))).filter(|(id, _)| self.may_draw(*id)).collect();
+        for (id, up) in drawn {
+            let Some(space) = self.apps.canvas.all.iter().find(|c| c.id == id).map(|c| c.space) else { continue };
+            match sees(self, space, up) {
+                Some((_, true)) => self.put_canvas_at(&[id], Some(up)),
+                Some(_) if leaves(id) => self.put_canvas_at(&[id], None),
+                _ => {}
+            }
+        }
     }
 
     /// Where a note is, in words, for a list that shows notes of more than one space.

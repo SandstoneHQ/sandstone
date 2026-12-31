@@ -22,7 +22,7 @@ use sandstone::sync::line::Now;
 use server::*;
 
 /// What somebody does. All of it is about the note Draft, the folder Plans it is in, and the space Studio they are in.
-const DOES: [&str; 27] = ["writes", "titles", "comments", "tags", "trashes", "deletes", "undoes", "files", "carries", "takes", "adds", "nests", "renames", "sinks", "sends", "claims", "unfolds", "clears", "calls", "leaves", "disbands", "wipes", "draws", "hides", "shows", "bars", "lowers"];
+const DOES: [&str; 28] = ["slides", "writes", "titles", "comments", "tags", "trashes", "deletes", "undoes", "files", "carries", "takes", "adds", "nests", "renames", "sinks", "sends", "claims", "unfolds", "clears", "calls", "leaves", "disbands", "wipes", "draws", "hides", "shows", "bars", "lowers"];
 const WHEN: [&str; 5] = ["at-once", "ana-away", "bo-away", "both-away", "bo-killed"];
 
 /// The things of one case, by number.
@@ -122,6 +122,11 @@ fn act(d: &mut Device, what: &str, i: Ids, who: &str) -> Option<String> {
         "leaves" => d.p.rt.update(move |s, tx| sandstone::share::leave(s, i.studio, tx)),
         "disbands" => d.p.rt.update(move |s, tx| s.remove_space(i.studio, None, tx)),
         "wipes" => d.p.rt.update(move |s, tx| s.wipe_space(i.studio, tx)),
+        // The canvas goes to the folder inside, or out of all of them.
+        "slides" => if let Some(c) = d.app().apps.canvas.all.iter().find(|c| c.name == "Map").map(|c| c.id) {
+            let to = if who == "ana" { Some(i.inner) } else if d.app().folder(i.other).is_some() { Some(i.other) } else { Some(i.inner) };
+            d.p.rt.update(move |s, tx| { let space = to.and_then(|f| s.folder(f)).and_then(|f| f.space); s.move_canvas_to(c, space, to, tx) });
+        },
         "draws" => {
             let c = d.app().apps.canvas.all.iter().find(|c| c.name == "Map").map(|c| c.id);
             if let Some(c) = c {
@@ -136,7 +141,7 @@ fn act(d: &mut Device, what: &str, i: Ids, who: &str) -> Option<String> {
 }
 
 /// What a guest does with what is in the folder they were let into. The rest isn't there for them.
-const GUEST_DOES: [&str; 10] = ["writes", "titles", "comments", "tags", "trashes", "undoes", "files", "adds", "nests", "leaves"];
+const GUEST_DOES: [&str; 12] = ["slides", "draws", "writes", "titles", "comments", "tags", "trashes", "undoes", "files", "adds", "nests", "leaves"];
 
 /// Whether this can be done by them at all. Only the owner of a space removes it or somebody in it, and only somebody else leaves.
 fn can(what: &str, who: &str, own: bool, guest: bool, private: bool) -> bool {
@@ -158,7 +163,7 @@ fn asks(what: &str) -> bool { matches!(what, "calls" | "leaves" | "bars" | "lowe
 fn whole(d: &Device) -> bool {
     let s = d.app();
     let fits = |up: Option<u64>, space| up.is_none_or(|p| s.folder(p).is_some_and(|f| f.space == space));
-    s.notes.iter().all(|h| fits(h.folder, h.space)) && s.folders.iter().all(|f| fits(f.parent, f.space) && s.path(f.id)[0] != f.id || f.parent.is_none())
+    s.notes.iter().all(|h| fits(h.folder, h.space)) && s.apps.canvas.all.iter().all(|c| fits(c.folder, c.space)) && s.folders.iter().all(|f| fits(f.parent, f.space) && s.path(f.id)[0] != f.id || f.parent.is_none())
 }
 
 fn rows(d: &Device, h: &Head) -> Vec<String> {
@@ -173,7 +178,7 @@ fn shared(d: &Device, spaces: &BTreeSet<u64>) -> Vec<String> {
     let there = |x: Option<u64>| x.is_some_and(|x| spaces.contains(&x));
     let mut out: Vec<String> = s.notes.iter().filter(|h| there(h.space)).map(|h| format!("note {} {:?} in {:?} {:?} {:?} {} {:?}", h.id, h.title, h.space, h.folder, h.tags, h.trashed.is_some(), rows(d, h))).collect();
     out.extend(s.folders.iter().filter(|f| there(f.space)).map(|f| format!("folder {} {} in {:?} {:?}", f.id, f.name, f.space, f.parent)));
-    out.extend(s.apps.canvas.all.iter().filter(|c| there(c.space)).map(|c| { let id = c.id; format!("canvas {} {:?} {:?}", c.name, c.space, s.saver.hand().with(move |x| x.things(id)).unwrap().iter().map(|t| t.write().to_string()).collect::<BTreeSet<_>>()) }));
+    out.extend(s.apps.canvas.all.iter().filter(|c| there(c.space)).map(|c| { let id = c.id; format!("canvas {} {:?} {:?} {:?}", c.name, c.space, c.folder, s.saver.hand().with(move |x| x.things(id)).unwrap().iter().map(|t| t.write().to_string()).collect::<BTreeSet<_>>()) }));
     out.extend(s.spaces.iter().filter(|x| spaces.contains(&x.id)).map(|x| format!("space {} {}", x.id, x.name)));
     out.extend(s.sync.comments.iter().filter(|c| s.notes.iter().any(|h| h.id == c.note && there(h.space))).map(|c| format!("comment {} {:?}", c.note, c.data)));
     out.sort();
@@ -194,6 +199,7 @@ fn inside(d: &Device, plans: u64) -> (BTreeSet<u64>, Vec<String>) {
     let folders: BTreeSet<u64> = s.folders.iter().filter(|f| s.path(f.id).contains(&plans)).map(|f| f.id).collect();
     let mut out: Vec<String> = s.notes.iter().filter(|h| h.folder.is_some_and(|f| folders.contains(&f))).map(|h| format!("note {} {:?} in {:?} {:?} {} {:?}", h.id, h.title, h.folder, h.tags, h.trashed.is_some(), rows(d, h))).collect();
     out.extend(s.folders.iter().filter(|f| folders.contains(&f.id)).map(|f| format!("folder {} {} in {:?}", f.id, f.name, f.parent.filter(|_| f.id != plans))));
+    out.extend(s.apps.canvas.all.iter().filter(|c| c.folder.is_some_and(|f| folders.contains(&f))).map(|c| { let id = c.id; format!("canvas {} in {:?} {:?}", c.name, c.folder, s.saver.hand().with(move |x| x.things(id)).unwrap().iter().map(|t| t.write().to_string()).collect::<Vec<_>>()) }));
     out.extend(s.sync.comments.iter().filter(|c| s.notes.iter().any(|h| h.id == c.note && h.folder.is_some_and(|f| folders.contains(&f)))).map(|c| format!("comment {} {:?}", c.note, c.data)));
     out.sort();
     (folders, out)
@@ -205,6 +211,7 @@ fn as_let_in(a: &Device, b: &Device, plans: u64) -> bool {
     let is_in = s.folder(plans).is_some_and(|f| f.space.is_some());
     let ((folders, has), theirs) = (inside(b, plans), inside(a, plans).1);
     let none_else = s.notes.iter().filter(|h| h.space.is_some()).all(|h| is_in && h.folder.is_some_and(|f| folders.contains(&f)))
+        && s.apps.canvas.all.iter().filter(|c| c.space.is_some()).all(|c| is_in && c.folder.is_some_and(|f| folders.contains(&f)))
         && s.folders.iter().filter(|f| f.space.is_some()).all(|f| is_in && folders.contains(&f.id));
     let let_in = b.app().me().is_some_and(|m| m.spaces.iter().any(|x| !x.personal));
     none_else && is_in == (let_in && !theirs.is_empty()) && (!is_in || has == theirs)
@@ -228,7 +235,7 @@ fn play(s: &Server, n: usize, [one, two, when, who]: [&str; 4]) {
     let i = Ids { note: find(&a, "Draft"), plans, inner, other, studio, works };
     let beside = find(&a, "Beside");
     a.p.rt.update(move |s, tx| { s.move_note_to(i.note, Some(studio), Some(plans), tx); s.move_note_to(beside, Some(studio), Some(plans), tx) });
-    let map = sandstone::apps::canvas::Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: Some(studio), pos: 1.0 };
+    let map = sandstone::apps::canvas::Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: Some(studio), folder: Some(plans), pos: 1.0 };
     a.p.rt.state.saver.write(sandstone::store::Write::Canvas(map.clone()));
     a.p.rt.state.apps.canvas.all.push(map);
     until(&mut [&mut a, &mut b], "both are ready", |d| d.iter().all(|d| d.done()));
@@ -240,7 +247,7 @@ fn play(s: &Server, n: usize, [one, two, when, who]: [&str; 4]) {
         for x in b.app().me().unwrap().invites.iter().map(|i| i.id).collect::<Vec<_>>() { b.joins(x) }
     }
     c.sign_in(&s.again(&ana));
-    until(&mut [&mut a, &mut b, &mut c], "all have it", |d| d.iter().all(|d| d.done() && d.app().notes.len() == 2 && (guest && d.app().folders.len() == 2 || d.app().folders.len() == 3 && d.app().apps.canvas.all.len() == 1)));
+    until(&mut [&mut a, &mut b, &mut c], "all have it", |d| d.iter().all(|d| d.done() && d.app().notes.len() == 2 && (d.app().apps.canvas.all.len() == 1 && guest && d.app().folders.len() == 2 || d.app().folders.len() == 3 && d.app().apps.canvas.all.len() == 1)));
     if private {
         a.p.rt.update(move |s, tx| { s.make_private(plans, tx); });
         let x = a.app().folder(plans).unwrap().space.unwrap();
@@ -291,7 +298,7 @@ fn play(s: &Server, n: usize, [one, two, when, who]: [&str; 4]) {
     // Nobody has anything of a space that they aren't in. The list of spaces can be there a moment before what was in it is gone.
     let theirs = |b: &Device| -> Vec<Option<u64>> {
         let m = b.app().me().unwrap();
-        b.app().notes.iter().map(|h| h.space).chain(b.app().folders.iter().map(|f| f.space)).filter(|x| x.is_some_and(|x| m.space(x as i64).is_none())).collect()
+        b.app().notes.iter().map(|h| h.space).chain(b.app().folders.iter().map(|f| f.space)).chain(b.app().apps.canvas.all.iter().map(|c| c.space)).filter(|x| x.is_some_and(|x| m.space(x as i64).is_none())).collect()
     };
     until(&mut [&mut a, &mut b, &mut c], "Bo has nothing of where they aren't", |d| theirs(d[1]).is_empty());
     // Words that somebody wrote are somewhere: with them, or where the other one took the note.

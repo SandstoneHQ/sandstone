@@ -218,11 +218,16 @@ fn write(all: &All, hand: &Hand, at: &Path) -> Result<Told, String> {
     let pictured = |id: u64| all.notes.iter().any(|h| h.id == id && h.picture.is_some());
     let drawn: Vec<(&Canvas, String)> = all.canvases.iter().filter_map(|c| Some((c, hand.things(c.id).ok().filter(|t| !t.is_empty())?))).map(|(c, t)| (c, drawn_file::write(&t, &file, &pictured))).collect();
     if !drawn.is_empty() {
-        let dir = names.entry(Vec::new()).or_default().take("Canvases", "");
-        fs::create_dir_all(to.join(&dir)).map_err(|e| say(&e))?;
-        let mut names = Names::default();
+        // Those in a folder are beside its notes. The others are together.
+        let mut own: Option<String> = None;
         for (c, words) in drawn {
-            fs::write(to.join(&dir).join(names.take(&c.name, ".canvas")), words + "\n").map_err(|e| say(&e))?;
+            let dir = match c.folder.and_then(|f| dirs.get(&f)) {
+                Some(d) => d.clone(),
+                None => vec![own.get_or_insert_with(|| names.entry(Vec::new()).or_default().take("Canvases", "")).clone()],
+            };
+            let place = to.join(dir.iter().collect::<PathBuf>());
+            fs::create_dir_all(&place).map_err(|e| say(&e))?;
+            fs::write(place.join(names.entry(dir).or_default().take(&c.name, ".canvas")), words + "\n").map_err(|e| say(&e))?;
         }
     }
     Ok(told)

@@ -7,11 +7,13 @@ use crate::spaces;
 pub type P = [f32; 2];
 
 /// A canvas, without what is on it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Canvas {
     pub id: u64,
     pub name: String,
     pub space: spaces::Id,
+    /// The folder it is in, as with a note.
+    pub folder: Option<u64>,
     pub pos: f64,
 }
 

@@ -2,7 +2,6 @@
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -862,7 +861,7 @@ impl App {
         self.keep_quick();
         self.forget_going();
         self.keep_prefs();
-        if !self.saver.settle(Duration::from_secs(20)) {
+        if !self.saver.settle(crate::store::PATIENCE) {
             eprintln!("sandstone: the last change may not have been saved");
         }
     }

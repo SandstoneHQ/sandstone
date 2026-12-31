@@ -331,7 +331,7 @@ pub fn work() -> App {
 fn canvases(store: &mut Sqlite) {
     use crate::apps::canvas::{Canvas, words};
     for (id, name, things) in [(900, "Harbour Tower", drawn([0.0, 0.0])), (901, "How bookings work", words::read(BOOKING))] {
-        store.put_canvas(&Canvas { id, name: name.into(), space: None, pos: id as f64 }).expect("a store that takes canvases");
+        store.put_canvas(&Canvas { id, name: name.into(), space: None, pos: id as f64, ..Default::default() }).expect("a store that takes canvases");
         store.put_things(id, &things, &[]).expect("a store that takes what is on them");
     }
 }
@@ -1127,6 +1127,16 @@ fn canvas(s: &mut App, id: u64, f: impl FnOnce(&mut App)) {
     f(s);
 }
 
+/// Canvases in the folders they are about, and one that is in none.
+fn in_folders(s: &mut App) {
+    s.add_canvas("Kitchen ideas", None, None);
+    s.add_canvas("Stairs and lift", None, Some(2));
+    s.rename_canvas(900, "Facade and ground floor");
+    s.put_canvas_at(&[900], Some(2));
+    s.put_canvas_at(&[901], Some(3));
+    s.relist();
+}
+
 /// The same after something was done on it: a command, or one thing chosen.
 fn canvas_does(s: &mut App, id: u64, does: &str) {
     canvas(s, id, |s| {
@@ -1417,6 +1427,14 @@ pub const SCENES: &[Scene] = &[
     ("dark-kanban", |s| { dark(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(3)) }),
     ("light-folder-inside", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
     ("dark-folder-inside", |s| { dark(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
+    ("light-folder-drawn", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)) }),
+    ("dark-folder-drawn", |s| { light(s); dark(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)) }),
+    ("light-folder-drawn-inside", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(1)) }),
+    ("light-drawn-menu", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)); s.menu = Some(Menu::Canvas { id: 900, at: At::Key("drawn384".into()) }) }),
+    ("light-drawn-move", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)); s.menu = Some(Menu::Move { id: 900, at: At::Key("drawn384".into()), edit: rune::TextEdit::new(""), pick: 2 }) }),
+    ("light-drawn-new", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(2)); s.menu = Some(Menu::Name { what: crate::popup::Naming::NewCanvas { space: None, folder: Some(2) }, at: At::Key("folder-menu".into()), edit: rune::TextEdit::new("") }) }),
+    ("light-canvas-folders", |s| { light(s); canvas_does(s, 900, "menu canvases"); in_folders(s) }),
+    ("light-project-drawn", |s| { light(s); updates(s); s.add_app(Id::Canvas); let id = wedding(s); s.add_canvas("Tables in the barn", None, Some(id)); s.add_canvas("Garden plan", None, Some(id)); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
     ("light-folder-views", |s| { light(s); s.go(Scope::Folder(2)) }),
     ("light-folder-calendar", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()) }),
     ("light-folder-week", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0) }),

@@ -418,6 +418,8 @@ pub struct Canvas {
     pub name: String,
     /// What the workspace is called.
     pub space: String,
+    /// The folder it is in. Empty when it is in none.
+    pub folder: String,
     /// It can be looked at and not changed.
     pub reads: bool,
 }
@@ -550,7 +552,7 @@ impl App {
 
     /// The canvases it may see.
     pub fn canvases(&self) -> Answer<Vec<Canvas>> {
-        self.list("canvases", Json::map(), |c| Canvas { id: c.get("id").str().into(), name: c.get("name").str().into(), space: c.get("space").str().into(), reads: c.get("reads").is() })
+        self.list("canvases", Json::map(), |c| Canvas { id: c.get("id").str().into(), name: c.get("name").str().into(), space: c.get("space").str().into(), folder: c.get("folder").str().into(), reads: c.get("reads").is() })
     }
 
     /// Everything on a canvas, the lowest first.
@@ -576,6 +578,11 @@ impl App {
 
     pub fn rename_canvas(&mut self, canvas: &str, name: &str) -> Answer<()> {
         self.act("rename_canvas", Json::map().with("canvas", canvas).with("name", name))
+    }
+
+    /// Shows the folders it can go to, and the person chooses one. Only after somebody pressed something.
+    pub fn move_canvas(&mut self, canvas: &str) -> Answer<()> {
+        self.act("move_canvas", Json::map().with("canvas", canvas))
     }
 
     /// Only after somebody pressed something. Sandstone says that it is gone and offers to bring it back.

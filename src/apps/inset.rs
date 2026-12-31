@@ -214,11 +214,13 @@ pub fn open(s: &mut App, id: u64, tx: &mut Tx) {
     let Some(x) = get(s, id) else { return };
     match x.app {
         Id::Canvas => {
-            let space = s.open.as_ref().and_then(|h| h.space);
             if !s.apps.canvas.all.iter().any(|c| c.id == x.of) {
                 let name = Some(s.doc.title().trim()).filter(|n| !n.is_empty()).unwrap_or("Drawing").to_owned();
                 let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
-                let c = Canvas { id: x.of, name, space, pos };
+                // It is where its note is, so whoever is let into the folder has both.
+                let (space, folder) = s.open.as_ref().map_or((None, None), |h| (h.space, h.folder));
+                let folder = folder.filter(|f| s.folder(*f).is_some() && s.may_add(space, Some(*f)));
+                let c = Canvas { id: x.of, name, space, folder, pos };
                 s.saver.write(Write::Canvas(c.clone()));
                 s.apps.canvas.all.push(c);
             }
@@ -254,6 +256,7 @@ pub fn menu(s: &App, t: Theme, block: u64) -> Option<El> {
             popup::close(s, tx);
             show(s, block, id, tx);
         });
+        let r = r.children(c.folder.map(|f| rune::text(s.folder_name(Some(f)).to_owned()).font(crate::theme::UI_SMALL).color(t.soft).max_w(110.0).truncate()));
         if x.of == id { r.child(icon(&icons::CHECK, 15.0).color(t.soft)) } else { r }
     }).collect();
     let any = !rows.is_empty();

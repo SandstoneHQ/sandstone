@@ -1546,7 +1546,7 @@ fn on_page(t: &apps::canvas::Thing) -> String {
 }
 
 fn empty(p: &mut Page) -> u64 {
-    let c = apps::canvas::Canvas { id: 77_000, name: "Empty".into(), space: None, pos: 99.0 };
+    let c = apps::canvas::Canvas { id: 77_000, name: "Empty".into(), space: None, pos: 99.0, ..Default::default() };
     p.rt.update(move |s, _| { s.saver.write(sandstone::store::Write::Canvas(c.clone())); s.apps.canvas.all.push(c) });
     p.frames(1);
     77_000

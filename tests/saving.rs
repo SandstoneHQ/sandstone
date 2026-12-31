@@ -208,6 +208,25 @@ impl Store for Full {
     }
 }
 
+/// As when it starts again for an update, and the one before still writes its last words on a slow disk.
+#[test]
+fn it_waits_for_the_one_that_is_still_closing() {
+    let dir = Dir::new("closing");
+    sample::fill(&mut Sqlite::open(&dir.db()).unwrap(), vec![vec![Data::new(Kind::Title, "Still here")]]);
+    let (path, (has, it_has)) = (dir.db(), std::sync::mpsc::channel());
+    let before = std::thread::spawn(move || {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; UPDATE notes SET title = 'Last words'; COMMIT;").unwrap();
+        has.send(()).unwrap();
+        std::thread::sleep(Duration::from_secs(8));
+    });
+    it_has.recv().unwrap();
+    let p = Page::new(App::at(&dir.db()));
+    assert_eq!(p.rt.state.trouble, None);
+    assert_eq!(p.rt.state.notes.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Last words"]);
+    before.join().unwrap();
+}
+
 #[test]
 fn a_failed_write_is_said_and_tried_again() {
     let dir = Dir::new("full");

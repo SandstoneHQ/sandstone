@@ -347,6 +347,9 @@ fn why(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
+/// How long to wait for a slow disk before saying that it doesn't work.
+pub const PATIENCE: Duration = Duration::from_secs(60);
+
 impl Sqlite {
     pub fn open(path: &Path) -> Result<Sqlite> {
         if let Some(dir) = path.parent() {
@@ -365,7 +368,9 @@ impl Sqlite {
     }
 
     fn with(db: Connection) -> Result<Sqlite> {
-        db.busy_timeout(Duration::from_secs(5)).map_err(why)?;
+        // The app that just closed may still be writing its last words, as when it starts again for an update. A disk that is
+        // nearly full takes ten seconds and more for one of those, and giving up here means a window without any notes.
+        db.busy_timeout(PATIENCE).map_err(why)?;
         // The tables of a new file are made in more than twenty steps, and a busy disk can take seconds for so many writes while no
         // window shows. With NORMAL no step waits for it. When the power goes, the file is whole and the last steps are made again.
         db.execute_batch(
@@ -611,7 +616,21 @@ impl Sqlite {
             t.execute_batch("PRAGMA user_version = 27").map_err(why)?;
             t.commit().map_err(why)?;
         }
-        if version > 27 {
+        if version < 28 {
+            // Canvases in folders. Another device that was updated earlier may have put some there already. When somebody drew on one here
+            // since, this device believes that it is in none, and only the detail that it doesn't know still says so. That is told once more.
+            db.execute_batch("BEGIN; ALTER TABLE canvases ADD COLUMN folder INTEGER;
+                 UPDATE canvases SET folder = (SELECT k.parent FROM known k WHERE k.item = canvases.id)
+                   WHERE id IN (SELECT k.item FROM known k JOIN folders f ON f.id = k.parent JOIN canvases c ON c.id = k.item WHERE f.space IS c.space);
+                 INSERT INTO changed (item, kind, n) SELECT c.id, 'canvas', (SELECT turn FROM sync) FROM canvases c JOIN known k ON k.item = c.id
+                     JOIN folders f ON f.id = CAST(json_extract(k.data, '$.in') AS INTEGER) WHERE k.parent = 0 AND f.space IS c.space
+                   ON CONFLICT (item) DO NOTHING;
+                 UPDATE canvases SET folder = (SELECT CAST(json_extract(k.data, '$.in') AS INTEGER) FROM known k WHERE k.item = canvases.id)
+                   WHERE folder IS NULL AND id IN (SELECT k.item FROM known k JOIN folders f ON f.id = CAST(json_extract(k.data, '$.in') AS INTEGER)
+                     JOIN canvases c ON c.id = k.item WHERE k.parent = 0 AND f.space IS c.space);
+                 PRAGMA user_version = 28; COMMIT;").map_err(why)?;
+        }
+        if version > 28 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
@@ -849,14 +868,13 @@ impl Store for Sqlite {
     }
 
     fn canvases(&mut self) -> Result<Vec<Canvas>> {
-        let mut q = self.db.prepare("SELECT id, name, space, pos FROM canvases ORDER BY pos, id").map_err(why)?;
-        q.query_map([], |r| Ok(Canvas { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, space: r.get::<_, Option<i64>>(2)?.map(|x| x as u64), pos: r.get(3)? }))
+        let mut q = self.db.prepare("SELECT id, name, space, pos, folder FROM canvases ORDER BY pos, id").map_err(why)?;
+        q.query_map([], |r| Ok(Canvas { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, space: r.get::<_, Option<i64>>(2)?.map(|x| x as u64), pos: r.get(3)?, folder: r.get::<_, Option<i64>>(4)?.map(|x| x as u64) }))
             .and_then(Iterator::collect).map_err(why)
     }
 
     fn put_canvas(&mut self, c: &Canvas) -> Result<()> {
-        self.db.execute("INSERT INTO canvases (id, name, space, pos) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, space = ?3, pos = ?4",
-            params![c.id as i64, c.name, c.space.map(|x| x as i64), c.pos]).map(|_| ()).map_err(why)
+        put_canvas_in(&self.db, c).map_err(why)
     }
 
     fn put_comment(&mut self, c: &book::Comment) -> Result<()> {
@@ -1140,6 +1158,11 @@ pub(crate) fn put_folder_in(db: &Connection, f: &Folder) -> rusqlite::Result<()>
         "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project, due, templates) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9, due = ?10, templates = ?11",
     ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write), f.due, f.templates])).map(|_| ())
+}
+
+pub(crate) fn put_canvas_in(db: &Connection, c: &Canvas) -> rusqlite::Result<()> {
+    db.prepare_cached("INSERT INTO canvases (id, name, space, pos, folder) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET name = ?2, space = ?3, pos = ?4, folder = ?5")
+        .and_then(|mut q| q.execute(params![c.id as i64, c.name, c.space.map(|x| x as i64), c.pos, c.folder.map(|f| f as i64)])).map(|_| ())
 }
 
 /// How long somebody writes before what was there is kept, in seconds.

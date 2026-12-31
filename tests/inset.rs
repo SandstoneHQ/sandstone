@@ -295,6 +295,9 @@ fn a_new_drawing_is_made_when_somebody_draws() {
     drawn::rest(&mut p);
     assert_eq!(p.rt.state.apps.canvas.all.len(), had + 1);
     assert_eq!((drawn::now(&p), drawn::name(&p)), (77_777, "Plan"));
+    // It is in the folder of its note, so whoever sees one sees the other.
+    let of = p.rt.state.note(id(&p, "Plan")).map(|h| (h.space, h.folder));
+    assert!(of.is_some_and(|x| x.1.is_some()) && p.rt.state.canvas(77_777).map(|c| (c.space, c.folder)) == of, "{of:?}");
     // Something is drawn, and the note has it.
     p.rt.paste("Phone -> API");
     drawn::rest(&mut p);

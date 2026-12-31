@@ -52,15 +52,16 @@ impl App {
     }
 
     pub fn may_draw(&self, canvas: u64) -> bool {
-        self.apps.canvas.all.iter().find(|c| c.id == canvas).is_none_or(|c| self.allowed(c.id, c.space, None) == Level::Edit)
+        self.apps.canvas.all.iter().find(|c| c.id == canvas).is_none_or(|c| self.allowed(c.id, c.space, c.folder) == Level::Edit)
     }
 
     /// Whether somebody else may draw on it, as far as it is known here.
     pub(crate) fn others_may_draw(&self, who: i64, canvas: u64) -> bool {
-        let space = self.apps.canvas.all.iter().find(|c| c.id == canvas).and_then(|c| c.space);
-        let Some(p) = space.and_then(|x| self.sync.me.as_ref()?.space(x as i64)?.people.iter().find(|p| p.id == who)) else { return true };
+        let Some(c) = self.apps.canvas.all.iter().find(|c| c.id == canvas) else { return true };
+        let around = c.folder.map(|f| self.path(f)).unwrap_or_default();
+        let Some(p) = c.space.and_then(|x| self.sync.me.as_ref()?.space(x as i64)?.people.iter().find(|p| p.id == who)) else { return true };
         if p.role != Role::Guest { return p.role == Role::Owner || p.level == Level::Edit }
-        p.lets.is_empty() || p.lets.iter().any(|l| l.item as u64 == canvas && l.level == Level::Edit)
+        p.lets.is_empty() || p.lets.iter().any(|l| (l.item as u64 == canvas || around.contains(&(l.item as u64))) && l.level == Level::Edit)
     }
 
     /// The open note belongs to somebody who lets others only read it, or comment on it.

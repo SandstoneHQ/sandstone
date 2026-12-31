@@ -383,7 +383,7 @@ fn a_canvas_comes_together() {
     let (mut a, mut b) = (Device::new(&s), Device::new(&s));
     a.sign_in(&ana);
     b.sign_in(&s.again("ana@example.com"));
-    let c = Canvas { id: new_id(), name: "Map".into(), space: None, pos: 1.0 };
+    let c = Canvas { id: new_id(), name: "Map".into(), space: None, pos: 1.0, ..Default::default() };
     let thing = |t: &str, x: f64| Thing::read(new_id(), x, &format!(r##"{{"is":"card","x":{x},"y":0,"w":160,"words":"{t}","hue":"grey"}}"##)).expect("a thing");
     let (p, q) = (thing("a", 1.0), thing("b", 2.0));
     a.p.rt.state.saver.write(Write::Canvas(c.clone()));
@@ -399,6 +399,50 @@ fn a_canvas_comes_together() {
     let all = b.app().saver.hand().with(move |x| x.things(c.id)).unwrap();
     assert_eq!(all.len(), 2, "{all:?}");
     assert!(all.iter().any(|t| t.id == p.id && t.pos == 5.0));
+}
+
+/// A canvas is in a folder as a note is: another device has it there, whoever is let into the folder can draw on it and sees no other, and it
+/// goes along when the folder goes to another space. When the folder is deleted the canvas stays.
+#[test]
+fn a_canvas_goes_with_its_folder() {
+    let Some(s) = Server::start("canvasfolder") else { return };
+    let (mut a, mut b, mut bo) = (Device::new(&s), Device::new(&s), Device::new(&s));
+    a.sign_in(&s.pays("ana@example.com"));
+    b.sign_in(&s.again("ana@example.com"));
+    bo.sign_in(&s.enter("bo@example.com"));
+    let studio = a.p.rt.state.add_space("Studio");
+    let trips = a.p.rt.state.add_folder_to("Trips", None, Some(studio));
+    let (map, other) = (a.p.rt.state.add_canvas("Map", None, Some(trips)).unwrap(), a.p.rt.state.add_canvas("Other", Some(studio), None).unwrap());
+    let at = |d: &Device, id: u64| d.app().canvas(id).map(|c| (c.space, c.folder));
+    let card = |words: &str| Thing::read(new_id(), 1.0, &format!(r##"{{"is":"card","x":1,"y":0,"w":160,"words":"{words}","hue":"grey"}}"##)).unwrap();
+    a.p.rt.state.saver.write(Write::Things { canvas: map, put: vec![card("Lisbon")], gone: vec![] });
+    same(&mut [&mut a, &mut b]);
+    assert_eq!((at(&b, map), at(&b, other)), (Some((Some(studio), Some(trips))), Some((Some(studio), None))));
+    // Somebody is let into the folder only.
+    a.invites(What::Folder(trips), Level::Edit, "bo@example.com");
+    until(&mut [&mut a, &mut b, &mut bo], "they are asked", |d| d[2].app().me().is_some_and(|m| m.invites.len() == 1));
+    let i = bo.app().me().unwrap().invites[0].id;
+    bo.joins(i);
+    until(&mut [&mut a, &mut b, &mut bo], "they have the canvas", |d| d.iter().all(|d| d.done()) && at(d[2], map) == Some((Some(studio), Some(trips))));
+    assert_eq!(at(&bo, other), None, "nobody let them see this one");
+    assert!(bo.app().may_draw(map));
+    bo.p.rt.state.saver.write(Write::Things { canvas: map, put: vec![card("Porto")], gone: vec![] });
+    until(&mut [&mut a, &mut b, &mut bo], "it is on it everywhere", |d| d.iter().all(|d| d.done() && d.app().saver.hand().with(move |x| x.things(map)).is_ok_and(|t| t.len() == 2)));
+    // Out of the folder it is not theirs to see any more. Back in it, it is.
+    a.p.rt.update(move |s, tx| s.move_canvas_to(map, Some(studio), None, tx));
+    until(&mut [&mut a, &mut b, &mut bo], "it is out", |d| d.iter().all(|d| d.done()) && at(d[1], map) == Some((Some(studio), None)) && at(d[2], map).is_none());
+    a.p.rt.update(|s, tx| s.undo_toast(tx));
+    until(&mut [&mut a, &mut b, &mut bo], "it is back", |d| d.iter().all(|d| d.done()) && at(d[1], map) == Some((Some(studio), Some(trips))) && at(d[2], map).is_some());
+    // The folder goes to Personal with everything in it.
+    b.p.rt.update(move |s, tx| s.move_folder_to(trips, None, None, None, tx));
+    until(&mut [&mut a, &mut b, &mut bo], "it went along", |d| d.iter().all(|d| d.done()) && at(d[0], map) == Some((None, Some(trips))) && at(d[2], map).is_none());
+    // The folder is deleted. There is no Trash for canvases, so this one stays.
+    a.p.rt.update(move |s, tx| s.remove_folders(&[trips], true, tx));
+    assert_eq!(a.app().toast.as_ref().unwrap().words, "Trips deleted. Its canvas is still in Canvas");
+    until(&mut [&mut a, &mut b], "the folder is gone", |d| d.iter().all(|d| d.done()) && d[1].app().folder(trips).is_none() && at(d[1], map) == Some((None, None)));
+    a.p.rt.update(|s, tx| s.undo_toast(tx));
+    until(&mut [&mut a, &mut b], "all is back", |d| d.iter().all(|d| d.done()) && d[1].app().folder(trips).is_some() && at(d[1], map) == Some((None, Some(trips))));
+    same(&mut [&mut a, &mut b]);
 }
 
 #[test]
@@ -607,7 +651,8 @@ fn on_screen(mut all: Vec<String>) -> Vec<String> {
 fn whole(d: &Device) -> bool {
     let s = d.app();
     let fits = |up: Option<u64>, space| up.is_none_or(|p| s.folder(p).is_some_and(|f| f.space == space));
-    let odd: Vec<_> = s.notes.iter().filter(|h| !fits(h.folder, h.space)).map(|h| (h.id, h.space, h.folder)).chain(s.folders.iter().filter(|f| !fits(f.parent, f.space)).map(|f| (f.id, f.space, f.parent))).collect();
+    let odd: Vec<_> = s.notes.iter().filter(|h| !fits(h.folder, h.space)).map(|h| (h.id, h.space, h.folder)).chain(s.folders.iter().filter(|f| !fits(f.parent, f.space)).map(|f| (f.id, f.space, f.parent)))
+        .chain(s.apps.canvas.all.iter().filter(|c| !fits(c.folder, c.space)).map(|c| (c.id, c.space, c.folder))).collect();
     if !odd.is_empty() { eprintln!("in no folder that is here: {odd:?}") }
     odd.is_empty()
 }
@@ -641,7 +686,7 @@ fn anything_at_once_ends_the_same() {
     let next = std::sync::atomic::AtomicU64::new(1);
     // From HIDES on they make folders private too, and open them. Those before stay as they were, so that one that went wrong once can be played again.
     let many = of("SEEDS").unwrap_or(6);
-    let last = many * 2;
+    let last = many * 2 + many.div_ceil(2);
     std::thread::scope(|s| {
         for _ in 0..6 {
             s.spawn(|| loop {
@@ -649,7 +694,7 @@ fn anything_at_once_ends_the_same() {
                 if seed > last {
                     return;
                 }
-                anything(match seed.saturating_sub(many) { 0 => seed, k if k > many / 2 => BACKS + k - many / 2, k => HIDES + k });
+                anything(match seed.saturating_sub(many) { 0 => seed, k if k > many => DRAWS + k - many, k if k > many / 2 => BACKS + k - many / 2, k => HIDES + k });
             });
         }
     });
@@ -658,6 +703,8 @@ fn anything_at_once_ends_the_same() {
 const HIDES: u64 = 20_000;
 /// From here on a device is also put back from a backup of itself, or killed.
 const BACKS: u64 = 40_000;
+/// And from here on there are canvases, in folders and outside of them.
+const DRAWS: u64 = 60_000;
 
 fn anything(seed: u64) {
     let Some(mut s) = Server::start(&format!("anything{seed}")) else { return };
@@ -695,7 +742,7 @@ fn anything(seed: u64) {
             let folders: Vec<u64> = d.app().folders.iter().map(|f| f.id).collect();
             let spaces: Vec<Option<u64>> = d.app().all_spaces().collect();
             let some = |v: &[u64], i: usize| v.get(i % v.len().max(1)).copied();
-            match rnd(if seed > HIDES { 21 } else { 18 }) {
+            match rnd(if seed > DRAWS { 27 } else if seed > HIDES { 21 } else { 18 }) {
                 0..=5 => if d.app().open.is_some() {
                     let line = rnd(d.app().doc.len());
                     at(d, line);
@@ -721,6 +768,18 @@ fn anything(seed: u64) {
                     d.p.rt.update(move |s, tx| s.move_folder_to(id, to, up, None, tx));
                 },
                 18 | 19 => if let Some(id) = some(&folders, rnd(99)) { d.p.rt.update(move |s, tx| { if s.folder(id).is_some_and(|f| s.may_hide(f)) { s.make_private(id, tx); } }); }
+                21 => { let up = some(&folders, rnd(99)).filter(|_| rnd(3) > 0); d.p.rt.state.add_canvas(&format!("C{}", rnd(100)), None, up); }
+                22 | 23 => if let Some(id) = some(&d.app().apps.canvas.all.iter().map(|c| c.id).collect::<Vec<_>>(), rnd(99)) {
+                    let up = some(&folders, rnd(99)).filter(|_| rnd(4) > 0);
+                    let to = up.map_or(spaces[rnd(spaces.len())], |f| d.app().folder(f).and_then(|f| f.space));
+                    d.p.rt.update(move |s, tx| s.move_canvas_to(id, to, up, tx));
+                },
+                24 => if let Some(id) = some(&d.app().apps.canvas.all.iter().map(|c| c.id).collect::<Vec<_>>(), rnd(99)) { d.p.rt.state.rename_canvas(id, &format!("C{}", rnd(100))) },
+                25 => if let Some(id) = some(&d.app().apps.canvas.all.iter().map(|c| c.id).collect::<Vec<_>>(), rnd(99)) {
+                    let t = Thing::read(new_id(), 1.0, r##"{"is":"card","x":1,"y":0,"w":160,"words":"c","hue":"grey"}"##).unwrap();
+                    d.p.rt.state.saver.write(Write::Things { canvas: id, put: vec![t], gone: vec![] });
+                },
+                26 => if let Some(id) = some(&folders, rnd(99)).filter(|_| rnd(3) == 0) { d.p.rt.update(move |s, tx| { s.remove_folders(&[id], true, tx); if s.toast.as_ref().is_some_and(|t| t.undo.is_some()) && id % 2 == 0 { s.undo_toast(tx) } }); },
                 20 => if let Some(id) = d.app().folders.iter().filter(|f| d.app().may_unhide(f)).map(|f| f.id).nth(rnd(2)) { d.p.rt.update(move |s, tx| s.open_private(id, tx)) },
                 _ => if let Some(id) = some(&notes, rnd(99)) {
                     let to = spaces[rnd(spaces.len())];
@@ -742,6 +801,9 @@ fn anything(seed: u64) {
         // What is on the screen is what is on the disk.
         for d in &all {
             let kept = d.app().saver.hand().with(|x| x.list()).unwrap();
+            let drawn = d.app().saver.hand().with(|x| x.canvases()).unwrap();
+            let sorted = |mut v: Vec<Canvas>| { v.sort_by_key(|c| c.id); v };
+            assert_eq!(sorted(d.app().apps.canvas.all.clone()), sorted(drawn), "seed {seed}");
             // Those of the same second can be in another order.
             let by = |mut v: Vec<Head>| { v.sort_by_key(|h| h.id); v };
             assert_eq!(by(d.app().notes.clone()), by(kept), "seed {seed}");
@@ -859,7 +921,8 @@ fn an_app_that_is_too_old_is_told_to_be_updated() {
     let mut a = Device::of(&s, with(vec![note("One", &["1"])]));
     a.sign_in(&ana);
     same(&mut [&mut a]);
-    s.asks_for("3");
+    let speaks: u32 = sync::wire::SPEAKS.parse().unwrap();
+    s.asks_for(&(speaks + 1).to_string());
     until(&mut [&mut a], "it says so", |d| d[0].app().sync.trouble == Some(Trouble::Old) && d[0].says("Update"));
     // Nothing is lost, and nobody is signed out.
     let one = named(&a, "One");
@@ -870,7 +933,7 @@ fn an_app_that_is_too_old_is_told_to_be_updated() {
     assert!(a.app().sync.me.is_some() && a.all().concat().contains("1 and 2"));
     assert_eq!(a.ask("GET", "/me", None).unwrap_err().words, "Update Sandstone to go on syncing");
     // As after an update.
-    s.asks_for("2");
+    s.asks_for(&speaks.to_string());
     sync::start(&mut a.p.rt.state, std::sync::Arc::new(|| {}));
     until(&mut [&mut a], "it is well again", |d| d[0].app().sync.trouble.is_none() && d[0].done());
     let mut b = Device::new(&s);
@@ -945,7 +1008,7 @@ fn what_came_for_a_folder_that_was_gone_for_a_moment() {
     assert!(state.pack(db, &who, 10, true, true).unwrap().is_empty(), "the server has it like that already");
     assert!(state.lacks());
     let all = merge(&mut state, db);
-    assert!(matches!(&all[..], [Came::Folder(f, inside, _)] if f.id == 7 && inside == &[8]), "{all:?}");
+    assert!(matches!(&all[..], [Came::Folder(f, [inside, ..])] if f.id == 7 && inside == &[8]), "{all:?}");
     assert_eq!(up(db), Some(7));
     assert_eq!(state.left(db).unwrap(), 0);
 }

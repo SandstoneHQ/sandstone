@@ -243,7 +243,7 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
         s.put_in(b.root.id, None);
     }
     let rest = s.inside(b.root.id);
-    let bare = !teams.is_empty() && rest.len() == 1 && !s.notes.iter().any(|h| h.folder == Some(b.root.id));
+    let bare = !teams.is_empty() && rest.len() == 1 && !s.notes.iter().any(|h| h.folder == Some(b.root.id)) && s.canvases_of(b.root.id).next().is_none();
     if bare {
         s.folders.retain(|f| f.id != b.root.id);
         s.saver.write(Write::DropFolder(b.root.id));
@@ -304,6 +304,8 @@ fn divide(s: &mut App, source: Source, origin: u64, folder: u64, space: u64, cam
     let tops: Vec<u64> = s.folders.iter().filter(|f| f.parent == Some(folder)).map(|f| f.id).collect();
     for f in tops { s.change_folder(f, |f| f.parent = None); }
     s.place_many(|h| h.folder == Some(folder), |h| h.folder = None);
+    let drawn: Vec<u64> = s.canvases_of(folder).map(|c| c.id).collect();
+    if !drawn.is_empty() { s.put_canvas_at(&drawn, None) }
     s.folders.retain(|f| f.id != folder);
     s.saver.write(Write::DropFolder(folder));
     before
@@ -318,6 +320,9 @@ pub fn take_back(s: &mut App, notes: &[u64], folders: &[u64], canvases: &[u64], 
     s.notes.retain(|h| !gone.contains(&h.id));
     let inside: Vec<u64> = s.notes.iter().filter(|h| h.folder.is_some_and(|f| folders.contains(&f))).map(|h| h.id).collect();
     for id in inside { s.move_note(id, None, tx); }
+    // One that somebody put in there since stays, outside of it.
+    let drawn: Vec<u64> = folders.iter().flat_map(|f| s.canvases_of(*f)).map(|c| c.id).filter(|c| !canvases.contains(c)).collect();
+    if !drawn.is_empty() { s.put_canvas_at(&drawn, None) }
     s.folders.retain(|f| !folders.contains(&f.id));
     s.saver.write(Write::Forget { notes: notes.to_vec(), folders: folders.to_vec() });
     s.apps.canvas.all.retain(|c| !canvases.contains(&c.id));

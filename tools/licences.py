@@ -20,7 +20,7 @@ def allowed(licence):
 
 
 def main(out):
-    meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout)
     parts, texts, bad = [], {}, []
     for p in sorted(meta["packages"], key=lambda p: p["name"]):
         if p["id"] in meta["workspace_members"]:

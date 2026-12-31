@@ -136,8 +136,8 @@ pub enum Came {
     /// Its blocks too, when they were asked for.
     Note(Box<Head>, Option<Vec<(Data, f64)>>),
     NoNote(u64),
-    /// And what was waiting for it: folders and notes that are in it.
-    Folder(Folder, Vec<u64>, Vec<u64>),
+    /// And what was waiting for it: folders, notes and canvases that are in it.
+    Folder(Folder, [Vec<u64>; 3]),
     NoFolder(u64),
     Canvas(Canvas, Option<Vec<Thing>>),
     NoCanvas(u64),
@@ -453,8 +453,12 @@ fn is_there(db: &Connection, table: &str, id: i64) -> Result<bool> {
     db.prepare_cached(&format!("SELECT 1 FROM {table} WHERE id = ?1")).and_then(|mut q| q.exists([id])).map_err(why)
 }
 
+/// The folder of a canvas once more, among its details. A version from before canvases were in folders says that one is in none whenever
+/// somebody draws on it there, and leaves this as it is.
+const IN: &str = "in";
+
 /// All the details that this version has a place for, but for those of comments, which are kept as they are.
-const KNOWN: [&str; 14] = ["name", "look", WITHIN, "pos", "color", "columns", "section", "project", "due", "templates", "plugin", "key", "value", "at"];
+const KNOWN: [&str; 15] = ["name", "look", WITHIN, IN, "pos", "color", "columns", "section", "project", "due", "templates", "plugin", "key", "value", "at"];
 
 /// An item as it is here, as the server would have it. `None` when it isn't here.
 pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Result<Option<Item>> {
@@ -480,10 +484,10 @@ pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Re
             put("templates", r.get::<_, bool>(9)?.then(|| "true".to_owned()));
             Ok((r.get(0)?, r.get(1)?))
         }).optional(),
-        ItemKind::Canvas => db.prepare_cached("SELECT space, name, pos FROM canvases WHERE id = ?1").map_err(why)?.query_row([id], |r| {
+        ItemKind::Canvas => db.prepare_cached("SELECT space, name, pos, folder FROM canvases WHERE id = ?1").map_err(why)?.query_row([id], |r| {
             put("name", Some(quoted(r.get_ref(1)?.as_str()?)));
             put("pos", Some(number(r.get(2)?)));
-            Ok((r.get(0)?, None))
+            Ok((r.get(0)?, r.get(3)?))
         }).optional(),
         ItemKind::Comment => db.prepare_cached("SELECT c.note, c.data, coalesce(n.space, v.space) FROM comments c LEFT JOIN notes n ON n.id = c.note LEFT JOIN canvases v ON v.id = c.note WHERE c.id = ?1").map_err(why)?.query_row([id], |r| {
             i.data = shape::fields(r.get_ref(1)?.as_str()?);
@@ -524,6 +528,7 @@ pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Re
     {
         i.parent = w.parent;
     }
+    if *kind == ItemKind::Canvas && i.parent != 0 { i.data.insert(IN.into(), quoted(&i.parent.to_string())); }
     (i.seq, i.moves) = was.map_or((0, 0), |w| (w.seq, w.moves));
     Ok(Some(i))
 }
@@ -545,13 +550,14 @@ fn home(db: &Connection, space: i64) -> Option<i64> {
     (Some(space) != personal).then_some(space)
 }
 
-/// Folders and notes that the server has in this folder, and that are in none here because it wasn't there. When it
+/// Folders, notes and canvases that the server has in this folder, and that are in none here because it wasn't there. When it
 /// was there all along, one that was taken out of it just now isn't one of them.
-fn waiting(db: &Connection, folder: i64, space: Option<u64>, had: bool) -> Result<[Vec<u64>; 2]> {
-    let mut all = [Vec::new(), Vec::new()];
+fn waiting(db: &Connection, folder: i64, space: Option<u64>, had: bool) -> Result<[Vec<u64>; 3]> {
+    let mut all = [Vec::new(), Vec::new(), Vec::new()];
     for (i, sql) in [
         "SELECT f.id FROM folders f JOIN known k ON k.item = f.id WHERE k.parent = ?1 AND f.parent IS NULL AND f.space IS ?2 AND (?3 = 0 OR NOT EXISTS (SELECT 1 FROM changed WHERE item = f.id))",
         "SELECT n.id FROM notes n JOIN known k ON k.item = n.id WHERE k.parent = ?1 AND n.folder IS NULL AND n.space IS ?2 AND (?3 = 0 OR NOT EXISTS (SELECT 1 FROM changed WHERE item = n.id))",
+        "SELECT n.id FROM canvases n JOIN known k ON k.item = n.id WHERE k.parent = ?1 AND n.folder IS NULL AND n.space IS ?2 AND (?3 = 0 OR NOT EXISTS (SELECT 1 FROM changed WHERE item = n.id))",
     ].iter().enumerate() {
         let mut q = db.prepare_cached(sql).map_err(why)?;
         all[i] = q.query_map(params![folder, space.map(|x| x as i64), had], |r| r.get::<_, i64>(0).map(|n| n as u64)).and_then(Iterator::collect).map_err(why)?;
@@ -628,7 +634,7 @@ impl State {
         t.execute("UPDATE sync SET live = 0, personal = NULL, me = NULL, secret = NULL", []).map_err(why)?;
         let mut kept = Vec::new();
         for s in theirs {
-            for (table, folder) in [("notes", ", folder = NULL"), ("canvases", "")] {
+            for (table, folder) in [("notes", ", folder = NULL"), ("canvases", ", folder = NULL")] {
                 let own = format!("SELECT id FROM {table} WHERE space = ?1 AND id IN (SELECT item FROM changed)");
                 let ids: Vec<i64> = t.prepare(&own).and_then(|mut q| q.query_map([s], |r| r.get(0)).and_then(Iterator::collect)).map_err(why)?;
                 kept.extend(ids.into_iter().map(|i| i as u64));
@@ -1621,12 +1627,14 @@ impl State {
             let up = match c {
                 Came::Folder(f, ..) => Some(&mut f.parent),
                 Came::Note(h, ..) => Some(&mut h.folder),
+                Came::Canvas(c, _) => Some(&mut c.folder),
                 _ => None,
             };
             if let Some(up) = up && let Some(now) = up.and_then(|p| anew.get(&p)) { *up = Some(*now) }
             match c {
                 Came::Folder(f, ..) => drop(f.parent.take_if(|p| gone.contains(p))),
                 Came::Note(h, _) => drop(h.folder.take_if(|p| gone.contains(p))),
+                Came::Canvas(c, _) => drop(c.folder.take_if(|p| gone.contains(p))),
                 _ => {}
             }
         }
@@ -1639,6 +1647,7 @@ impl State {
             match c {
                 Came::Folder(f, ..) if f.parent.is_none() => f.parent = to(f.id),
                 Came::Note(h, _) if h.folder.is_none() => h.folder = to(h.id),
+                Came::Canvas(c, _) if c.folder.is_none() => c.folder = to(c.id),
                 _ => {}
             }
         }
@@ -1826,7 +1835,7 @@ impl State {
                 match kind {
                     ItemKind::Note => h.notes.push(id as u64),
                     ItemKind::Canvas => h.canvases.push(id as u64),
-                    _ => (h.folders, h.notes) = untold_in(db, id)?,
+                    _ => (h.folders, h.notes, h.canvases) = untold_in(db, id)?,
                 }
             }
             if !known || !h.again.is_empty() {
@@ -1883,7 +1892,7 @@ impl State {
             let stays = match k.kind {
                 // What is in it stays where it is, in a folder of its own, unless all of that comes too, is waiting for the key of the folder,
                 // or has come before it.
-                ItemKind::Folder => db.prepare_cached("SELECT 1 FROM (SELECT id FROM notes WHERE folder = ?1 UNION ALL SELECT id FROM folders WHERE parent = ?1) WHERE id NOT IN (SELECT item FROM came)
+                ItemKind::Folder => db.prepare_cached("SELECT 1 FROM (SELECT id FROM notes WHERE folder = ?1 UNION ALL SELECT id FROM canvases WHERE folder = ?1 UNION ALL SELECT id FROM folders WHERE parent = ?1) WHERE id NOT IN (SELECT item FROM came)
                     AND id NOT IN (SELECT item FROM shut) AND id NOT IN (SELECT item FROM known WHERE parent = ?1 AND lock <> '')").and_then(|mut q| q.exists([id])).map_err(why)?,
                 ItemKind::Note | ItemKind::Canvas => self.unsent(db, id, &k.kind)?,
                 _ => false,
@@ -1953,6 +1962,11 @@ impl State {
                 }
             }
         }
+        // An older Sandstone said that this canvas is in no folder, and left word of the one it is in.
+        if k.kind == ItemKind::Canvas && k.parent == 0 && to.parent == 0 && let Some(f) = says(&k.data, IN).and_then(|f| f.parse::<i64>().ok())
+            && db.prepare_cached("SELECT 1 FROM folders WHERE id = ?1 AND space IS ?2").and_then(|mut q| q.exists(params![f, home(db, to.space)])).map_err(why)? {
+            to.parent = f;
+        }
         // What a plugin keeps is one thing with a time on it, and the later one counts, whichever the server heard last. Without a connection an old
         // one may have waited here for days, or on the device that sent this.
         let mut late = false;
@@ -1988,8 +2002,7 @@ impl State {
                     due: to.data.get("due").and_then(|d| d.parse().ok()),
                     templates: to.data.get("templates").is_some_and(|v| v == "true"),
                 };
-                let [folders, notes] = waiting(db, id, space, had)?;
-                came.push(Came::Folder(f, folders, notes));
+                came.push(Came::Folder(f, waiting(db, id, space, had)?));
             }
             ItemKind::Space => {
                 let pos = db.prepare_cached("SELECT pos FROM spaces WHERE id = ?1").map_err(why)?.query_row([id], |r| r.get(0)).optional().map_err(why)?;
@@ -2084,7 +2097,7 @@ impl State {
                     if let Some((by, at)) = theirs.filter(|_| before.as_ref().is_none_or(|b| b.1 != things)) {
                         fresh = Some(Fresh { item: id as u64, by, at, lines: Vec::new() });
                     }
-                    let c = Canvas { id: id as u64, name: says(&to.data, "name").unwrap_or_default(), space, pos: at(&to.data, "pos") };
+                    let c = Canvas { id: id as u64, name: says(&to.data, "name").unwrap_or_default(), space, folder: parent, pos: at(&to.data, "pos") };
                     let all = whole.then(|| seen(&things));
                     h.is = Is::Canvas(things);
                     came.push(Came::Canvas(c, all));
@@ -2328,7 +2341,7 @@ impl State {
     /// What is in another space than its folder here, and whether it was changed on this device. `None` when nothing came that can change it.
     pub fn astray(&mut self, db: &Connection) -> Result<Option<Vec<(u64, bool)>>> {
         if !std::mem::take(&mut self.apart) { return Ok(None) }
-        let all: Vec<(u64, bool)> = db.prepare_cached("SELECT x.id, EXISTS (SELECT 1 FROM changed WHERE item = x.id) FROM (SELECT id, folder AS up, space FROM notes WHERE folder IS NOT NULL UNION ALL SELECT id, parent, space FROM folders WHERE parent IS NOT NULL) x
+        let all: Vec<(u64, bool)> = db.prepare_cached("SELECT x.id, EXISTS (SELECT 1 FROM changed WHERE item = x.id) FROM (SELECT id, folder AS up, space FROM notes WHERE folder IS NOT NULL UNION ALL SELECT id, folder, space FROM canvases WHERE folder IS NOT NULL UNION ALL SELECT id, parent, space FROM folders WHERE parent IS NOT NULL) x
             JOIN folders f ON f.id = x.up WHERE f.space IS NOT x.space ORDER BY x.id").map_err(why)?
             .query_map([], |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))).and_then(Iterator::collect).map_err(why)?;
         // As long as there is one, each round looks again.
@@ -2724,9 +2737,9 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
             run("DELETE FROM comments WHERE note = ?1", &[&(*id as i64)])?;
             run("DELETE FROM notes WHERE id = ?1", &[&(*id as i64)])
         }
-        Came::Folder(f, folders, notes) => {
+        Came::Folder(f, [folders, notes, canvases]) => {
             store::put_folder_in(t, f).map_err(why)?;
-            for (sql, ids) in [("UPDATE folders SET parent = ?1 WHERE id = ?2", folders), ("UPDATE notes SET folder = ?1 WHERE id = ?2", notes)] {
+            for (sql, ids) in [("UPDATE folders SET parent = ?1 WHERE id = ?2", folders), ("UPDATE notes SET folder = ?1 WHERE id = ?2", notes), ("UPDATE canvases SET folder = ?1 WHERE id = ?2", canvases)] {
                 for id in ids {
                     run(sql, &[&(f.id as i64), &(*id as i64)])?;
                     // Where it goes now may not be what the server is just being told.
@@ -2740,15 +2753,16 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
         Came::NoFolder(id) => {
             // Those on their way into it go somewhere else now, which the server has to hear, whatever it said to that.
             run("UPDATE sync SET turn = turn + 1", &[])?;
-            run("UPDATE changed SET n = (SELECT turn FROM sync) WHERE item IN (SELECT id FROM notes WHERE folder = ?1 UNION SELECT id FROM folders WHERE parent = ?1)", &[&(*id as i64)])?;
+            run("UPDATE changed SET n = (SELECT turn FROM sync) WHERE item IN (SELECT id FROM notes WHERE folder = ?1 UNION SELECT id FROM canvases WHERE folder = ?1 UNION SELECT id FROM folders WHERE parent = ?1)", &[&(*id as i64)])?;
             run("UPDATE folders SET parent = NULL WHERE parent = ?1", &[&(*id as i64)])?;
             run("UPDATE notes SET folder = NULL WHERE folder = ?1", &[&(*id as i64)])?;
+            run("UPDATE canvases SET folder = NULL WHERE folder = ?1", &[&(*id as i64)])?;
             run("DELETE FROM folders WHERE id = ?1", &[&(*id as i64)])
         }
         Came::Canvas(c, _) => {
             let Some(Is::Canvas(things)) = ready(c.id) else { return Err("there is no canvas to write".into()) };
             let id = c.id as i64;
-            run("INSERT INTO canvases (id, name, space, pos) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, space = ?3, pos = ?4", &[&id, &c.name, &c.space.map(|x| x as i64), &c.pos])?;
+            store::put_canvas_in(t, c).map_err(why)?;
             let was = things_of(t, id)?;
             for x in was.keys().filter(|x| !things.contains_key(*x)) {
                 run("DELETE FROM things WHERE canvas = ?1 AND id = ?2", &[&id, x])?;
@@ -2786,6 +2800,7 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
                 run("UPDATE folders SET id = ?2 WHERE id = ?1", &[&was, &now])?;
                 run("UPDATE folders SET parent = ?2 WHERE parent = ?1", &[&was, &now])?;
                 run("UPDATE notes SET folder = ?2 WHERE folder = ?1", &[&was, &now])?;
+                run("UPDATE canvases SET folder = ?2 WHERE folder = ?1", &[&was, &now])?;
             } else {
                 for (old, c) in said {
                     run("UPDATE comments SET id = ?2, note = ?3, data = ?4 WHERE id = ?1", &[&(*old as i64), &(c.id as i64), &now, &wire::object(&c.data)])?;
@@ -2816,7 +2831,7 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
                 let (was, now) = (*was as i64, *now as i64);
                 renumber(t, was, now)?;
                 run("UPDATE notes SET folder = CASE WHEN space IS NULL THEN folder END, space = NULL WHERE id = ?1", &[&now])?;
-                run("UPDATE canvases SET space = NULL WHERE id = ?1", &[&now])?;
+                run("UPDATE canvases SET folder = CASE WHEN space IS NULL THEN folder END, space = NULL WHERE id = ?1", &[&now])?;
                 run("DELETE FROM changed WHERE item = ?1", &[&was])?;
             }
             if let Some(space) = h.closed.filter(|_| !h.again.is_empty()) { run("UPDATE reached SET seq = -1 WHERE space = ?1", &[&(space as i64)])? }
@@ -2826,6 +2841,9 @@ fn write(t: &Transaction, c: &Came, waits: &HashMap<i64, Wait>) -> Result<()> {
             }
             for id in h.notes.iter().chain(h.again.iter().map(|(_, now)| now)) {
                 run("UPDATE notes SET folder = NULL WHERE id = ?1 AND folder NOT IN (SELECT id FROM folders WHERE space IS NULL)", &[&(*id as i64)])?;
+            }
+            for id in h.canvases.iter().chain(h.again.iter().map(|(_, now)| now)) {
+                run("UPDATE canvases SET folder = NULL WHERE id = ?1 AND folder NOT IN (SELECT id FROM folders WHERE space IS NULL)", &[&(*id as i64)])?;
             }
             Ok(())
         }
@@ -2845,18 +2863,19 @@ fn is_apart(db: &Connection, id: i64, ups: &[Vec<u8>]) -> Result<bool> {
 /// What is in this folder here, and with it in another space than the one where the server has it.
 fn went_along(db: &Connection, id: i64, space: i64) -> Result<Vec<i64>> {
     db.prepare_cached("WITH RECURSIVE f (id) AS (SELECT ?1 UNION SELECT x.id FROM folders x JOIN f ON x.parent = f.id),
-        x (id, space) AS (SELECT id, space FROM folders WHERE id IN (SELECT id FROM f) AND id <> ?1 UNION ALL SELECT id, space FROM notes WHERE folder IN (SELECT id FROM f))
+        x (id, space) AS (SELECT id, space FROM folders WHERE id IN (SELECT id FROM f) AND id <> ?1 UNION ALL SELECT id, space FROM notes WHERE folder IN (SELECT id FROM f) UNION ALL SELECT id, space FROM canvases WHERE folder IN (SELECT id FROM f))
         SELECT x.id FROM x JOIN known k ON k.item = x.id WHERE k.space = ?2 AND coalesce(x.space, (SELECT personal FROM sync)) <> ?2 ORDER BY x.id")
         .and_then(|mut q| q.query_map([id, space], |r| r.get(0)).and_then(Iterator::collect)).map_err(why)
 }
 
 /// A folder that the server doesn't have, with all in it that it doesn't have either.
-fn untold_in(db: &Connection, id: i64) -> Result<(Vec<u64>, Vec<u64>)> {
+fn untold_in(db: &Connection, id: i64) -> Result<(Vec<u64>, Vec<u64>, Vec<u64>)> {
     let all = |sql: &str| -> Result<Vec<u64>> {
         db.prepare_cached(&format!("WITH RECURSIVE f (id) AS (SELECT ?1 UNION SELECT x.id FROM folders x JOIN f ON x.parent = f.id WHERE x.id NOT IN (SELECT item FROM known)) {sql}"))
             .and_then(|mut q| q.query_map([id], |r| r.get::<_, i64>(0).map(|i| i as u64)).and_then(Iterator::collect)).map_err(why)
     };
-    Ok((all("SELECT id FROM f")?, all("SELECT id FROM notes WHERE folder IN (SELECT id FROM f) AND id NOT IN (SELECT item FROM known)")?))
+    Ok((all("SELECT id FROM f")?, all("SELECT id FROM notes WHERE folder IN (SELECT id FROM f) AND id NOT IN (SELECT item FROM known)")?,
+        all("SELECT id FROM canvases WHERE folder IN (SELECT id FROM f) AND id NOT IN (SELECT item FROM known)")?))
 }
 
 /// What is still in a space that goes now, although everything that was known to be there is out of it.

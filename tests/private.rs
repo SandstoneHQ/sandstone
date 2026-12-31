@@ -477,7 +477,7 @@ fn a_new_folder_and_a_canvas_where_they_may_only_read() {
     adds(&mut o, id as i64, "Trains\nzebra");
     let n = id_of(&o, "Trains");
     o.p.rt.update(move |s, tx| s.move_note_to(n, Some(id), Some(inner), tx));
-    let map = sandstone::apps::canvas::Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: Some(id), pos: 1.0 };
+    let map = sandstone::apps::canvas::Canvas { id: sandstone::doc::new_id(), name: "Map".into(), space: Some(id), pos: 1.0, ..Default::default() };
     o.p.rt.state.saver.write(sandstone::store::Write::Canvas(map.clone()));
     o.p.rt.state.apps.canvas.all.push(map);
     a.p.rt.update(move |s, _| share::set_can(s, id, bo, Level::Read));

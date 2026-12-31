@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use rune::{El, Mark, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::app::App;
+use crate::apps::canvas::{Canvas, Thing, What};
 use crate::apps::inset::Inset;
 use crate::doc::{Changes, Data, Kind, new_id};
 use crate::library::{Scope, Undo, title};
@@ -46,14 +47,14 @@ pub(crate) struct To {
     pub dates: Dates,
 }
 
-/// A folder in it, or a note with what it says.
+/// A folder in it, a note with what it says, or a canvas with what is on it.
 pub struct Part {
     pub id: u64,
     pub name: String,
     /// How far in, and the folders around it, the outermost first.
     pub around: Vec<u64>,
-    /// None for a folder.
     pub note: Option<(Head, Vec<(Data, f64)>)>,
+    pub drawn: Option<(Canvas, Vec<Thing>)>,
     pub on: bool,
 }
 
@@ -87,15 +88,21 @@ pub(crate) fn read(s: &mut App, folder: u64) -> Option<Starter> {
     let mut todo = vec![(folder, Vec::new())];
     while let Some((id, around)) = todo.pop() {
         if id != folder {
-            parts.push(Part { id, name: s.folder_name(Some(id)).to_owned(), around: around.clone(), note: None, on: true });
+            parts.push(Part { id, name: s.folder_name(Some(id)).to_owned(), around: around.clone(), note: None, drawn: None, on: true });
         }
         let inside: Vec<u64> = around.iter().copied().chain((id != folder).then_some(id)).collect();
         let mut notes: Vec<&Head> = s.notes.iter().filter(|h| h.folder == Some(id) && h.trashed.is_none() && h.card.is_none() && h.update.is_none()).collect();
         notes.sort_by_cached_key(|h| (h.date.map_or(i64::MAX, |d| d.day), crate::words::fold(title(h)), h.id));
         for h in notes {
             match hand.load(h.id) {
-                Ok(blocks) => parts.push(Part { id: h.id, name: title(h).to_owned(), around: inside.clone(), note: Some((h.clone(), blocks)), on: true }),
+                Ok(blocks) => parts.push(Part { id: h.id, name: title(h).to_owned(), around: inside.clone(), note: Some((h.clone(), blocks)), drawn: None, on: true }),
                 Err(e) => trouble = Some(format!("{} could not be read: {e}", title(h))),
+            }
+        }
+        for c in s.canvases_of(id) {
+            match hand.things(c.id) {
+                Ok(on) => parts.push(Part { id: c.id, name: c.name.clone(), around: inside.clone(), note: None, drawn: Some((c.clone(), on)), on: true }),
+                Err(e) => trouble = Some(format!("{} could not be read: {e}", c.name)),
             }
         }
         let mut more: Vec<&Folder> = s.folders.iter().filter(|f| f.parent == Some(id)).collect();
@@ -157,9 +164,9 @@ pub fn start(s: &mut App, tx: &mut Tx) {
     // Beside the old one, where they may.
     // One like a private folder is as private, and for nobody else yet.
     let space = if s.may_unhide(&old) { s.around(old.space).map(|x| s.add_hidden(&name, x)) } else { old.space };
-    let (made, count) = copy(s, &w, To { name: name.clone(), parent: old.parent, space, dates: to.map_or(Dates::None, Dates::Until) });
+    let (made, count, drawn) = copy(s, &w, To { name: name.clone(), parent: old.parent, space, dates: to.map_or(Dates::None, Dates::Until) });
     s.go(Scope::Folder(made));
-    s.say(format!("{name} is ready, with {}", crate::tags::many(count)), Some(Undo::Started(made)), tx);
+    s.say(format!("{name} is ready, with {}", crate::tags::many(count)), Some(Undo::Started(made, drawn)), tx);
 }
 
 /// The days of what is chosen, and where each goes when the due date is `to`.
@@ -175,6 +182,7 @@ pub(crate) struct Made {
     /// Those in it, each after the one it is in.
     pub folders: Vec<Folder>,
     pub notes: Vec<Save>,
+    pub canvases: Vec<(Canvas, Vec<Thing>)>,
 }
 
 pub(crate) fn make(s: &App, w: &Starter, to: &To) -> Made {
@@ -197,7 +205,18 @@ pub(crate) fn make(s: &App, w: &Starter, to: &To) -> Made {
     let called = |t: &str| t.replace(&old.name, name);
     let mut folders: Vec<Folder> = Vec::new();
     let mut notes: Vec<Save> = Vec::new();
+    let mut canvases = Vec::new();
     for p in &parts {
+        if let Some((c, on)) = &p.drawn {
+            // The notes on it are the new ones too.
+            let on = on.iter().cloned().map(|mut t| {
+                if let What::Note { note, .. } = &mut t.what && let Some(new) = ids.get(note) { *note = *new }
+                t
+            }).collect();
+            let pos = s.apps.canvas.all.last().map_or(0.0, |c| c.pos) + 1.0 + canvases.len() as f64;
+            canvases.push((Canvas { id: ids[&c.id], name: called(&c.name), folder: c.folder.map(|f| ids[&f]), space: None, pos }, on));
+            continue;
+        }
         let Some((h, blocks)) = &p.note else {
             if let Some(f) = s.folder(p.id) {
                 folders.push(Folder { id: ids[&p.id], parent: f.parent.map(|x| ids[&x]), name: called(&f.name), project: f.project.map(|_| Health::Unsaid), due: f.due.and_then(|d| map.as_ref().map(|_| d + by)), templates: false, ..f.clone() });
@@ -233,7 +252,7 @@ pub(crate) fn make(s: &App, w: &Starter, to: &To) -> Made {
         id: root, name: name.trim().into(), space: to.space, parent: to.parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: old.color.clone(), columns: old.columns.clone(),
         section: false, project: old.project.map(|_| Health::Unsaid), due, templates: false,
     };
-    let mut made = Made { folder, folders, notes };
+    let mut made = Made { folder, folders, notes, canvases };
     made.at(to.space);
     made
 }
@@ -244,24 +263,27 @@ impl Made {
         self.folder.space = space;
         for f in &mut self.folders { f.space = space }
         for n in &mut self.notes { n.head.space = space }
+        for c in &mut self.canvases { c.0.space = space }
     }
 }
 
-/// Makes the new one, and gives its folder and how many notes are in it.
-pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize) {
+/// Makes the new one, and gives its folder, how many notes are in it and its canvases.
+pub(crate) fn copy(s: &mut App, w: &Starter, to: To) -> (u64, usize, Vec<u64>) {
     let mut new = make(s, w, &to);
     let made = s.add_folder_as(new.folder.id, &to.name, to.parent, to.space);
     new.at(s.folder(made).and_then(|f| f.space));
-    let Made { folder, folders, notes } = new;
+    let Made { folder, folders, notes, canvases } = new;
     s.change_folder(made, |f| (f.color, f.columns, f.project, f.due) = (folder.color, folder.columns, folder.project, folder.due));
     for f in &folders { s.saver.write(Write::Folder(f.clone())) }
     s.folders.extend(folders);
     let count = notes.len();
     s.notes.splice(0..0, notes.iter().map(|n| n.head.clone()));
     s.saver.write(Write::Notes(notes));
+    let drawn = canvases.iter().map(|c| c.0.id).collect();
+    for (c, on) in canvases { s.put_canvas(c, on) }
     s.saver.index();
     s.relist();
-    (made, count)
+    (made, count, drawn)
 }
 
 /// "Spring wedding 2", and 3 when that is there.
@@ -314,7 +336,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
             row().key(format!("part{i}")).w_full().h(t.tall(32.0)).pl(8.0 + 18.0 * p.around.len() as f32).pr(8.0).gap(9.0).items_center().radius(7.0).hover_fill(t.wash)
                 .role("checkbox").label(p.name.clone()).checked(on).cursor(rune::Cursor::Pointer).focusable(true).focus_ring(2.0, -2.0, t.ink)
                 .on_press(move |s: &mut App| toggle(s, i))
-                .child(b).child(icon(if p.note.is_some() { &icons::NOTES } else { &icons::FOLDER }, 15.0).color(t.soft))
+                .child(b).child(icon(if p.note.is_some() { &icons::NOTES } else if p.drawn.is_some() { &icons::CANVAS } else { &icons::FOLDER }, 15.0).color(t.soft))
                 .child(text(p.name.clone()).font(theme::UI).color(if on { t.ink } else { t.soft }).min_w(0.0).truncate())
         }).collect::<Vec<_>>();
         page = page.child(label("What to copy").pt(8.0))

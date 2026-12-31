@@ -169,8 +169,9 @@ pub struct Rule {
 }
 
 /// Which of our languages this app speaks to the server. It gets the next number when an app from before would lose or
-/// break something of a newer one. The server then asks the older ones to be updated, see `OLDEST_APP` there.
-pub const SPEAKS: &str = "2";
+/// break something of a newer one. The server then asks the older ones to be updated, see `OLDEST_APP` there, or keeps them from doing that.
+/// Since 3 a canvas can be in a folder. The ones before say that it is in none, and the server lets it stay where it is.
+pub const SPEAKS: &str = "3";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {

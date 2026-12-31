@@ -283,6 +283,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
             .children(s.has_app(Id::Kanban).then(|| ui::outline_with(t, "project-card", &icons::PLUS, "Card").label("New card").on_press(move |s: &mut App, tx: &mut Tx| apps::lanes::add_from(s, Some(id), tx))))
             // A phone has a button for that at the bottom.
             .children((!t.phone).then(|| ui::outline_with(t, "project-note", &icons::PLUS, "Note").label("New note").on_press(move |s: &mut App, tx: &mut Tx| if let Some(at) = s.folder(id).map(|f| (f.space, Some(id))) { s.note_at(at, |_| (), tx) })))
+            .children(s.has_app(Id::Canvas).then(|| ui::outline_with(t, "project-canvas", &icons::PLUS, "Canvas").label("New canvas").on_press(move |s: &mut App, tx: &mut Tx| if let Some(space) = s.folder(id).map(|f| f.space) { apps::canvas::place::ask(s, space, Some(id), At::Key("project-canvas".into()), tx) })))
             .child(ui::outline_with(t, "project-update", &icons::PEN, "Write an update").on_press(move |s: &mut App, tx: &mut Tx| crate::updates::open(s, id, tx))));
     }
     let mut page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head).children(crate::updates::part(s, t, id));
@@ -311,6 +312,10 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     let columns = board(s, t, id);
     let some = columns.is_some();
     page = page.children(columns.map(|b| col().w_full().child(part("On the board".into(), false)).child(b)));
+    let drawn: Vec<u64> = s.inside(id).into_iter().flat_map(|f| s.canvases_of(f)).map(|c| c.id).collect();
+    if !drawn.is_empty() {
+        page = page.child(part("Canvases".into(), false)).child(row().w_full().pt(4.0).gap(8.0).flex_wrap().children(drawn.iter().filter_map(|c| apps::canvas::place::chip(s, t, *c))));
+    }
     let files: Vec<&Attached> = { let inside: HashSet<u64> = s.notes_in(Some(id)).map(|h| h.id).collect(); s.apps.projects.files.iter().filter(|a| inside.contains(&a.note)).collect() };
     if !files.is_empty() {
         page = page.child(part("Files".into(), false)).child(row().w_full().pt(4.0).gap(8.0).flex_wrap().children(files.iter().enumerate().map(|(i, a)| file(t, i, a))));
@@ -325,7 +330,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
             page = page.child(text(format!("{} {} this page too.", both(&names), if names.len() == 1 { "sees" } else { "see" })).font(theme::UI_SMALL).color(t.soft).w_full().wrap().pt(8.0));
         }
     }
-    if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && x.free.is_empty() && !some && files.is_empty() && s.apps.tasks.read {
+    if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && x.free.is_empty() && !some && files.is_empty() && drawn.is_empty() && s.apps.tasks.read {
         page = page.child(text("Nothing here yet. Add a task, an event or a card, and it shows up on this page.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(22.0));
     }
     apps::scroll(row().w_full().justify_center().child(page))

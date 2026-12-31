@@ -113,7 +113,7 @@ pub fn ask(m: Json) -> Json {
             "canvases" => return ok(Json::List(p.canvases.iter().map(|(c, _)| Json::map().with("id", &c.id).with("name", &c.name).with("space", &c.space).with("reads", c.reads)).collect())),
             "new_canvas" => {
                 let id = format!("c{}", p.canvases.len() + 1);
-                p.canvases.push((Canvas { id: id.clone(), name: m.get("name").str().into(), space: m.get("space").str().into(), reads: false }, Vec::new()));
+                p.canvases.push((Canvas { id: id.clone(), name: m.get("name").str().into(), space: m.get("space").str().into(), ..Canvas::default() }, Vec::new()));
                 p.did.push(m);
                 return ok(id);
             }

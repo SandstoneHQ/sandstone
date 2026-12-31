@@ -144,8 +144,9 @@ impl From<String> for End {
 
 pub type Went<T = ()> = Result<T, End>;
 
-/// Notes, and bytes of files, that are written together.
-const TOGETHER: usize = 60;
+/// Notes, and bytes of files, that are written together. Each time has to wait until the disk says that it has them, which can take a
+/// second on one that is nearly full, so there are few of those.
+const TOGETHER: usize = 400;
 const BYTES: usize = 24 << 20;
 
 impl Into {
@@ -247,12 +248,13 @@ impl Into {
         Ok(())
     }
 
-    /// Keeps a canvas, after the ones there are.
-    pub fn canvas(&mut self, name: &str, things: Vec<Thing>) -> Went {
+    /// Keeps a canvas in this folder, after the ones there are.
+    pub fn canvas(&mut self, name: &str, folder: &[String], things: Vec<Thing>) -> Went {
         if self.stop.load(Ordering::Relaxed) {
             return Err(End::Stopped);
         }
-        let c = Canvas { id: new_id(), name: name.trim().into(), space: self.space, pos: self.root.pos.max(self.now as f64) + self.drawn as f64 / 1000.0 };
+        let folder = Some(self.folder(folder));
+        let c = Canvas { id: new_id(), name: name.trim().into(), space: self.space, folder, pos: self.root.pos.max(self.now as f64) + self.drawn as f64 / 1000.0 };
         self.drawn += 1;
         self.hand.write(Write::Canvas(c.clone()));
         self.hand.write(Write::Things { canvas: c.id, put: things, gone: Vec::new() });

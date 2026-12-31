@@ -26,6 +26,7 @@ fn listed(p: &Page) -> Vec<String> {
     s.rows.iter().map(|r| match r {
         Row::Head(h) => format!("[{h}]"),
         Row::Folder(f, n) => format!("{{{} {n}}}", s.folder_name(Some(*f))),
+        Row::Canvas(c) => s.canvas(*c).map_or_else(String::new, |c| format!("canvas {}", c.name)),
         Row::Note(i) => s.notes[*i].title.clone(),
     }).collect()
 }

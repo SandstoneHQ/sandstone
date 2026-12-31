@@ -91,7 +91,7 @@ impl App {
         let theirs: std::collections::HashSet<spaces::Id> = inner.iter().map(|x| Some(x.id)).chain([own]).collect();
         let n = count(self, id);
         let (within, scope) = (self.within, self.scope);
-        let ids: Vec<u64> = self.apps.canvas.all.iter().filter(|c| c.space == own).map(|c| c.id).collect();
+        let ids: Vec<u64> = self.apps.canvas.all.iter().filter(|c| theirs.contains(&c.space)).map(|c| c.id).collect();
         let hand = self.saver.hand();
         let mut canvases = Vec::new();
         for c in ids {
@@ -111,7 +111,7 @@ impl App {
             self.saver.write(Write::DropFolder(f.id));
         }
         self.picks.ids.retain(|x| !folders.iter().any(|f| f.id == *x));
-        self.apps.canvas.all.retain(|c| c.space != own);
+        self.apps.canvas.all.retain(|c| !theirs.contains(&c.space));
         for (c, _) in &canvases {
             self.apps.canvas.shown.remove(&c.id);
             self.saver.write(Write::DropCanvas(c.id));

@@ -434,15 +434,28 @@ impl Page {
         if self.panel == Panel::Name && let Some(c) = now { return field("name", "Name of the canvas").value(&c.name).focus().width(220.0).on("named") }
         let mut spaces: Vec<&str> = Vec::new();
         for c in &self.all { if !spaces.contains(&c.space.as_str()) { spaces.push(&c.space) } }
-        let mut m = Vec::new();
+        // Those in no folder first, then each folder with its own.
+        let mut places: Vec<(&str, &str)> = Vec::new();
         for s in &spaces {
-            if spaces.len() > 1 { m.push(text(*s)) }
-            m.extend(self.all.iter().filter(|c| c.space == *s).map(|c| tool("canvas", &c.name).picked(c.id == self.now).key(format!("at {}", c.id)).on(format!("at {}", c.id)).closes()));
+            places.push((s, ""));
+            for c in self.all.iter().filter(|c| c.space == *s) { if !places.contains(&(s, &c.folder)) { places.push((s, &c.folder)) } }
+        }
+        places.retain(|p| self.all.iter().any(|c| (c.space.as_str(), c.folder.as_str()) == *p));
+        let mut m = Vec::new();
+        for (s, f) in &places {
+            match (spaces.len() > 1, f.is_empty()) {
+                (true, true) => m.push(text(*s)),
+                (true, false) => m.push(text(format!("{s} / {f}"))),
+                (false, false) => m.push(text(*f)),
+                (false, true) => {}
+            }
+            m.extend(self.all.iter().filter(|c| c.space == *s && c.folder == *f).map(|c| tool("canvas", &c.name).picked(c.id == self.now).key(format!("at {}", c.id)).on(format!("at {}", c.id)).closes()));
         }
         if !m.is_empty() { m.push(rule()) }
         m.push(tool("plus", "New canvas").on("new").closes());
         if let Some(c) = now {
             if !c.reads { m.extend([tool("pen", "Rename this one").on("rename").closes(), tool("list", "Add from text").on("text").closes()]) }
+            if !c.reads { m.push(tool("folder", "Move to folder").on("carry").closes()) }
             m.push(tool("copy", "Copy as text").on("lines").closes());
             if !c.reads { m.extend([rule(), tool("trash", "Remove this canvas").color("bad").on("drop").closes()]) }
         }
@@ -528,6 +541,7 @@ impl Plugin for Page {
                         if !name.is_empty() && let Err(why) = app.rename_canvas(&self.now, &name) { app.say(&why) }
                         self.read(app);
                     }
+                    "carry" => if let Err(why) = app.move_canvas(&self.now) { app.say(&why) },
                     "drop" => {
                         self.settle(app);
                         let now = self.now.clone();

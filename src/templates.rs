@@ -114,7 +114,7 @@ impl Ready {
                 id: new_id(), title: name.into(), preview: doc.preview(), folder: Some(old.id), status: card.then(|| "todo".to_owned()), place: parts.len() as f64,
                 date: n.filter(|_| card || event).map(|n| when::Date { day: i64::from(last - n), minute: None }), ..Head::default()
             };
-            parts.push(Part { id: head.id, name: name.into(), around: Vec::new(), note: Some((head, doc.take_changes().written)), on: true });
+            parts.push(Part { id: head.id, name: name.into(), around: Vec::new(), note: Some((head, doc.take_changes().written)), drawn: None, on: true });
         }
         Starter { old, name: TextEdit::new(""), day: TextEdit::new(""), parts, last: Some((last, None)), trouble: None }
     }
@@ -217,7 +217,7 @@ pub fn save_note(s: &mut App, id: u64, tx: &mut Tx) {
     s.saver.write(Write::Notes(vec![Save { head, changes: Changes { written, removed: Vec::new() } }]));
     s.saver.index();
     s.relist();
-    s.say(format!("{} is saved as a template", title(&h)), Some(if new { Undo::Started(folder) } else { Undo::Template(made) }), tx);
+    s.say(format!("{} is saved as a template", title(&h)), Some(if new { Undo::Started(folder, Vec::new()) } else { Undo::Template(made) }), tx);
 }
 
 pub fn save_folder(s: &mut App, id: u64, tx: &mut Tx) {
@@ -226,8 +226,8 @@ pub fn save_folder(s: &mut App, id: u64, tx: &mut Tx) {
     let beside: HashSet<String> = s.folders.iter().filter(|f| f.parent == Some(folder)).map(|f| f.name.clone()).collect();
     let name = if beside.contains(&w.old.name) { starter::again(s, &w.old.name) } else { w.old.name.clone() };
     let space = s.folder(folder).and_then(|f| f.space);
-    let (made, _) = starter::copy(s, &w, To { name: name.clone(), parent: Some(folder), space, dates: Dates::Same });
-    s.say(format!("{name} is saved as a template"), Some(Undo::Started(if new { folder } else { made })), tx);
+    let (made, _, drawn) = starter::copy(s, &w, To { name: name.clone(), parent: Some(folder), space, dates: Dates::Same });
+    s.say(format!("{name} is saved as a template"), Some(Undo::Started(if new { folder } else { made }, drawn)), tx);
 }
 
 // The window.
@@ -358,10 +358,10 @@ fn go_project(s: &mut App, tx: &mut Tx) {
         "" => x.old.name.clone(),
         n => n.to_owned(),
     };
-    let (id, count) = starter::copy(s, x, To { name: name.clone(), parent: None, space, dates: due.map_or(Dates::None, Dates::Until) });
+    let (id, count, drawn) = starter::copy(s, x, To { name: name.clone(), parent: None, space, dates: due.map_or(Dates::None, Dates::Until) });
     s.change_folder(id, |f| (f.project, f.due) = (Some(Health::Unsaid), due));
     if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(apps::Page::Project(id), tx) } else { s.go(Scope::Folder(id)) }
-    s.say(format!("{name} is ready, with {}", crate::tags::many(count)), Some(Undo::Started(id)), tx);
+    s.say(format!("{name} is ready, with {}", crate::tags::many(count)), Some(Undo::Started(id, drawn)), tx);
 }
 
 fn go_note(s: &mut App, tx: &mut Tx) {
@@ -536,8 +536,9 @@ fn contents(s: &App, x: &Starter, t: Theme) -> El {
     let day = |d: Option<i32>| d.and_then(|d| map.get(&d)).map(|d| text(when::day_words(i64::from(*d), today)).font(theme::UI_SMALL).color(t.soft).shrink_by(0.0));
     let line = |lead: El, words: String, d: Option<i32>| row().w_full().min_h(30.0).py(4.0).gap(10.0).items_start().child(lead).child(text(words).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap()).children(day(d));
     let head = |w: &str| text(w.to_owned()).font(theme::UI_PART_SMALL).color(t.ink).w_full().wrap().pb(4.0);
-    let (mut out, mut cards, mut events) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut out, mut cards, mut events, mut canvases) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for p in &x.parts {
+        if p.drawn.is_some() { canvases.push(line(el().h(20.0).center().child(icon(&icons::CANVAS, 15.0).color(t.soft)), p.name.clone(), None)) }
         let Some((h, blocks)) = &p.note else { continue };
         let own = h.date.and_then(|d| i32::try_from(d.day).ok());
         let mark = |i| el().h(20.0).center().child(icon(i, 15.0).color(t.soft));
@@ -554,9 +555,9 @@ fn contents(s: &App, x: &Starter, t: Theme) -> El {
         out.push(col().w_full().child(head(&p.name)).children(tasks).children(words));
     }
     let part = |name: &str, all: Vec<El>| (!all.is_empty()).then(|| col().w_full().child(head(name)).children(all));
-    let (a, b) = (part("Cards on its board", cards), part("In the calendar", events));
-    let none = out.is_empty() && a.is_none() && b.is_none();
-    col().w_full().gap(20.0).children(out).children(a).children(b).children(none.then(|| ui::small(t, "There is nothing in this template yet.")))
+    let (a, b, c) = (part("Cards on its board", cards), part("In the calendar", events), part("Canvases", canvases));
+    let none = out.is_empty() && a.is_none() && b.is_none() && c.is_none();
+    col().w_full().gap(20.0).children(out).children(a).children(b).children(c).children(none.then(|| ui::small(t, "There is nothing in this template yet.")))
 }
 
 /// Over a new note, until something is written in it.

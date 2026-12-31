@@ -299,7 +299,7 @@ pub fn apply(s: &mut App, ops: &[Op], mut rows: Rows, strict: bool, tx: &mut Tx)
                 s.saver.save(Save { head, changes: doc.take_changes() });
             }
             Op::Folder { folder, on: false } => {
-                let used = s.notes.iter().any(|h| h.folder == Some(folder.id) && h.trashed.is_none()) || s.folders.iter().any(|f| f.parent == Some(folder.id));
+                let used = s.notes.iter().any(|h| h.folder == Some(folder.id) && h.trashed.is_none()) || s.folders.iter().any(|f| f.parent == Some(folder.id)) || s.canvases_of(folder.id).next().is_some();
                 if used { left += 1 } else { s.drop_empty_folder(folder.id) }
             }
             Op::Canvas { canvas, on: true } => {
@@ -513,7 +513,7 @@ impl Op {
             }),
             Op::Project { folder, was, now } => json!({ "op": "project", "id": hex(*folder), "was": project(*was), "now": project(*now) }),
             Op::Columns { folder, was, now } => json!({ "op": "columns", "id": hex(*folder), "was": columns(was), "now": columns(now) }),
-            Op::Canvas { canvas: c, on } => json!({ "op": "canvas", "on": *on, "id": hex(c.id), "name": c.name.as_str(), "space": c.space.map_or(Value::Null, hex), "pos": c.pos }),
+            Op::Canvas { canvas: c, on } => json!({ "op": "canvas", "on": *on, "id": hex(c.id), "name": c.name.as_str(), "space": c.space.map_or(Value::Null, hex), "folder": c.folder.map_or(Value::Null, hex), "pos": c.pos }),
             Op::Things { canvas, was, now } => json!({ "op": "things", "id": hex(*canvas), "was": put_things(was), "now": put_things(now) }),
         }
     }
@@ -532,7 +532,7 @@ impl Op {
             "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: word(v, "color").map(Into::into), columns: columns("columns"), section: false, project: project("project").0, due: project("project").1, templates: false } },
             "project" => Op::Project { folder: of, was: project("was"), now: project("now") },
             "columns" => Op::Columns { folder: of, was: columns("was"), now: columns("now") },
-            "canvas" => Op::Canvas { on: on()?, canvas: Canvas { id: of, name: word(v, "name")?.into(), space: id(v, "space"), pos: pos()? } },
+            "canvas" => Op::Canvas { on: on()?, canvas: Canvas { id: of, name: word(v, "name")?.into(), space: id(v, "space"), folder: id(v, "folder"), pos: pos()? } },
             "things" => Op::Things { canvas: of, was: get_things(v.get("was"))?, now: get_things(v.get("now"))? },
             _ => return None,
         })

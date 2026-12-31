@@ -671,7 +671,7 @@ fn two_work_together_on_a_canvas() {
     join(&mut a, &mut b, studio);
     a.p.rt.state.enter(sandstone::spaces::Within::Only(Some(studio)));
     let c = 4_000_001;
-    let new = sandstone::apps::canvas::Canvas { id: c, name: "Plan".into(), space: Some(studio), pos: 1.0 };
+    let new = sandstone::apps::canvas::Canvas { id: c, name: "Plan".into(), space: Some(studio), pos: 1.0, ..Default::default() };
     a.p.rt.update(move |s, _| { s.saver.write(sandstone::store::Write::Canvas(new.clone())); s.apps.canvas.all.push(new) });
     let card = |id: u64, x: f32| Thing { id, pos: id as f64, what: What::Card { at: [x, 0.0], wide: 220.0, tall: None, words: format!("Card {id}"), hue: Hue::Yellow } };
     let all = vec![card(1, 0.0), card(2, 400.0), Thing { id: 3, pos: 3.0, what: What::Arrow { from: 1, to: 2, words: String::new(), dash: false, both: false } }];
@@ -786,7 +786,7 @@ fn three_on_one_canvas_with_one_far_away() {
     let i = c.app().me().unwrap().invites[0].id;
     c.joins(i);
     let plan = 4_000_002;
-    let new = Canvas { id: plan, name: "Plan".into(), space: Some(studio), pos: 1.0 };
+    let new = Canvas { id: plan, name: "Plan".into(), space: Some(studio), pos: 1.0, ..Default::default() };
     a.p.rt.state.enter(sandstone::spaces::Within::Only(Some(studio)));
     a.p.rt.update(move |s, _| { s.saver.write(sandstone::store::Write::Canvas(new.clone())); s.apps.canvas.all.push(new) });
     let card = |id: u64, y: f32| Thing { id, pos: id as f64, what: What::Card { at: [0.0, y], wide: 220.0, tall: None, words: format!("Card {id}"), hue: Hue::Yellow } };

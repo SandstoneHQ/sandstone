@@ -608,6 +608,220 @@ fn canvases_go_with_their_space() {
     assert_eq!(things.len(), 1, "{things:?}");
 }
 
+/// Whatever is on the page of a list or in a menu, by its words.
+fn says(p: &Page, words: &str) -> bool { p.rt.elements().iter().any(|e| e.visible[2] > 0.0 && e.text.as_deref() == Some(words)) }
+
+fn menu_of(p: &mut Page, key: &str) {
+    p.rt.invalidate();
+    p.frames(3);
+    let (x, y) = p.rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    p.rt.secondary_down(x, y);
+    p.rt.secondary_up(x, y);
+    p.frames(3);
+}
+
+/// Goes back to the notes, with this in the list.
+fn lists(p: &mut Page, what: sandstone::library::Scope) { p.rt.update(move |s, tx| { s.visit(At::Notes, tx); s.go(what) }) }
+
+/// The folder Harbour Tower, with a canvas made from its menu.
+fn in_folder() -> (Page, u64) {
+    let mut p = page(sample::work());
+    p.rt.update(|s, tx| { s.add_app(Id::Canvas); s.visit(At::Notes, tx); s.go(sandstone::library::Scope::Folder(2)) });
+    p.frames(3);
+    p.click("folder-menu");
+    p.frames(3);
+    p.click("m-canvas");
+    p.frames(3);
+    p.typed("Floor plan").key(Key::Enter);
+    rest(&mut p);
+    let id = now(&p);
+    (p, id)
+}
+
+#[test]
+fn a_folder_has_canvases_beside_its_notes() {
+    let (mut p, id) = in_folder();
+    let place = |p: &Page| p.rt.state.canvas(id).map(|c| (c.name.clone(), c.folder));
+    assert_eq!(place(&p), Some(("Floor plan".into(), Some(2))));
+    writes(&mut p, "c");
+    writes(&mut p, "Stairs");
+    key_of(&mut p, Key::Escape);
+    // It is the first in the list of its folder, and a press anywhere on its row opens it.
+    lists(&mut p, sandstone::library::Scope::Folder(2));
+    p.frames(3);
+    let row = format!("drawn{id:x}");
+    let inside = p.rt.state.listed;
+    let r = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&row)).unwrap().rect;
+    let note = p.rt.elements().into_iter().filter(|e| e.visible[2] > 0.0 && e.key.as_deref().is_some_and(|k| k.starts_with('n') && u64::from_str_radix(&k[1..], 16).is_ok())).map(|e| e.rect[1]).fold(f32::INFINITY, f32::min);
+    assert!(says(&p, "Canvases") && r[1] < note, "{r:?} {note}");
+    for x in [r[0] + 3.0, r[0] + r[2] - 3.0] {
+        lists(&mut p, sandstone::library::Scope::Folder(2));
+        p.frames(3);
+        p.rt.pointer_move(x, r[1] + 3.0);
+        p.rt.pointer_down(x, r[1] + 3.0);
+        p.rt.pointer_up(x, r[1] + 3.0);
+        rest(&mut p);
+        assert_eq!(now(&p), id);
+    }
+    // Around the folder it stands under the name of the folder. Among all notes there is none.
+    lists(&mut p, sandstone::library::Scope::Folder(1));
+    p.frames(3);
+    assert!(p.rt.state.rows.iter().any(|r| *r == sandstone::library::Row::Canvas(id)));
+    // Its number there is the one that it says itself.
+    let there = p.rt.state.rows.iter().find_map(|r| match r { sandstone::library::Row::Folder(2, n) => Some(*n), _ => None });
+    assert_eq!(there, Some(inside), "notes and canvases");
+    lists(&mut p, sandstone::library::Scope::All);
+    assert!(!p.rt.state.rows.iter().any(|r| matches!(r, sandstone::library::Row::Canvas(_))));
+    // Everything that can be done with it is in its menu.
+    lists(&mut p, sandstone::library::Scope::Folder(2));
+    menu_of(&mut p, &row);
+    p.click("m-rename");
+    p.frames(3);
+    p.ctrl('a').typed("Ground floor").key(Key::Enter);
+    p.frames(3);
+    assert!(says(&p, "Ground floor"));
+    menu_of(&mut p, &row);
+    p.click("m-out");
+    p.frames(3);
+    assert_eq!((place(&p).unwrap().1, toast(&p)), (None, "Moved out of the folder"));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(place(&p).unwrap().1, Some(2));
+    menu_of(&mut p, &row);
+    p.click("m-move");
+    p.frames(3);
+    assert!(says(&p, "Not in a folder") && !says(&p, "Inbox") || p.rt.state.side_shown.get(), "a canvas isn't in the Inbox");
+    p.typed("canal").key(Key::Enter);
+    p.frames(3);
+    assert_eq!((place(&p).unwrap().1, toast(&p)), (Some(3), "Moved to Canal Houses"));
+    p.click("undo");
+    p.frames(3);
+    menu_of(&mut p, &row);
+    p.click("m-remove");
+    p.frames(3);
+    assert_eq!((place(&p), toast(&p)), (None, "Ground floor removed"));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(place(&p), Some(("Ground floor".into(), Some(2))));
+    assert_eq!(p.rt.state.saver.hand().things(id).unwrap().len(), 1, "with what was on it");
+}
+
+#[test]
+fn a_canvas_is_dragged_to_a_folder() {
+    let (mut p, id) = in_folder();
+    p.rt.set_viewport((1280.0, 1100.0), 1.0);
+    lists(&mut p, sandstone::library::Scope::Folder(2));
+    p.rt.state.unfolded.insert(1);
+    let other = p.rt.state.notes_in(Some(3)).next().unwrap().id;
+    p.rt.state.trash_now(other);
+    p.rt.invalidate();
+    p.frames(3);
+    let drags = |p: &mut Page, to: &str| {
+        let at = |k: &str| p.rt.find(k).unwrap_or_else(|| panic!("{k} isn't there, for {to}"));
+        let (a, b) = (at(&format!("drawn{id:x}")), at(to));
+        p.rt.pointer_down(a.0, a.1);
+        for i in 1..=10 { let k = i as f32 / 10.0; p.rt.pointer_move(a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k); p.frames(1); }
+        p.rt.pointer_up(b.0, b.1);
+        p.frames(3);
+    };
+    // The Inbox and the Trash are for notes.
+    for no in ["side-inbox", "side-trash"] {
+        drags(&mut p, no);
+        assert_eq!(p.rt.state.canvas(id).unwrap().folder, Some(2), "{no}");
+    }
+    drags(&mut p, "folder3");
+    assert_eq!((p.rt.state.canvas(id).unwrap().folder, toast(&p)), (Some(3), "Moved to Canal Houses"));
+    assert!(p.rt.find(&format!("drawn{id:x}")).is_none(), "it isn't in this list any more");
+}
+
+#[test]
+fn a_canvas_stays_when_its_folder_is_deleted() {
+    let (mut p, id) = in_folder();
+    let folder = |p: &Page| p.rt.state.canvas(id).map(|c| c.folder);
+    p.rt.update(|s, tx| s.remove_folders(&[2], true, tx));
+    p.frames(3);
+    assert!(toast(&p).ends_with("Its canvas is still in Canvas"), "{}", toast(&p));
+    assert_eq!(folder(&p), Some(Some(1)), "in the folder around it");
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(folder(&p), Some(Some(2)));
+    p.rt.update(|s, tx| s.remove_folders(&[1], true, tx));
+    p.frames(3);
+    assert_eq!(folder(&p), Some(None));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(folder(&p), Some(Some(2)));
+    // With its folder it goes to another space and back.
+    p.rt.update(|s, tx| { let x = s.add_space("Works"); s.move_folder_to(2, Some(x), None, None, tx) });
+    p.frames(3);
+    let c = p.rt.state.canvas(id).unwrap().clone();
+    assert!(c.space.is_some() && c.folder == Some(2));
+    p.click("undo");
+    p.frames(3);
+    let c = p.rt.state.canvas(id).unwrap().clone();
+    assert_eq!((c.space, c.folder), (None, Some(2)));
+    // All of it is on the disk.
+    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert_eq!(p.rt.state.saver.hand().with(move |x| x.canvases()).unwrap().into_iter().find(|c| c.id == id).unwrap(), c);
+}
+
+#[test]
+fn a_canvas_is_copied_with_its_folder() {
+    let (mut p, id) = in_folder();
+    let n = p.rt.state.notes_in(Some(2)).next().unwrap().id;
+    let t = Thing { what: What::Note { at: [0.0, 0.0], note: n, room: None }, ..Thing::read(5, 1.0, r##"{"is":"card","x":0,"y":0,"w":160,"words":"a","hue":"grey"}"##).unwrap() };
+    p.rt.state.saver.write(sandstone::store::Write::Things { canvas: id, put: vec![t], gone: vec![] });
+    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    let was = p.rt.state.apps.canvas.all.len();
+    p.rt.update(|s, tx| sandstone::starter::open(s, 2, tx));
+    p.frames(3);
+    assert!(says(&p, "Floor plan"));
+    p.click("start-go");
+    p.frames(3);
+    let s = &p.rt.state;
+    let new = s.apps.canvas.all.iter().find(|c| c.name == "Floor plan" && c.id != id).unwrap().clone();
+    let folder = s.folder(new.folder.unwrap()).unwrap();
+    assert!(folder.id != 2 && folder.name.starts_with("Harbour Tower"));
+    // The note on it is the new one too.
+    let on = s.saver.hand().things(new.id).unwrap();
+    let What::Note { note, .. } = on[0].what else { panic!("{on:?}") };
+    assert!(note != n && s.note(note).unwrap().folder == Some(folder.id));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(p.rt.state.apps.canvas.all.len(), was, "taken back with the rest");
+}
+
+#[test]
+fn the_page_of_canvas_knows_folders() {
+    let (mut p, id) = in_folder();
+    // The search says where it is.
+    looked_for(&mut p, "floor plan");
+    let row = p.rt.elements().into_iter().find(|e| e.role == "option" && e.label.as_deref() == Some("Floor plan")).expect("it is found").rect;
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Harbour Tower") && e.rect[1] >= row[1] && e.rect[1] + e.rect[3] <= row[1] + row[3]), "its folder is beside it");
+    p.key(Key::Escape);
+    // A new one goes beside the one that is open.
+    let two = new_one(&mut p);
+    assert_eq!(p.rt.state.canvas(two).unwrap().folder, Some(2));
+    p.click(&part("canvases"));
+    p.frames(4);
+    assert!(says(&p, "Harbour Tower"), "the folder stands over those in it");
+    p.click(&part("canvases carry"));
+    rest(&mut p);
+    assert!(matches!(p.rt.state.menu, Some(sandstone::popup::Menu::Move { .. })), "it asks where to: {:?}, {}", p.rt.state.menu.is_some(), toast(&p));
+    assert!(says(&p, "Not in a folder"), "and that is on the screen");
+    p.typed("canal").key(Key::Enter);
+    rest(&mut p);
+    assert_eq!(p.rt.state.canvas(two).unwrap().folder, Some(3), "{}", toast(&p));
+    assert_eq!(p.rt.state.canvas(id).unwrap().folder, Some(2));
+    // On the page of a project they stand together.
+    p.rt.update(|s, tx| { s.change_folder(2, |f| f.project = Some(sandstone::project::Health::Unsaid)); s.visit(At::Project(2), tx) });
+    p.frames(6);
+    assert!(says(&p, "Canvases"));
+    p.click(&format!("drawn{id:x}"));
+    rest(&mut p);
+    assert_eq!(now(&p), id);
+}
+
 #[test]
 fn the_same_canvas_is_there_after_a_restart() {
     let dir = Dir::new("canvas");
