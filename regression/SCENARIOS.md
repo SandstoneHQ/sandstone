@@ -201,6 +201,9 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | PROJ-07 | Working on the page | Press Task, Event and Card on the page of a project and write one of each | All are in the folder of the project and on its page at once, the task also without a day. The page stays | `projects::a_project_is_worked_on_from_its_page` |
 | PROJ-08 | Late cards | Give a card of a project a day that passed, then move it to Done | It is counted and shown as late with the tasks, and not any more once it is done | `projects::a_card_past_its_due_date_is_late_in_its_project` |
 | PROJ-09 | A new project | Open Projects without having one, press New project, name it. Then find New task, New event and New project in the search | The page says what a project is. The new one opens on its page. Each command opens its window | `projects::a_new_project_from_the_page_and_from_the_search` |
+| PROJ-10 | A due date | New project, Set a due date, type in 5 days, press another day in the window, restart, let it pass with a task open and without, Remove due date | It says how long there is, on its page, on a phone and among all projects, and in red how late it is while something is open. Beside it is how many tasks and cards are done | `projects::a_project_has_a_due_date` `projects::a_project_says_how_it_goes` |
+| PROJ-11 | Write an update | Press it on the page of a project, type, Escape, open it again, choose At risk, post it. Then a second one, and Show all | The words are still there after Escape. The last one is on top with who and when, the project has the same status, and a press opens it over the page | `projects::somebody_writes_how_it_goes` |
+| PROJ-12 | Others hear of an update | Two people in a shared space with a project, one with two devices. One sets a due date and writes an update | The other one gets a notification on both, which opens the page of the project. The due date is the same for everybody, also when it is taken away | `news::an_update_on_a_project_is_told_to_everybody_in_it` |
 
 ## People
 
@@ -315,6 +318,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | EDGE-10 | Every control fits a finger | Every screen and window there is, on phones | Each is at least 32 points wide and tall. A field takes the press anywhere in its box | `whole::on_a_phone` `whole::beside_the_time_and_the_camera_of_a_phone` |
 | EDGE-11 | Very long names | Every screen and window there is, with folders, tags, notes, columns, people and a space that have names of a hundred letters | Each name ends in dots or goes on in the next line. What stands beside it stays whole | `whole::with_long_names_on_a_phone` `whole::with_long_names_in_a_window` |
 | EDGE-12 | A hand over what can be pressed | Every screen and window there is, with the mouse over each button, row, box and link | The cursor is a pointing hand | `whole::a_hand_over_what_can_be_pressed` |
+| EDGE-13 | What lights up can be pressed | Every screen and window there is, with the mouse over all of the words | Whatever changes its colour under the mouse does something when it is pressed there | `whole::a_press_anywhere_on_what_lights_up` |
 
 ## Quick note
 

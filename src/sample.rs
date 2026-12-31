@@ -163,7 +163,7 @@ pub fn fill(store: &mut dyn Store, notes: Vec<Vec<Data>>) {
 
 /// Some folders, with the sample notes in them.
 fn folders(store: &mut Sqlite) {
-    let f = |id, name: &str, parent, color: Option<&str>| Folder { id, name: named(name), space: None, parent, pos: id as f64, color: color.map(Into::into), columns: None, section: false, project: None };
+    let f = |id, name: &str, parent, color: Option<&str>| Folder { id, name: named(name), space: None, parent, pos: id as f64, color: color.map(Into::into), columns: None, section: false, project: None, due: None };
     for f in [f(1, "Studio", None, None), f(2, "Harbour Tower", Some(1), Some("#3b74d1")), f(3, "Canal Houses", Some(1), None),
         f(4, "Home", None, None), f(5, "Travel", Some(4), None), f(6, "Recipes", Some(4), None), f(7, "Writing", None, Some("#c96a16"))] {
         store.put_folder(&f).expect("a store that takes folders");
@@ -460,6 +460,7 @@ pub fn project(s: &mut App) {
     let eva = place(s, "Eva and Luka", Health::Fine, "#3b74d1");
     let company = place(s, "Oak Hill summer party", Health::Unsaid, "#3d8a5a");
     let old = place(s, "Sara and Tom", Health::Fine, "#c47a1a");
+    for (id, day) in [(mila, 159), (eva, 284), (company, 41), (old, -22)] { s.change_folder(id, |f| f.due = Some(today + day)) }
     if let Some(x) = s.sync.me.as_mut().and_then(|m| m.spaces.iter_mut().find(|x| x.id == space as i64)) {
         x.people.push(Person { id: 7, name: "Mila".into(), role: Role::Guest, lets: vec![Let { item: mila as i64, level: Level::Edit }], ..Person::default() });
     }
@@ -485,6 +486,27 @@ pub fn project(s: &mut App) {
         let all = std::iter::once(Data::new(Kind::Title, name)).chain(body);
         s.notes.insert(i, head.clone());
         s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: all.enumerate().map(|(i, d)| (d, i as f64)).collect(), removed: Vec::new() } });
+    }
+    s.notes.sort_by_key(|h| std::cmp::Reverse(h.edited));
+    s.saver.settle(std::time::Duration::from_secs(5));
+    s.relist();
+}
+
+/// What was written about how the first wedding goes: three of them, the last one an hour ago.
+pub fn updates(s: &mut App) {
+    use crate::project::{Health, Update};
+    project(s);
+    let Some((folder, space)) = s.folders.iter().find(|f| f.name == "Mila and Jonas").map(|f| (f.id, f.space)) else { return };
+    let now = when::now();
+    for (i, (health, by, ago, words)) in [
+        (Health::Careful, 2, 3_600, "The florist wants her deposit by Friday, and the guest list is a week late. The barn and the caterer are booked, so if both arrive this week we are fine."),
+        (Health::Fine, 1, 6 * 86_400, "Tasting is set. Two menus, one without fish."),
+        (Health::Fine, 3, 16 * 86_400, "Contract with the barn is signed."),
+    ].into_iter().enumerate() {
+        let title = format!("Update, {}", when::day_words(when::today(s.offset) - ago / 86_400, 0));
+        let head = Head { id: 960 + i as u64, title: title.clone(), preview: words.into(), created: now - ago, edited: now - ago, space, folder: Some(folder), update: Some(Update { health, by, at: now - ago }), ..Head::default() };
+        s.notes.push(head.clone());
+        s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: vec![(Data::new(Kind::Title, title), 0.0), (Data::new(Kind::Text, words), 1.0)], removed: Vec::new() } });
     }
     s.notes.sort_by_key(|h| std::cmp::Reverse(h.edited));
     s.saver.settle(std::time::Duration::from_secs(5));
@@ -1353,7 +1375,12 @@ pub const SCENES: &[Scene] = &[
     ("dark-plans", |s| { dark(s); plans(s, false) }),
     ("light-project", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
     ("dark-project", |s| { dark(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
-    ("light-project-page", |s| { light(s); project(s); let id = wedding(s); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
+    ("light-project-page", |s| { light(s); updates(s); let id = wedding(s); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
+    ("light-project-updates", |s| { light(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
+    ("dark-project-updates", |s| { dark(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
+    ("light-project-write", |s| { light(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::updates::sample(s, id, crate::project::Health::Careful, "The guest list came in. Next is the seating plan.") }),
+    ("dark-project-write", |s| { dark(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::updates::sample(s, id, crate::project::Health::Fine, "") }),
+    ("light-project-due", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::details::due(s, id, At::Key("project-due".into()), &mut Tx::default()) }),
     ("light-projects", |s| { light(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
     ("dark-projects", |s| { dark(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
     ("light-starter", |s| { light(s); starter(s) }),

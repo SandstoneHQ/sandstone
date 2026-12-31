@@ -60,7 +60,7 @@ impl Dating {
 /// What is typed into the window that is open.
 fn typed(s: &mut App) -> Option<&mut Dating> {
     match &mut s.menu {
-        Some(Menu::Date { d, .. } | Menu::Plan { d, .. }) => Some(d),
+        Some(Menu::Date { d, .. } | Menu::Due { d, .. } | Menu::Plan { d, .. }) => Some(d),
         _ => None,
     }
 }
@@ -250,6 +250,7 @@ fn dated(s: &mut App, tx: &mut Tx) {
     let had = match &s.menu {
         Some(Menu::Date { id, .. }) => s.note(*id).and_then(|h| h.date).and_then(|d| d.minute),
         Some(Menu::Plan { note, block, .. }) => crate::apps::tasks::plan_of(s, *note, *block).and_then(|p| p.minute),
+        Some(Menu::Due { .. }) => None,
         _ => return,
     };
     let Some(d) = typed(s) else { return };
@@ -263,21 +264,38 @@ fn dated(s: &mut App, tx: &mut Tx) {
     match s.menu {
         Some(Menu::Date { id, .. }) => s.set_date(id, date),
         Some(Menu::Plan { note, block, .. }) => crate::planned::set_day(s, note, block, date, tx),
+        Some(Menu::Due { folder, .. }) => s.change_folder(folder, |f| f.due = i32::try_from(day).ok()),
         _ => {}
     }
 }
 
 pub fn date_menu(s: &App, t: Theme, id: u64, d: &Dating) -> El {
     let now = s.note(id).and_then(|h| h.date);
-    small(t, 289.0, "Date").child(calendar(s, t, d, now.map(|d| d.day)))
-        .children(now.is_some().then(|| ui::plain(t, "no-date", "Remove date").w_full().on_press(move |s: &mut App, tx: &mut Tx| {
+    let (name, off) = if s.note(id).is_some_and(|h| date_name(s, h) == "Due date") { ("Due date", "Remove due date") } else { ("Date", "Remove date") };
+    small(t, 289.0, name).child(calendar(s, t, d, now.map(|d| d.day), true))
+        .children(now.is_some().then(|| ui::plain(t, "no-date", off).w_full().on_press(move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
             s.set_date(id, None);
         })))
 }
 
+/// The same for a whole project, which has no hour.
+pub fn due_menu(s: &App, t: Theme, folder: u64, d: &Dating) -> El {
+    let now = s.folder(folder).and_then(|f| f.due);
+    small(t, 289.0, "Due date").child(calendar(s, t, d, now.map(i64::from), false))
+        .children(now.is_some().then(|| ui::plain(t, "no-date", "Remove due date").w_full().on_press(move |s: &mut App, tx: &mut Tx| {
+            popup::close(s, tx);
+            s.change_folder(folder, |f| f.due = None);
+        })))
+}
+
+pub fn due(s: &mut App, folder: u64, at: At, tx: &mut Tx) {
+    let d = Dating::of(s.folder(folder).and_then(|f| f.due).map(|d| Date { day: i64::from(d), minute: None }), when::today(s.offset));
+    popup::open(s, Menu::Due { folder, at, d }, tx);
+}
+
 /// Fields for a day and a time, and a month to pick from. `now` is the day it has.
-pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>) -> El {
+pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>, hours: bool) -> El {
     let today = when::today(s.offset);
     let day = ui::input(&d.day, "day", "14 Nov, tomorrow", t)
         .on_edit_opt(|s: &mut App| typed(s).map(|d| &mut d.day))
@@ -321,7 +339,7 @@ pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<i64>) -> El {
     col().w_full().gap(10.0)
         .child(row().w_full().gap(8.0)
             .child(ui::boxed(t, None, d.day.focused, day).grow(1.0).min_w(0.0))
-            .child(ui::boxed(t, None, d.time.focused, time).w(76.0)))
+            .children(hours.then(|| ui::boxed(t, None, d.time.focused, time).w(76.0))))
         .children(unclear.then(|| ui::small(t, "Try 14 Nov, tomorrow or fri")))
         .child(row().w_full().items_center().pl(8.0)
             .child(text(format!("{} {y}", when::month_name(m))).font(theme::UI_STRONG).color(t.ink).grow(1.0))

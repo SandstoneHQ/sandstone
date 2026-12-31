@@ -65,7 +65,7 @@ pub fn triggers(kept: bool) -> String {
         ));
     };
     for (table, kind, columns) in [
-        ("notes", ItemKind::Note, " OF created, edited, folder, pinned, trashed, tags, people, day, minute, status, place, space, card"), ("folders", ItemKind::Folder, ""), ("canvases", ItemKind::Canvas, ""), ("comments", ItemKind::Comment, ""), ("spaces", ItemKind::Space, ""), ("kept", ItemKind::Kept, ""),
+        ("notes", ItemKind::Note, " OF created, edited, folder, pinned, trashed, tags, people, day, minute, status, place, space, card, said"), ("folders", ItemKind::Folder, ""), ("canvases", ItemKind::Canvas, ""), ("comments", ItemKind::Comment, ""), ("spaces", ItemKind::Space, ""), ("kept", ItemKind::Kept, ""),
     ].into_iter().filter(|t| kept || t.0 != "kept") {
         on(table, "INSERT", "NEW.id", &kind);
         on(table, &format!("UPDATE{columns}"), "NEW.id", &kind);
@@ -338,7 +338,7 @@ const HELD: usize = 6;
 // Reading what is here.
 
 fn note_row(db: &Connection, id: i64) -> Result<Option<Note>> {
-    let head = db.prepare_cached("SELECT created, edited, pinned, trashed, tags, day, minute, status, place, people, card FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| {
+    let head = db.prepare_cached("SELECT created, edited, pinned, trashed, tags, day, minute, status, place, people, card, said FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| {
         let mut n = Note::default();
         let mut put = |k: &str, f: Fact| drop(n.facts.insert(k.into(), f));
         put("created", Fact::N(r.get(0)?));
@@ -365,6 +365,7 @@ fn note_row(db: &Connection, id: i64) -> Result<Option<Note>> {
                 if !v.is_empty() { put(k, Fact::Word(v)) }
             }
         }
+        if let Some(u) = r.get(11)? { put("update", Fact::Word(u)) }
         n.people = store::given(r.get_ref(9)?.as_str()?).into_iter().map(|g| (g.who, (g.by, g.at))).collect();
         n.tags = r.get_ref(4)?.as_str()?.split(' ').filter(|t| !t.is_empty()).map(str::to_owned).collect();
         Ok(n)
@@ -431,7 +432,7 @@ fn is_there(db: &Connection, table: &str, id: i64) -> Result<bool> {
 }
 
 /// All the details that this version has a place for, but for those of comments, which are kept as they are.
-const KNOWN: [&str; 12] = ["name", "look", WITHIN, "pos", "color", "columns", "section", "project", "plugin", "key", "value", "at"];
+const KNOWN: [&str; 13] = ["name", "look", WITHIN, "pos", "color", "columns", "section", "project", "due", "plugin", "key", "value", "at"];
 
 /// An item as it is here, as the server would have it. `None` when it isn't here.
 pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Result<Option<Item>> {
@@ -446,13 +447,14 @@ pub fn here(db: &Connection, id: i64, kind: &ItemKind, was: Option<&Item>) -> Re
     let mut put = |k: &str, v: Option<String>| if let Some(v) = v { drop(i.data.insert(k.into(), v)) };
     let found: Option<(Option<i64>, Option<i64>)> = match kind {
         ItemKind::Note => db.prepare_cached("SELECT space, folder FROM notes WHERE id = ?1").map_err(why)?.query_row([id], |r| Ok((r.get(0)?, r.get(1)?))).optional(),
-        ItemKind::Folder => db.prepare_cached("SELECT space, parent, name, pos, color, columns, section, project FROM folders WHERE id = ?1").map_err(why)?.query_row([id], |r| {
+        ItemKind::Folder => db.prepare_cached("SELECT space, parent, name, pos, color, columns, section, project, due FROM folders WHERE id = ?1").map_err(why)?.query_row([id], |r| {
             put("name", Some(quoted(r.get_ref(2)?.as_str()?)));
             put("pos", Some(number(r.get(3)?)));
             put("color", r.get::<_, Option<String>>(4)?.map(|s| quoted(&s)));
             put("columns", r.get::<_, Option<String>>(5)?.map(|s| quoted(&s)));
             put("section", r.get::<_, bool>(6)?.then(|| "true".to_owned()));
             put("project", r.get::<_, Option<String>>(7)?.map(|s| quoted(&s)));
+            put("due", r.get::<_, Option<i32>>(8)?.map(|d| d.to_string()));
             Ok((r.get(0)?, r.get(1)?))
         }).optional(),
         ItemKind::Canvas => db.prepare_cached("SELECT space, name, pos FROM canvases WHERE id = ?1").map_err(why)?.query_row([id], |r| {
@@ -1929,6 +1931,7 @@ impl State {
                     columns: says(&to.data, "columns").map(|c| stage::read(&c)).filter(|c| !c.is_empty()),
                     section: to.data.get("section").is_some_and(|v| v == "true"),
                     project: says(&to.data, "project").map(|p| crate::project::Health::read(&p)),
+                    due: to.data.get("due").and_then(|d| d.parse().ok()),
                 };
                 let [folders, notes] = waiting(db, id, space, had)?;
                 came.push(Came::Folder(f, folders, notes));
@@ -2608,6 +2611,7 @@ fn head_from(db: &Connection, id: i64, n: &Note, space: Option<u64>, folder: Opt
         id: id as u64, title: doc.title().to_owned(), preview: doc.preview(), created: num("created").unwrap_or(edited), edited, folder, space,
         pinned: n.facts.get("pinned") == Some(&Fact::Is(true)), trashed: num("trashed"), tags: n.tags.iter().cloned().collect(), people: n.people.iter().map(|(who, (by, at))| Given { who: *who, by: *by, at: *at }).collect(), date, status: word("status"), place, picture: doc.picture(),
         card: (n.facts.get("card") == Some(&Fact::Is(true))).then(|| Box::new(Card::new(&word("does").unwrap_or_default(), &word("phone").unwrap_or_default(), &word("mail").unwrap_or_default()))),
+        update: word("update").and_then(|u| crate::project::Update::read(&u)),
     };
     Ok((head, rows))
 }
@@ -2981,7 +2985,7 @@ fn note_of(is: &Is) -> Note {
 fn new_in(was: &Note, now: &Note) -> Option<Vec<u64>> {
     let lines: Vec<u64> = now.rows.iter().filter(|(id, r)| was.rows.get(id).is_none_or(|w| (&w.text, &w.kind) != (&r.text, &r.kind))).map(|(id, _)| *id as u64).collect();
     let fact = |k: &str| was.facts.get(k) != now.facts.get(k);
-    let other = was.tags != now.tags || was.people != now.people || ["date", "status", "trashed", "card", "does", "phone", "mail"].into_iter().any(fact) || was.rows.keys().any(|id| !now.rows.contains_key(id));
+    let other = was.tags != now.tags || was.people != now.people || ["date", "status", "trashed", "card", "does", "phone", "mail", "update"].into_iter().any(fact) || was.rows.keys().any(|id| !now.rows.contains_key(id));
     (!lines.is_empty() || other).then_some(lines)
 }
 

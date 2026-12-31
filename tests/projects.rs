@@ -83,7 +83,8 @@ fn a_project_says_how_it_goes() {
     assert!(has(&p, "list") && has(&p, "event3b6") && has(&p, "project-board") && has(&p, "file2"), "beside the list of its notes");
     let x = project::facts(&p.rt.state, id);
     let today = p.rt.state.wall().day();
-    assert_eq!((x.end, x.open, x.late_all), (Some(today + 159), 5, 2));
+    assert_eq!((x.due, x.end, x.open, x.late_all), (Some(today + 159), Some(today + 159), 5, 2));
+    assert_eq!((x.done, x.left(today)), ((1, 9), "159 days to go".into()), "four cards but the day, and five tasks");
     assert_eq!(x.late.iter().map(|n| match n { Thing::Task(i) => words(&p, *i), Thing::Note(id) => p.rt.state.note(*id).unwrap().title.as_str() }).collect::<Vec<_>>(), ["Pay the florist\u{2019}s deposit"]);
     // What waits for the guest is there once, the late one on top.
     let [(7, waits)] = &x.waits[..] else { panic!("{:?}", x.waits) };
@@ -311,4 +312,113 @@ fn a_new_project_from_the_page_and_from_the_search() {
         p.key(Key::Escape);
         p.frames(3);
     }
+}
+
+fn says(p: &Page, w: &str) -> bool {
+    p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && !e.exiting)
+}
+
+#[test]
+fn a_project_has_a_due_date() {
+    let dir = Dir::new("due");
+    let mut p = Page::new(sample::app());
+    p.rt = runtime(App::new(Box::new(Sqlite::open(&dir.0.join("notes.db")).unwrap())));
+    settle(&mut p);
+    let id = p.rt.state.add_folder_to("New website", None, None);
+    p.rt.update(move |s, _| { s.change_folder(id, |f| f.project = Some(Health::Unsaid)); s.go(Scope::Folder(id)) });
+    settle(&mut p);
+    let today = p.rt.state.wall().day();
+    assert!(says(&p, "Set a due date"));
+    p.click("project-due");
+    p.frames(3);
+    p.typed("in 5 days");
+    settle(&mut p);
+    assert_eq!(p.rt.state.folder(id).unwrap().due, Some(today + 5));
+    assert!(says(&p, "5 days to go"));
+    p.key(Key::Escape);
+    settle(&mut p);
+    // Another day is pressed in the same window.
+    p.click("project-due");
+    p.frames(3);
+    p.click(&format!("day{}", today + 1));
+    settle(&mut p);
+    p.key(Key::Escape);
+    assert_eq!(p.rt.state.folder(id).unwrap().due, Some(today + 1));
+    assert!(says(&p, "Tomorrow"));
+    // It is there after a restart, also in the list of all.
+    drop(p);
+    let mut p = Page::new(sample::app());
+    p.rt = runtime(App::new(Box::new(Sqlite::open(&dir.0.join("notes.db")).unwrap())));
+    settle(&mut p);
+    assert_eq!(p.rt.state.folder(id).unwrap().due, Some(today + 1));
+    p.click("side-projects");
+    settle(&mut p);
+    assert!(says(&p, "Tomorrow"));
+    // It is late only while there is something to do.
+    p.rt.update(move |s, _| { s.change_folder(id, |f| f.due = Some(today - 2)) });
+    settle(&mut p);
+    assert!(says(&p, "2 days ago"));
+    p.rt.update(move |s, tx| sandstone::apps::tasks::add_from(s, "Buy the domain", Some(id), tx));
+    settle(&mut p);
+    settle(&mut p);
+    let x = project::facts(&p.rt.state, id);
+    assert_eq!((x.done, x.is_late(today), x.left(today)), ((0, 1), true, "2 days late".into()));
+    // And gone when somebody takes it away.
+    p.rt.update(move |s, _| s.go(Scope::Folder(id)));
+    settle(&mut p);
+    assert!(says(&p, "0 of 1 done"));
+    p.click("project-due");
+    p.frames(3);
+    p.click("no-date");
+    settle(&mut p);
+    assert!(p.rt.state.folder(id).unwrap().due.is_none() && says(&p, "Set a due date"));
+}
+
+#[test]
+fn somebody_writes_how_it_goes() {
+    let mut p = weddings();
+    let id = open(&mut p, "Eva and Luka");
+    let count = p.rt.state.notes_in(Some(id)).count();
+    assert!(!says(&p, "Latest update"));
+    p.click("project-update");
+    p.frames(3);
+    p.typed("The vineyard is free that weekend");
+    // Closed by mistake, the words are still there.
+    p.key(Key::Escape);
+    settle(&mut p);
+    p.click("project-update");
+    p.frames(3);
+    // Choosing how it goes leaves the cursor in the words, at their end.
+    p.click("say-careful");
+    p.typed(".");
+    p.click("update-go");
+    settle(&mut p);
+    assert!(p.rt.state.over.is_none());
+    let f = p.rt.state.folder(id).unwrap();
+    assert_eq!(f.project, Some(Health::Careful), "the project says the same");
+    let all = sandstone::updates::of(&p.rt.state, id);
+    assert_eq!((all.len(), all[0].0.preview.as_str(), all[0].1.health, all[0].1.by), (1, "The vineyard is free that weekend.", Health::Careful, 1));
+    assert_eq!(p.rt.state.notes_in(Some(id)).count(), count + 1);
+    assert!(says(&p, "Latest update") && says(&p, "The vineyard is free that weekend."));
+    let note = all[0].0.id;
+    // It opens over the page, where it can be commented on.
+    p.click(&format!("update{note:x}"));
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.apps.page == Shown::Project(id));
+    p.click("peek-close");
+    settle(&mut p);
+    // A second one is the latest, and the first one is a press away. Their times are in seconds.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    p.click("project-update");
+    p.frames(3);
+    assert_eq!(p.rt.state.apps.projects_draft(), "", "the next one begins empty");
+    p.typed("Booked");
+    p.press(Key::Enter, rune::Mods { cmd: true, ..rune::Mods::NONE });
+    settle(&mut p);
+    // The list of notes has both, the page only the last.
+    assert!(says(&p, "Booked"), "Cmd and Enter posts it");
+    assert!(!has(&p, &format!("update{note:x}")));
+    p.click("all-updates");
+    settle(&mut p);
+    assert!(says(&p, "Booked") && has(&p, &format!("update{note:x}")));
 }

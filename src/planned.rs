@@ -299,7 +299,7 @@ pub fn menu(s: &App, t: Theme, note: u64, block: u64, d: &Dating, every: &TextEd
     });
     Some(sheet(t).w(W).px(14.0).py(14.0).gap(12.0).role("dialog").label("When, how often and who")
         .children(who)
-        .child(details::calendar(s, t, d, p.due(today).map(i64::from)))
+        .child(details::calendar(s, t, d, p.due(today).map(i64::from), true))
         .child(line(t))
         .child(ui::boxed(t, Some(&icons::RENEW), every.focused, field))
         .children(unclear.then(|| ui::small(t, "Try every friday, 2 weeks, or 6 months after done")))

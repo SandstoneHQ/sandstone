@@ -42,6 +42,8 @@ pub enum Over {
     Count,
     /// Telling us something.
     Tell,
+    /// Writing how a project goes.
+    Update,
     /// The keys of their notes.
     Safe(Box<crate::safe::Safe>),
     /// What is in a file.
@@ -96,6 +98,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         Over::Leave(w) => Some(crate::leave::view(s, w, t, win)),
         Over::Count => Some(crate::count::view(s, t, win)),
         Over::Tell => Some(crate::tell::view(s, t, win)),
+        Over::Update => Some(crate::updates::window(s, t, win)),
         Over::Safe(w) => Some(crate::safe::view(s, w, t, win)),
         Over::File(w) => Some(crate::see::view(s, w, t, win)),
         Over::Offer(id) => Some(shop::view_offer(s, t, *id, win)),

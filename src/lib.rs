@@ -86,6 +86,7 @@ pub mod update;
 pub mod unspace;
 pub mod vim;
 pub mod walk;
+pub mod updates;
 pub mod way;
 pub mod web;
 pub mod when;

@@ -281,3 +281,54 @@ fn a_task_given_to_somebody_is_told_to_them() {
     c.p.rt.update(move |s, tx| { news::answer(s, &format!("news.task.{ours:x}.{block:x}"), tx); });
     until(&mut [&mut c], "at the task too", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
 }
+
+/// What somebody writes about a project is told to everybody in it, and its due date is the same for all.
+#[test]
+fn an_update_on_a_project_is_told_to_everybody_in_it() {
+    use sandstone::project::Health;
+    let Some(s) = Server::start("news-update") else { return };
+    let (mut a, mut b, mut c) = three(&s);
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.remind.trying = true }
+    std::thread::sleep(Duration::from_millis(1100));
+    let ours = named(&a, "Ours");
+    let space = a.app().note(ours).unwrap().space;
+    // What was there before isn't said, so all of them have looked once.
+    a.p.rt.state.open_note(ours);
+    until(&mut [&mut a], "it is open", |d| d[0].app().doc.len() == 4 && d[0].app().open.as_ref().unwrap().id == ours);
+    a.p.rt.update(|s, tx| {
+        let id = s.doc.blocks()[1].id;
+        s.doc.set_kinds(&[(id, sandstone::doc::Data::new(Kind::Todo { level: 0, done: false, plan: sandstone::plan::Plan::NONE }, "").kind)], tx.clock());
+        s.changed(tx);
+        s.save_now();
+    });
+    until(&mut [&mut a, &mut b, &mut c], "all have the task", |d| d.iter().all(|d| d.app().apps.tasks.all.iter().any(|t| t.note == ours)));
+    let folder = a.p.rt.state.add_folder_to("Website", None, space);
+    a.p.rt.update(move |s, _| s.change_folder(folder, |f| (f.project, f.due) = (Some(Health::Unsaid), Some(30_000))));
+    until(&mut [&mut a, &mut b, &mut c], "all have the project", |d| d.iter().all(|d| d.app().folder(folder).is_some_and(|f| f.project == Some(Health::Unsaid) && f.due == Some(30_000))));
+    a.p.rt.update(move |s, tx| sandstone::updates::open(s, folder, tx));
+    a.p.frames(3);
+    a.p.click("say-stuck");
+    a.p.click("update-words");
+    a.p.typed("The texts are missing");
+    a.p.click("update-go");
+    until(&mut [&mut a, &mut b, &mut c], "Bo hears of it on both", |d| d[1..].iter().all(|d| !d.app().news.said.is_empty()));
+    assert_eq!(b.app().news.said, [("ana wrote an update on Website".to_owned(), "Blocked. The texts are missing".to_owned())]);
+    assert_eq!([&a, &b, &c].map(|d| (news::unread(d.app()), d.app().news.said.len())), [(false, 0), (true, 1), (true, 1)]);
+    let ana = a.app().me().unwrap().id;
+    until(&mut [&mut a, &mut b, &mut c], "the project says so too", |d| d.iter().all(|d| {
+        let all = sandstone::updates::of(d.app(), folder);
+        d.app().folder(folder).unwrap().project == Some(Health::Stuck) && all.len() == 1 && (all[0].1.by, all[0].1.health) == (ana, Health::Stuck)
+    }));
+    // From the list to the page of the project, which has it on top.
+    b.p.click("news");
+    b.p.wait(0.3);
+    let row = b.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
+    assert_eq!(row, "New. ana wrote an update on Website");
+    b.p.click("news0");
+    until(&mut [&mut b, &mut c], "at the project", |d| d[0].app().apps.page == sandstone::apps::Page::Project(folder) && !news::unread(d[1].app()));
+    b.p.wait(0.4);
+    assert!(b.says("Latest update") && b.says("The texts are missing"));
+    // The due date is taken away by the other one.
+    b.p.rt.update(move |s, _| s.change_folder(folder, |f| f.due = None));
+    until(&mut [&mut a, &mut b, &mut c], "gone for all", |d| d.iter().all(|d| d.app().folder(folder).unwrap().due.is_none()));
+}

@@ -207,7 +207,7 @@ impl Into {
         let name = path[path.len() - 1].trim();
         let f = Folder {
             id: new_id(), name: if name.is_empty() { "Untitled".into() } else { name.into() }, space: self.space, parent: Some(parent),
-            pos: self.root.pos + (self.folders.len() + 1) as f64 / 1000.0, color: None, columns: self.columns.get(path).cloned(), section: false, project: None,
+            pos: self.root.pos + (self.folders.len() + 1) as f64 / 1000.0, color: None, columns: self.columns.get(path).cloned(), section: false, project: None, due: None,
         };
         self.folders.insert(path.to_vec(), f.id);
         self.new_folders.push(f.clone());
@@ -238,7 +238,7 @@ impl Into {
         }
         let head = Head {
             id: if n.id == 0 { new_id() } else { n.id }, title: doc.title().to_owned(), preview: doc.preview(), created: n.created.unwrap_or(edited).min(edited), edited,
-            folder: Some(folder), space: self.space, pinned: n.pinned, trashed: None, people: Vec::new(), tags, date: n.date, status: n.status, place: n.place, picture: doc.picture(), card: n.card,
+            folder: Some(folder), space: self.space, pinned: n.pinned, trashed: None, people: Vec::new(), tags, date: n.date, status: n.status, place: n.place, picture: doc.picture(), card: n.card, update: None,
         };
         self.notes.push(Save { head, changes: doc.take_changes() });
         if self.notes.len() >= TOGETHER || self.held >= BYTES { self.write()? }

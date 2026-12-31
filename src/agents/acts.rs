@@ -1199,7 +1199,7 @@ fn new_folder(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
     if let Some(f) = s.folders.iter().find(|f| f.space == space && f.parent == parent && f.name.to_lowercase() == name.to_lowercase()) {
         return Err(format!("There is a folder {name} already, {:x}", f.id).into());
     }
-    let folder = Folder { id: new_id(), name: name.clone(), space, parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: None, columns: None, section: false, project: None };
+    let folder = Folder { id: new_id(), name: name.clone(), space, parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: None, columns: None, section: false, project: None, due: None };
     let inside = parent.map_or_else(|| s.space_name(space).to_owned(), |p| s.folder_name(Some(p)).to_owned());
     Ok(Plan { wants: format!("make a folder in {inside}"), did: format!("Made the folder {name}"), spots: vec![(space, parent)], show: vec![Line::Added(name)],
         says: format!("Done. The folder is {:x}", folder.id), ops: vec![Op::Folder { folder, on: true }], ..Plan::default() })

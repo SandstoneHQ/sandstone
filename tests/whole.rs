@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Page, sized};
-use rune::{ElementInfo, Key};
+use rune::{Color, ElementInfo, Key};
 use sandstone::app::App;
 use sandstone::sample;
 
@@ -197,6 +197,64 @@ fn a_hand_over_what_can_be_pressed() {
                     // A name that is being written lies on what has that name.
                     let own = own || c == Cursor::Text && e.path.contains(STAGE);
                     if c != Cursor::Pointer && !own { bad.push((format!("{c:?} over {} {:?}", e.role, e.path.split('/').map(|p| p.trim_end_matches(|c: char| c.is_ascii_hexdigit())).collect::<Vec<_>>().join("/")), format!("{name}: {:?} {}", e.accessible_name, e.path))) }
+                }
+            }
+            bad
+        })).collect();
+        for p in parts { bad.extend(p.join().unwrap()) }
+    });
+    assert!(bad.is_empty(), "{} kinds:\n{}", bad.len(), bad.iter().map(|(k, v)| format!("{k}   {v}")).collect::<Vec<_>>().join("\n"));
+}
+
+/// What looks like one thing to press is pressed anywhere on it: a box with a button in it that is as good as all of the box,
+/// and what changes its colour under the mouse. Somebody pressed the words of a box whose picture alone was a button.
+#[test]
+fn a_press_anywhere_on_what_lights_up() {
+    use rune::Cursor;
+    let mut bad = std::collections::BTreeMap::new();
+    std::thread::scope(|all| {
+        let parts: Vec<_> = (0..8).map(|n| all.spawn(move || {
+            let mut bad = Vec::new();
+            // The window of the themes shows the one under the mouse, so everything in its picture changes.
+            for (name, scene) in sample::SCENES.iter().skip(n).step_by(8).filter(|s| !s.0.starts_with("dark-") && s.0 != "light-themes") {
+                let mut app = sample::app();
+                scene(&mut app);
+                let mut rt = sized(app, (1120.0, 820.0));
+                for i in 1..12 {
+                    rt.frame(i as f64 / 10.0);
+                    for _ in 0..2000 {
+                        if !rt.state.plugs.busy() { break }
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        rt.invalidate();
+                        rt.frame(i as f64 / 10.0);
+                    }
+                }
+                rt.pointer_move(-10.0, -10.0);
+                rt.frame(1.3);
+                rt.frame(1.6);
+                let rest = rt.elements();
+                let look = |e: &ElementInfo| { let of = |c: Color| [c.r, c.g, c.b, c.a].map(|x| (x * 255.0).round() as i32); (of(e.fill), e.border_color.map(of)) };
+                let was: std::collections::HashMap<String, _> = rest.iter().map(|e| (e.path.clone(), look(e))).collect();
+                let mut clock = 1.6;
+                for e in rest.iter().filter(|e| !e.inert && !e.disabled && !e.exiting && e.text.as_ref().is_some_and(|t| !t.trim().is_empty()) && e.visible[2] > 1.0 && e.visible[3] > 1.0) {
+                    let v = e.visible;
+                    rt.pointer_move(v[0] + v[2] / 2.0, v[1] + v[3] / 2.0);
+                    if rt.cursor() != Cursor::Default { continue }
+                    clock += 0.3;
+                    rt.frame(clock);
+                    clock += 0.3;
+                    rt.frame(clock);
+                    if rt.cursor() != Cursor::Default { continue }
+                    // Something around these words has another look now.
+                    let now = rt.elements();
+                    let mut at = now.iter().find(|x| x.path == e.path);
+                    while let Some(x) = at {
+                        if was.get(&x.path).is_some_and(|w| *w != look(x)) {
+                            bad.push((format!("{}", x.path.split('/').map(|p| p.trim_end_matches(|c: char| c.is_ascii_hexdigit())).collect::<Vec<_>>().join("/")), format!("{name}: {:?} {:?}", e.text, e.rect)));
+                            break;
+                        }
+                        at = x.parent.and_then(|p| now.get(p));
+                    }
                 }
             }
             bad

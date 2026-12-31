@@ -747,7 +747,7 @@ impl App {
         let space = parent.and_then(|p| self.folder(p)).map_or(space, |p| p.space);
         let (parent, space) = if self.may_add(space, parent) { (parent, space) } else { (None, None) };
         let pos = self.folders.last().map_or(1.0, |f| f.pos + 1.0);
-        let f = Folder { id, name: name.trim().into(), space, parent, pos, color: None, columns: None, section: false, project: None };
+        let f = Folder { id, name: name.trim().into(), space, parent, pos, color: None, columns: None, section: false, project: None, due: None };
         self.saver.write(Write::Folder(f.clone()));
         self.folders.push(f);
         if parent.is_none() && self.sections.iter().any(|x| x.space == space) {

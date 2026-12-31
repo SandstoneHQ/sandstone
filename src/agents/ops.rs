@@ -506,7 +506,7 @@ impl Op {
             "text" => Op::Text { id: of, steps: v.get("steps")?.as_array()?.iter().map(|s| {
                 Some(Step { after: id(s, "after"), was: s.get("was").and_then(get_data), now: s.get("now").and_then(get_data) })
             }).collect::<Option<_>>()? },
-            "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: None, columns: None, section: false, project: None } },
+            "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: None, columns: None, section: false, project: None, due: None } },
             "columns" => Op::Columns { folder: of, was: columns("was"), now: columns("now") },
             "canvas" => Op::Canvas { on: on()?, canvas: Canvas { id: of, name: word(v, "name")?.into(), space: id(v, "space"), pos: pos()? } },
             "things" => Op::Things { canvas: of, was: get_things(v.get("was"))?, now: get_things(v.get("now"))? },

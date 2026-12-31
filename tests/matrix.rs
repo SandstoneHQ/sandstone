@@ -42,7 +42,7 @@ fn store(at: Option<&std::path::Path>, notes: usize, lines: usize, deep: usize, 
     let mut folders: Vec<u64> = Vec::new();
     for i in 0..deep {
         let id = new_id();
-        s.put_folder(&Folder { id, name: format!("Folder {SECRET} {i}"), space: Some(studio), parent: folders.last().copied(), pos: i as f64, color: None, columns: None, section: false, project: None }).unwrap();
+        s.put_folder(&Folder { id, name: format!("Folder {SECRET} {i}"), space: Some(studio), parent: folders.last().copied(), pos: i as f64, color: None, columns: None, section: false, project: None, due: None }).unwrap();
         folders.push(id);
     }
     let all: Vec<Save> = (0..notes).map(|i| {

@@ -23,7 +23,7 @@ use crate::apps::tasks::Tick;
 use crate::stage::{self, Column};
 use crate::when::Date;
 use crate::files::{Att, End};
-use crate::project::{Attached, Health};
+use crate::project::{Attached, Health, Update};
 use crate::who::{Card, Named};
 use crate::pictures::{Pic, Width};
 use crate::tables::Cell;
@@ -63,6 +63,8 @@ pub struct Head {
     pub picture: Option<u64>,
     /// It is about somebody, and this is how to reach them.
     pub card: Option<Box<Card>>,
+    /// It says how the project it is in goes.
+    pub update: Option<Update>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +84,8 @@ pub struct Folder {
     pub section: bool,
     /// It has a page about how it goes, with the one word somebody said about that.
     pub project: Option<Health>,
+    /// The day that project has to be finished, in days since 1970.
+    pub due: Option<i32>,
 }
 
 /// Anything the app keeps. Writes happen in the order they were made.
@@ -567,7 +571,11 @@ impl Sqlite {
             db.execute_batch("BEGIN; ALTER TABLE spaces ADD COLUMN within INTEGER;
                  ALTER TABLE came ADD COLUMN bare INTEGER NOT NULL DEFAULT 0; UPDATE came SET bare = 1; PRAGMA user_version = 23; COMMIT;").map_err(why)?;
         }
-        if version > 23 {
+        if version < 24 {
+            // The due date of a project, and notes that say how it goes.
+            db.execute_batch(&format!("BEGIN; ALTER TABLE folders ADD COLUMN due INTEGER; ALTER TABLE notes ADD COLUMN said TEXT; {} PRAGMA user_version = 24; COMMIT;", book::triggers(true))).map_err(why)?;
+        }
+        if version > 24 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
@@ -634,7 +642,7 @@ impl Store for Sqlite {
 
     fn list(&mut self) -> Result<Vec<Head>> {
         let mut q = self.db.prepare_cached("SELECT id, title, preview, created, edited, folder, pinned, trashed,
-            tags, day, minute, status, place, picture, space, people, card FROM notes ORDER BY edited DESC, id").map_err(why)?;
+            tags, day, minute, status, place, picture, space, people, card, said FROM notes ORDER BY edited DESC, id").map_err(why)?;
         let rows = q.query_map([], |r| Ok(Head {
             id: r.get::<_, i64>(0)? as u64, title: r.get(1)?, preview: r.get(2)?, created: r.get(3)?, edited: r.get(4)?,
             folder: r.get::<_, Option<i64>>(5)?.map(|f| f as u64), pinned: r.get(6)?, trashed: r.get(7)?,
@@ -643,6 +651,7 @@ impl Store for Sqlite {
             status: r.get(11)?, place: r.get(12)?, picture: r.get::<_, Option<i64>>(13)?.map(|p| p as u64),
             space: r.get::<_, Option<i64>>(14)?.map(|x| x as u64),
             people: given(r.get_ref(15)?.as_str()?), card: r.get_ref(16)?.as_str_or_null()?.map(|c| Box::new(Card::read(c))),
+            update: r.get_ref(17)?.as_str_or_null()?.and_then(Update::read),
         })).map_err(why)?;
         rows.collect::<std::result::Result<_, _>>().map_err(why)
     }
@@ -928,11 +937,11 @@ impl Store for Sqlite {
     }
 
     fn folders(&mut self) -> Result<Vec<Folder>> {
-        let mut q = self.db.prepare("SELECT id, name, parent, pos, color, columns, space, section, project FROM folders ORDER BY pos, id").map_err(why)?;
+        let mut q = self.db.prepare("SELECT id, name, parent, pos, color, columns, space, section, project, due FROM folders ORDER BY pos, id").map_err(why)?;
         let rows = q.query_map([], |r| Ok(Folder {
             id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, parent: r.get::<_, Option<i64>>(2)?.map(|p| p as u64), pos: r.get(3)?, color: r.get(4)?,
             columns: r.get::<_, Option<String>>(5)?.map(|c| stage::read(&c)).filter(|c| !c.is_empty()),
-            space: r.get::<_, Option<i64>>(6)?.map(|x| x as u64), section: r.get(7)?, project: r.get::<_, Option<String>>(8)?.map(|x| Health::read(&x)),
+            space: r.get::<_, Option<i64>>(6)?.map(|x| x as u64), section: r.get(7)?, project: r.get::<_, Option<String>>(8)?.map(|x| Health::read(&x)), due: r.get(9)?,
         })).map_err(why)?;
         rows.collect::<std::result::Result<_, _>>().map_err(why)
     }
@@ -1078,19 +1087,19 @@ pub(crate) fn together(all: &[Given]) -> String {
 /// Writes the line of a note in the list.
 pub(crate) fn put_head(db: &Connection, h: &Head) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT INTO notes (id, title, preview, created, edited, folder, pinned, trashed, tags, day, minute, status, place, picture, space, people, card)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        "INSERT INTO notes (id, title, preview, created, edited, folder, pinned, trashed, tags, day, minute, status, place, picture, space, people, card, said)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (id) DO UPDATE SET title = ?2, preview = ?3, edited = ?5, folder = ?6, pinned = ?7, trashed = ?8,
-           indexed = CASE WHEN tags = ?9 THEN indexed ELSE 0 END, tags = ?9, day = ?10, minute = ?11, status = ?12, place = ?13, picture = ?14, space = ?15, people = ?16, card = ?17",
+           indexed = CASE WHEN tags = ?9 THEN indexed ELSE 0 END, tags = ?9, day = ?10, minute = ?11, status = ?12, place = ?13, picture = ?14, space = ?15, people = ?16, card = ?17, said = ?18",
     ).and_then(|mut q| q.execute(params![h.id as i64, h.title, h.preview, h.created, h.edited, h.folder.map(|f| f as i64), h.pinned, h.trashed,
-        h.tags.join(" "), h.date.map(|d| d.day), h.date.and_then(|d| d.minute), h.status, h.place, h.picture.map(|p| p as i64), h.space.map(|x| x as i64), together(&h.people), h.card.as_ref().map(|c| c.write())])).map(|_| ())
+        h.tags.join(" "), h.date.map(|d| d.day), h.date.and_then(|d| d.minute), h.status, h.place, h.picture.map(|p| p as i64), h.space.map(|x| x as i64), together(&h.people), h.card.as_ref().map(|c| c.write()), h.update.map(Update::write)])).map(|_| ())
 }
 
 pub(crate) fn put_folder_in(db: &Connection, f: &Folder) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9",
-    ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write)])).map(|_| ())
+        "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project, due) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9, due = ?10",
+    ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write), f.due])).map(|_| ())
 }
 
 /// How long somebody writes before what was there is kept, in seconds.

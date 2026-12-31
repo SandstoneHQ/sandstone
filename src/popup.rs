@@ -37,6 +37,8 @@ pub enum Menu {
     /// A tag or a date for a note.
     Add { id: u64, at: At, edit: TextEdit },
     Date { id: u64, at: At, d: Dating },
+    /// The due date of a project.
+    Due { folder: u64, at: At, d: Dating },
     /// Who a task is for, when, and how it comes back.
     Plan { note: u64, block: u64, at: At, d: Dating, every: TextEdit },
     Move { id: u64, at: At, edit: TextEdit, pick: usize },
@@ -117,7 +119,7 @@ pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
     let locked = match &m {
         Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
         Menu::Move { id, .. } => s.note(*id).is_some_and(|h| !s.may_take(h)),
-        Menu::Name { what: Naming::Folder(id), .. } => s.folder(*id).is_some_and(|f| !s.may_change_folder(f)),
+        Menu::Name { what: Naming::Folder(id), .. } | Menu::Due { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_change_folder(f)),
         Menu::Carry { folder: id, .. } => s.folder(*id).is_some_and(|f| !s.may_take_folder(f)),
         _ => false,
     };
@@ -126,19 +128,19 @@ pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
     }
     // On a phone the keyboard covers half of what there is to choose from, so it waits for a press.
     let field = match &m {
-        Menu::Move { .. } | Menu::Date { .. } | Menu::Plan { .. } if s.phone.get() => None,
+        Menu::Move { .. } | Menu::Date { .. } | Menu::Due { .. } | Menu::Plan { .. } if s.phone.get() => None,
         Menu::Move { .. } => Some("move-to"),
         Menu::Name { .. } => Some("folder-name"),
         Menu::Add { .. } => Some("new-tag"),
         Menu::Card { .. } => Some("card-does"),
-        Menu::Date { .. } | Menu::Plan { .. } => Some("day"),
+        Menu::Date { .. } | Menu::Due { .. } | Menu::Plan { .. } => Some("day"),
         _ => None,
     };
     editor::let_go(s);
     s.menu = Some(m);
     if s.phone.get() && field.is_none() {
         match &mut s.menu {
-            Some(Menu::Date { d, .. } | Menu::Plan { d, .. }) => d.day.focused = false,
+            Some(Menu::Date { d, .. } | Menu::Due { d, .. } | Menu::Plan { d, .. }) => d.day.focused = false,
             Some(Menu::Move { edit, .. }) => edit.focused = false,
             _ => {}
         }
@@ -193,6 +195,7 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
         Menu::Status { id, at } => (at, Align::Start, details::status_menu(s, t, *id)),
         Menu::Add { id, at, edit } => (at, Align::Start, details::add_menu(s, t, *id, at, edit)),
         Menu::Date { id, at, d } => (at, Align::Start, details::date_menu(s, t, *id, d)),
+        Menu::Due { folder, at, d } => (at, Align::Start, details::due_menu(s, t, *folder, d)),
         Menu::Card { at, f, .. } => (at, Align::Start, crate::who::card_menu(t, f)),
         Menu::Forget { id, at, going } => (at, Align::Start, crate::who::forget_menu(s, t, *id, going)?),
         Menu::Plan { note, block, at, d, every } => (at, Align::End, crate::planned::menu(s, t, *note, *block, d, every)?),

@@ -22,8 +22,8 @@ pub struct Starter {
     pub name: TextEdit,
     pub day: TextEdit,
     parts: Vec<Part>,
-    /// The last day in the old one, and what is on it.
-    last: Option<(i32, String)>,
+    /// The due date of the old one. Without one it is the last day in it, and what is on that.
+    last: Option<(i32, Option<String>)>,
     trouble: Option<String>,
 }
 
@@ -81,7 +81,8 @@ pub fn open(s: &mut App, folder: u64, tx: &mut Tx) {
     }
     // What is in the calendar says more about when a project ends than a task does.
     let all = |own: bool| parts.iter().filter_map(|p| p.note.as_ref()).flat_map(|(h, b)| days(h, if own { &[] } else { b })).max_by_key(|d| d.0);
-    let last = all(true).into_iter().chain(all(false)).max_by_key(|d| d.0);
+    let last = all(true).into_iter().chain(all(false)).max_by_key(|d| d.0).map(|(d, what)| (d, Some(what)));
+    let last = s.folder(folder).and_then(|f| f.due).map(|d| (d, None)).or(last);
     let w = Starter { folder, name: ui::typing(""), day: TextEdit::new(""), parts, last, trouble };
     over::open(s, Over::Starter(Box::new(w)), Some("start-name"), tx);
 }
@@ -148,7 +149,7 @@ pub fn start(s: &mut App, tx: &mut Tx) {
     for p in &parts {
         let Some((h, blocks)) = &p.note else {
             if let Some(f) = s.folder(p.id) {
-                folders.push(Folder { id: ids[&p.id], parent: f.parent.map(|x| ids[&x]), name: called(&f.name), project: f.project.map(|_| Health::Unsaid), ..f.clone() });
+                folders.push(Folder { id: ids[&p.id], parent: f.parent.map(|x| ids[&x]), name: called(&f.name), project: f.project.map(|_| Health::Unsaid), due: f.due.and_then(|d| map.as_ref().map(|_| d + by)), ..f.clone() });
             }
             continue;
         };
@@ -181,7 +182,7 @@ pub fn start(s: &mut App, tx: &mut Tx) {
     let space = if s.may_unhide(&old) { s.around(old.space).map(|x| s.add_hidden(&name, x)) } else { old.space };
     let made = s.add_folder_as(root, &name, old.parent, space);
     let space = s.folder(made).and_then(|f| f.space);
-    s.change_folder(made, |f| (f.color, f.columns, f.project) = (old.color.clone(), old.columns.clone(), old.project.map(|_| Health::Unsaid)));
+    s.change_folder(made, |f| (f.color, f.columns, f.project, f.due) = (old.color.clone(), old.columns.clone(), old.project.map(|_| Health::Unsaid), old.due.and(to)));
     for f in &mut folders {
         f.space = space;
         s.saver.write(Write::Folder(f.clone()));
@@ -220,7 +221,10 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
         let was = when::day_words(i64::from(*last), i64::from(today));
         let said = match to {
             Err(()) => "Try 14 Nov, 14.11.2026 or in 3 months".to_owned(),
-            Ok(None) => format!("The last day of {old} was {was}, {what}. Without a last day, the copy has no dates."),
+            Ok(None) => match what {
+                Some(what) => format!("The last day of {old} was {was}, {what}. Without a last day, the copy has no dates."),
+                None => format!("The due date of {old} was {was}. Without a due date, the copy has no dates."),
+            },
             Ok(Some(to)) => {
                 let all: Vec<i32> = w.parts.iter().zip(&on).filter(|x| *x.1).filter_map(|p| p.0.note.as_ref()).flat_map(|(h, b)| days(h, b)).map(|d| d.0).collect();
                 let by = to - last;
@@ -233,7 +237,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
                 format!("{end}{begins}{less}").trim_end().to_owned()
             }
         };
-        page = page.child(label("Last day").pt(8.0)).child(ui::boxed(t, Some(&icons::CALENDAR), w.day.focused, field))
+        page = page.child(label(if what.is_some() { "Last day" } else { "Due date" }).pt(8.0)).child(ui::boxed(t, Some(&icons::CALENDAR), w.day.focused, field))
             .child(text(said).font(theme::UI_SMALL).color(if to.is_err() { t.red } else { t.soft }).w_full().wrap().role("status"));
     }
     let n = w.parts.iter().zip(&on).filter(|x| *x.1 && x.0.note.is_some()).count();

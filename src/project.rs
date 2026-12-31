@@ -42,8 +42,27 @@ impl Health {
         match self { Health::Unsaid => "", Health::Fine => "On track", Health::Careful => "At risk", Health::Stuck => "Blocked" }
     }
 
-    fn color(self, t: Theme) -> Color {
+    pub(crate) fn color(self, t: Theme) -> Color {
         match self { Health::Unsaid => t.soft, Health::Fine => t.green, Health::Careful => t.yellow, Health::Stuck => t.red }
+    }
+}
+
+/// What makes a note an update on its project: how it goes, who wrote that and when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Update {
+    pub health: Health,
+    pub by: i64,
+    pub at: i64,
+}
+
+impl Update {
+    pub fn write(self) -> String {
+        format!("{} {} {}", self.health.write(), self.by, self.at)
+    }
+
+    pub fn read(s: &str) -> Option<Update> {
+        let mut p = s.split(' ');
+        Some(Update { health: Health::read(p.next()?), by: p.next()?.parse().ok()?, at: p.next()?.parse().ok()? })
     }
 }
 
@@ -62,6 +81,7 @@ pub struct Projects {
     pub asked: u64,
     /// Another page was opened, so it begins at its top.
     top: bool,
+    pub(crate) draft: crate::updates::Draft,
 }
 
 /// What comes next: a note with a date, or a task by its place in `Tasks::all`.
@@ -74,8 +94,12 @@ pub enum Thing {
 /// What there is to say about a project.
 #[derive(Debug, Default)]
 pub struct Facts {
-    /// The last day there is anything on.
+    /// The day it has to be finished.
+    pub due: Option<i32>,
+    /// The last day there is anything on, for one without a due date.
     pub end: Option<i32>,
+    /// How many of its tasks and cards are done, and how many it has.
+    pub done: (usize, usize),
     pub open: usize,
     /// How many are late, with those that wait for somebody.
     pub late_all: usize,
@@ -85,6 +109,13 @@ pub struct Facts {
     pub next: Vec<(i32, Thing)>,
     /// Tasks that nobody gave a day.
     pub free: Vec<usize>,
+}
+
+impl apps::Apps {
+    /// What somebody is writing about a project.
+    pub fn projects_draft(&self) -> &str {
+        &self.projects.draft.words.text
+    }
 }
 
 impl App {
@@ -147,12 +178,15 @@ pub(crate) fn settle(s: &mut App) {
 }
 
 pub fn facts(s: &App, folder: u64) -> Facts {
-    let mut out = Facts::default();
+    let mut out = Facts { due: s.folder(folder).and_then(|f| f.due), ..Facts::default() };
     let today = s.wall().day();
     let heads: HashMap<u64, &Head> = s.notes_in(Some(folder)).map(|h| (h.id, h)).collect();
     let guests: HashSet<i64> = s.folder(folder).into_iter().flat_map(|f| s.guests_of(folder, f.space, Some(folder))).map(|g| g.0.id).collect();
     let dates: Vec<(i32, u16, u64)> = heads.values().filter_map(|h| h.date.map(|d| (i32::try_from(d.day).unwrap_or(0), d.minute.unwrap_or(0), h.id))).collect();
     let done = |id: &u64| heads.get(id).and_then(|h| s.column(h)).is_some_and(|c| c.stage == crate::stage::Stage::Done);
+    let cards = heads.values().filter(|h| s.column(h).is_some());
+    let (ticked, tasks) = tasks::done_in(s, |n| heads.contains_key(&n));
+    out.done = cards.fold((ticked, tasks), |n, h| (n.0 + usize::from(done(&h.id)), n.1 + 1));
     let mut late: Vec<(i32, Thing)> = heads.values().filter(|h| crate::details::late(s, h)).filter_map(|h| Some((i32::try_from(h.date?.day).ok()?, Thing::Note(h.id)))).collect();
     out.late_all = late.len();
     let mut next: Vec<(i32, u16, Thing)> = dates.iter().filter(|d| d.0 >= today && !done(&d.2) && !late.iter().any(|l| l.1 == Thing::Note(d.2))).map(|d| (d.0, d.1, Thing::Note(d.2))).collect();
@@ -186,6 +220,22 @@ pub fn facts(s: &App, folder: u64) -> Facts {
     out
 }
 
+impl Facts {
+    /// Its due date has passed and there is something left to do.
+    pub fn is_late(&self, today: i32) -> bool {
+        self.due.is_some_and(|d| d < today) && self.done.0 < self.done.1
+    }
+
+    /// How long there is until its due date, or how late it is.
+    pub fn left(&self, today: i32) -> String {
+        match self.due {
+            Some(d) if self.is_late(today) => if today - d == 1 { "1 day late".into() } else { format!("{} days late", today - d) },
+            Some(d) => left(d, today),
+            None => "No due date".into(),
+        }
+    }
+}
+
 /// "159 days to go".
 pub fn left(day: i32, today: i32) -> String {
     match day - today {
@@ -212,11 +262,8 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     let w = (room.0 - if t.phone { 40.0 } else { 56.0 }).min(720.0);
     let mut head = col().w_full().pt(if t.phone { 8.0 } else { 20.0 }).pb(4.0).gap(6.0)
         .child(text(f.name.clone()).font(theme::UI_BIG).color(t.ink).w_full().wrap().role("heading"));
-    if let Some(d) = x.end {
-        head = head.child(row().w_full().gap(10.0).items_center().flex_wrap()
-            .child(text(left(d, s.wall().day())).font(theme::UI_PART).color(t.ink)).child(text(words(d, s)).font(theme::UI_LINE).color(t.soft)));
-    }
     let may = s.may_change_folder(f);
+    head = head.children(due_line(s, t, id, &x, may)).children(bar(t, x.done, w));
     let now = f.project.unwrap_or(Health::Unsaid);
     let health = row().pt(8.0).gap(6.0).items_center().flex_wrap().children(HEALTH.into_iter().filter(|h| may || *h == now).map(|h| chip(t, id, h, h == now, may)));
     head = head.children((may || now != Health::Unsaid).then_some(health));
@@ -226,9 +273,10 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
             .children(s.has_app(Id::Calendar).then(|| ui::outline_with(t, "project-event", &icons::PLUS, "Event").label("New event").on_press(move |s: &mut App, tx: &mut Tx| apps::calendar::ask(s, Some(id), At::Key("project-event".into()), tx))))
             .children(s.has_app(Id::Kanban).then(|| ui::outline_with(t, "project-card", &icons::PLUS, "Card").label("New card").on_press(move |s: &mut App, tx: &mut Tx| apps::lanes::add_from(s, Some(id), tx))))
             // A phone has a button for that at the bottom.
-            .children((!t.phone).then(|| ui::outline_with(t, "project-note", &icons::PLUS, "Note").label("New note").on_press(move |s: &mut App, tx: &mut Tx| if let Some(at) = s.folder(id).map(|f| (f.space, Some(id))) { s.note_at(at, |_| (), tx) }))));
+            .children((!t.phone).then(|| ui::outline_with(t, "project-note", &icons::PLUS, "Note").label("New note").on_press(move |s: &mut App, tx: &mut Tx| if let Some(at) = s.folder(id).map(|f| (f.space, Some(id))) { s.note_at(at, |_| (), tx) })))
+            .child(ui::outline_with(t, "project-update", &icons::PEN, "Write an update").on_press(move |s: &mut App, tx: &mut Tx| crate::updates::open(s, id, tx))));
     }
-    let mut page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head);
+    let mut page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head).children(crate::updates::part(s, t, id));
     let part = |name: String, red: bool| el().w_full().pt(26.0).pb(4.0).child(text(name.clone()).font(theme::UI_PART).color(if red { t.red } else { t.ink }).role("heading"));
     let more = |n: usize, key: &'static str| (n > MOST).then(|| ui::plain(t, key, &format!("{} more", n - MOST)).ml(-12.0)
         .on_press(move |s: &mut App, tx: &mut Tx| if s.has_app(Id::Tasks) { apps::show_in(s, Id::Tasks, id, tx) } else { s.open_app(Id::Tasks, tx) }));
@@ -274,9 +322,38 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     apps::scroll(row().w_full().justify_center().child(page))
 }
 
+/// When it has to be finished and how long there is until then. Pressing it changes the day.
+fn due_line(s: &App, t: Theme, id: u64, x: &Facts, may: bool) -> Option<El> {
+    let Some(d) = x.due else {
+        return may.then(|| row().pt(2.0).child(ui::outline_with(t, "project-due", &icons::CALENDAR, "Set a due date")
+            .on_press(move |s: &mut App, tx: &mut Tx| crate::details::due(s, id, At::Key("project-due".into()), tx))));
+    };
+    let today = s.wall().day();
+    let late = x.is_late(today);
+    let r = row().key("project-due").h(t.tall(32.0)).ml(-8.0).px(8.0).gap(10.0).items_center().radius(8.0)
+        .child(icon(&icons::CALENDAR, 16.0).color(if late { t.red } else { t.soft }))
+        .child(text(format!("Due {}", words(d, s))).font(theme::UI_PART).color(t.ink)).child(text(x.left(today)).font(theme::UI_LINE).color(if late { t.red } else { t.soft }));
+    Some(row().child(if may {
+        r.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(format!("Due date, {}", words(d, s))).focusable(true).focus_ring(2.0, 0.0, t.ink)
+            .on_press(move |s: &mut App, tx: &mut Tx| crate::details::due(s, id, At::Key("project-due".into()), tx))
+    } else { r }))
+}
+
+/// How far it is. Nothing without a task or a card.
+fn bar(t: Theme, done: (usize, usize), w: f32) -> Option<El> {
+    if done.1 == 0 { return None }
+    Some(row().h(24.0).gap(12.0).items_center().child(line(t, done, (w - 110.0).clamp(80.0, 320.0)))
+        .child(text(format!("{} of {} done", done.0, done.1)).font(theme::UI).color(t.soft)))
+}
+
+/// The line of it, as long as `wide`.
+fn line(t: Theme, (done, all): (usize, usize), wide: f32) -> El {
+    let full = if done == 0 { 0.0 } else { (wide * done as f32 / all as f32).max(6.0) };
+    el().w(wide).h(6.0).shrink_by(0.0).radius(3.0).fill(t.chosen).clip_x().role("progressbar").label(format!("{done} of {all} done")).child(el().h(6.0).w(full).radius(3.0).fill(t.green))
+}
+
 fn chip(t: Theme, id: u64, h: Health, on: bool, may: bool) -> El {
-    let b = row().key(h.write()).h(t.tall(28.0)).px(if t.phone { 14.0 } else { 11.0 }).gap(7.0).items_center().radius(t.tall(28.0) / 2.0).border(1.0, if on { t.ink } else { t.line })
-        .child(dot(h.color(t), 8.0)).child(text(h.name()).font(if on { theme::UI_ON } else { theme::UI }).color(if on { t.ink } else { t.soft }));
+    let b = crate::updates::chip(t, "", h, on);
     if !may { return b }
     b.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("radio").label(h.name()).checked(on).focusable(true).focus_ring(2.0, 1.0, t.ink)
         .on_press(move |s: &mut App| s.change_folder(id, |f| f.project = Some(if f.project == Some(h) { Health::Unsaid } else { h })))
@@ -322,7 +399,7 @@ fn file(t: Theme, i: usize, a: &Attached) -> El {
 }
 
 /// "Ines, Marko and Ana".
-fn both(names: &[String]) -> String {
+pub(crate) fn both(names: &[String]) -> String {
     match names {
         [all @ .., last] if !all.is_empty() => format!("{} and {last}", all.join(", ")),
         _ => names.concat(),
@@ -330,7 +407,7 @@ fn both(names: &[String]) -> String {
 }
 
 /// Everybody who can open it, and whether they are a guest. Nobody when that is only one.
-fn company(s: &App, f: &Folder) -> Vec<(i64, bool)> {
+pub(crate) fn company(s: &App, f: &Folder) -> Vec<(i64, bool)> {
     let mut all: Vec<(i64, bool)> = crate::given::in_space(s, f.space).into_iter().map(|p| (p, false)).collect();
     all.extend(s.guests_of(f.id, f.space, Some(f.id)).map(|g| (g.0.id, true)));
     if all.len() < 2 { Vec::new() } else { all }
@@ -347,7 +424,7 @@ pub fn strip(s: &App, t: Theme) -> Option<El> {
     let f = s.folder(id).filter(|f| t.phone && f.project.is_some())?;
     let x = facts(s, id);
     let h = f.project.unwrap_or(Health::Unsaid);
-    let said = x.end.map_or("Project page".to_owned(), |d| left(d, s.wall().day()));
+    let said = if x.due.is_some() { x.left(s.wall().day()) } else { "Project page".to_owned() };
     Some(el().w_full().px(20.0).pb(8.0).child(row().key("project-open").w_full().h(48.0).px(14.0).gap(9.0).items_center().radius(12.0).fill(t.wash).press_fill(t.chosen)
         .role("button").label(format!("About {}", f.name)).focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| s.visit(Page::Project(id), tx))
         .children((h != Health::Unsaid).then(|| dot(h.color(t), 9.0)))
@@ -384,37 +461,54 @@ pub fn side(s: &App, t: Theme) -> Option<El> {
     Some(if on { r.fill(t.chosen) } else { r.hover_fill(t.wash) })
 }
 
+/// How wide the columns of the overview are: how much is done, how long there is, and how it goes.
+const HOW_FAR: f32 = 124.0;
+const UNTIL: f32 = 118.0;
+const GOES: f32 = 84.0;
+
 /// All of them: the one that ends first on top.
 pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
     let today = s.wall().day();
     let mut all: Vec<(&Folder, Facts)> = s.projects().map(|f| (f, facts(s, f.id))).collect();
-    all.sort_by_cached_key(|(f, x)| (x.end.filter(|d| *d >= today).unwrap_or(i32::MAX), crate::words::fold(&f.name), f.id));
+    all.sort_by_cached_key(|(f, x)| (x.done.0 == x.done.1 && x.due.is_some_and(|d| d < today), x.due.unwrap_or(i32::MAX), x.end.filter(|d| *d >= today).unwrap_or(i32::MAX), crate::words::fold(&f.name), f.id));
     let w = (room.0 - if t.phone { 40.0 } else { 56.0 }).min(860.0);
     let many = s.shown_spaces().len() > 1;
+    let wide = w >= 620.0;
+    let top = (!t.phone && !all.is_empty()).then(|| {
+        let name = |w: &'static str| text(w).font(theme::UI_SMALL).color(t.soft);
+        col().w_full().child(row().w_full().h(34.0).px(12.0).gap(20.0).items_center().child(name("Project").grow(1.0).min_w(0.0))
+            .children(wide.then(|| name("Done").w(HOW_FAR))).child(name("Due date").w(UNTIL)).child(name("Status").w(GOES))).child(ui::hair(t))
+    });
     let rows = all.iter().map(|(f, x)| {
         let id = f.id;
         let h = f.project.unwrap_or(Health::Unsaid);
         let around = if let Some(p) = f.parent { Some(s.folder_name(Some(p)).to_owned()) } else { many.then(|| s.space_name(f.space).to_owned()) };
         let next = x.next.first().map(|(d, n)| (*d, match n { Thing::Note(id) => s.note(*id).map_or("", title).to_owned(), Thing::Task(i) => tasks::words(s, *i) }));
-        let name = row().gap(9.0).items_center().min_w(0.0).child(icon(s.folder_icon(id), 17.0).color(s.tint(Some(id), t))).child(text(f.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate().shrink_by(0.0).max_w(if t.phone { 170.0 } else { 420.0f32.min(w - 400.0).max(120.0) }))
+        let name = row().gap(9.0).items_center().min_w(0.0).child(icon(s.folder_icon(id), 17.0).color(s.tint(Some(id), t))).child(text(f.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate().shrink_by(0.0).max_w(if t.phone { 170.0 } else { 420.0f32.min(w - 440.0).max(120.0) }))
             .children(around.map(|a| text(a).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate()));
-        let end = x.end.map_or_else(|| ui::small(t, "No day yet"), |d| text(left(d, today)).font(theme::UI).color(if d < today { t.soft } else { t.ink }));
-        let first = text(next.map_or("Nothing planned".into(), |(d, w)| if w.is_empty() { words(d, s) } else { format!("{w}, {}", words(d, s)) })).font(theme::UI_SMALL).color(t.soft).min_w(0.0).truncate();
-        let late = (x.late_all > 0).then(|| text(format!("{} late", x.late_all)).font(theme::UI).color(t.red));
+        let color = if x.is_late(today) { t.red } else if x.due.is_none_or(|d| d < today) { t.soft } else { t.ink };
+        let end = text(x.left(today)).font(if x.due.is_some() { theme::UI } else { theme::UI_SMALL }).color(color);
+        let first = text(next.map_or("Nothing planned".into(), |(d, w)| if w.is_empty() { words(d, s) } else { format!("Next: {w}, {}", words(d, s)) })).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate();
+        let late = (x.late_all > 0).then(|| text(format!("{} late", x.late_all)).font(if t.phone { theme::UI } else { theme::UI_SMALL }).color(t.red).shrink_by(0.0));
         let said = (h != Health::Unsaid).then(|| row().gap(7.0).items_center().child(dot(h.color(t), 8.0)).child(text(h.name()).font(theme::UI).color(t.ink)));
+        let some = x.done.1 > 0;
+        let count = move || text(format!("{} of {}", x.done.0, x.done.1)).font(theme::UI_SMALL).color(t.soft).shrink_by(0.0);
         let r = if t.phone {
             col().py(13.0).gap(4.0).child(row().w_full().gap(10.0).items_center().child(name.grow(1.0)).children(said))
-                .child(row().w_full().gap(10.0).items_center().child(end).children(late)).child(first.w_full())
+                .child(row().w_full().gap(10.0).items_center().child(end).children(late).child(el().grow(1.0)).children(some.then(|| line(t, x.done, 56.0))).children(some.then(count))).child(first.w_full())
         } else {
-            row().h(62.0).px(12.0).gap(16.0).items_center().child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(first.pl(26.0)))
-                .child(row().w(60.0).justify_end().children(late)).child(row().w(120.0).justify_end().child(end)).child(row().w(84.0).children(said))
+            // The day itself under how long there is.
+            let day = x.due.filter(|_| x.left(today) != "Today").map(|d| text(words(d, s)).font(theme::UI_SMALL).color(t.soft));
+            row().h(66.0).px(12.0).gap(20.0).items_center().child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(row().w_full().min_w(0.0).pl(26.0).gap(10.0).children(late).child(first)))
+                .children(wide.then(|| row().w(HOW_FAR).gap(9.0).items_center().children(some.then(|| line(t, x.done, 64.0))).children(some.then(count))))
+                .child(col().w(UNTIL).gap(2.0).child(end).children(day)).child(row().w(GOES).children(said))
         };
         let r = r.key(format!("project{id:x}")).w_full().radius(8.0).cursor(rune::Cursor::Pointer).role("button").label(f.name.clone()).focusable(true).focus_ring(2.0, -2.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), tx) } else { s.go(Scope::Folder(id)) });
         col().w_full().child(if t.phone { r.press_fill(t.wash) } else { r.hover_fill(t.wash) }).child(ui::hair(t))
     }).collect::<Vec<_>>();
     let none = all.is_empty().then(|| text("A project is a folder with a page of its own. The page shows what is late, what comes next, the tasks, files and people.\n\nPress New project to start one. To turn a folder you have into a project, open its menu and choose Turn into a project.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(20.0));
-    apps::scroll(row().w_full().justify_center().child(col().w(w).pt(if t.phone { 0.0 } else { 14.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).children(rows).children(none)))
+    apps::scroll(row().w_full().justify_center().child(col().w(w).pt(if t.phone { 0.0 } else { 14.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).children(top).children(rows).children(none)))
 }
 
 /// For the menu of a folder.

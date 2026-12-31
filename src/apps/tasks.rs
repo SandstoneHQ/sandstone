@@ -706,6 +706,13 @@ pub(crate) fn open_in(s: &App, has: impl Fn(u64) -> bool) -> Vec<Open> {
     }).collect()
 }
 
+/// How many of them are done, and how many there are. One that comes back is never done, so it doesn't count.
+pub(crate) fn done_in(s: &App, has: impl Fn(u64) -> bool) -> (usize, usize) {
+    let k = &s.apps.tasks;
+    k.all.iter().zip(&k.seen).enumerate().filter(|(i, (t, x))| has(t.note) && !blank(t) && (x.root.is_none_or(|r| r == *i) || plan_in(k.kind(*i)).people().next().is_some()) && plan_in(k.kind(*i)).every.is_none())
+        .fold((0, 0), |n, (_, (_, x))| (n.0 + usize::from(x.done), n.1 + 1))
+}
+
 /// One on another page.
 pub(crate) fn line(s: &App, t: Theme, i: usize) -> El {
     one(s, t, i, 0, true, true)

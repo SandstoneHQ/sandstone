@@ -1354,7 +1354,7 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
     use std::time::Instant;
     let mut store = Sqlite::in_memory().unwrap();
     let today = when::today(0);
-    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let (a, b) = (today + (i * 7 % 361) as i64 - 180, today + (i * 11 % 361) as i64 - 180);
         let mut d = Doc::new(vec![Data::new(Kind::Title, format!("Meeting {i} about something")), Data::new(Kind::Todo { level: 0, done: false, plan: Plan { day: Some(b as i32), ..Plan::NONE } }, format!("Prepare number {i}"))]);
@@ -1457,7 +1457,7 @@ fn table_speed(notes: u64) -> [std::time::Duration; 5] {
     use std::time::{Duration, Instant};
     let mut store = Sqlite::in_memory().unwrap();
     let today = when::today(0);
-    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let title = format!("{} {i} about something", ["Meeting", "Quote", "Letter", "Budget", "Visit"][i as usize % 5]);
         let mut d = Doc::new(vec![Data::new(Kind::Title, title.clone()), Data::new(Kind::Text, format!("Words of number {i}"))]);
@@ -1534,7 +1534,7 @@ fn people_speed(notes: u64, people: u64) -> [std::time::Duration; 5] {
     use sandstone::who::Card;
     use std::time::{Duration, Instant};
     let mut store = Sqlite::in_memory().unwrap();
-    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let who = i < people;
         let title = if who { format!("{} {} {i}", ["Rosa", "Bojan", "Lena", "Vera", "Tomas"][i as usize % 5], ["Bloom", "Marsh", "Novak"][i as usize % 3]) } else { format!("Note {i}") };
