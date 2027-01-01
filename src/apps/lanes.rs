@@ -241,10 +241,15 @@ pub(crate) fn pretend(s: &mut App, folder: Option<u64>, lane: usize, words: &str
 /// Makes a card of each of these names.
 fn make(s: &mut App, names: &[String]) {
     let Some((id, column, at, folder)) = s.apps.adds.as_ref().map(|a| (a.id.clone(), a.column.clone(), a.at, a.folder)) else { return };
+    let mut made = Vec::new();
     for name in names {
         let Some(l) = kanban::board(s, folder).lanes.into_iter().find(|l| l.column.id == column.id) else { return };
         let place = kanban::under(&l);
-        kanban::named(s, name, &column, place, at);
+        made.extend(kanban::named(s, name, &column, place, at));
+    }
+    if !made.is_empty() {
+        let (words, undo) = (if let [one] = names { format!("Added {}", crate::back::named(one)) } else { format!("Added {} cards", made.len()) }, crate::back::made(s, &made));
+        crate::back::keep(s, words, undo);
     }
     s.relist();
     plug::changed(s, &id);

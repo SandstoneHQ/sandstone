@@ -995,11 +995,13 @@ pub fn add(s: &mut App, words: &str, day: i64, hour: Option<(u16, u32)>, whose: 
     let (name, date, times) = crate::event::read_at(words, day, hour, s.offset);
     let now = when::now();
     let head = Head { id: crate::doc::new_id(), title: name.clone(), created: now, edited: now, space, folder, date: Some(date), times, ..Head::default() };
+    let (id, called) = (head.id, crate::back::named(&name));
     s.notes.insert(0, head.clone());
     s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, name), 0.0), (Data::new(Kind::Text, ""), 1.0)], removed: Vec::new() } });
     s.saver.index();
     s.relist();
-    if date.day != day { s.say(format!("Added to {}", when::day_words(date.day, when::today(s.offset))), None, tx) }
+    let undo = crate::back::made(s, &[id]);
+    if date.day != day { s.say(format!("Added to {}", when::day_words(date.day, when::today(s.offset))), Some(undo), tx) } else { crate::back::keep(s, format!("Added {called}"), undo) }
 }
 
 /// The button over the page, for who doesn't know that a day can be pressed.

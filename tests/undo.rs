@@ -171,3 +171,80 @@ fn names_dates_tags_and_colours_go_back() {
     p.ctrl('z').frames(2);
     assert_eq!(now(&p), (false, false, false), "{}", toast(&p));
 }
+
+/// The page of an app, with what it shows on the screen.
+fn on(p: &mut Page, id: sandstone::apps::Id) {
+    p.calm = true;
+    p.rt.update(move |s, tx| { s.add_app(id); s.visit(sandstone::apps::Page::One(id), tx) });
+    p.wait(1.0);
+    later(p);
+}
+
+#[test]
+fn a_task_that_was_added_goes_again() {
+    use sandstone::{apps::{Id, tasks}, popup::{At, Naming}};
+    let mut p = open();
+    let a = trash(&mut p, "Talk at the school");
+    later(&mut p);
+    on(&mut p, Id::Tasks);
+    let all = |p: &Page| { let mut x: Vec<String> = p.rt.state.apps.tasks.all.iter().map(|t| t.data.text.clone()).collect(); x.sort(); x };
+    let was = all(&p);
+    // From the field of the page, which says nothing, then from New task, whose message has Undo.
+    p.rt.update(|s, tx| tasks::add(s, "Buy paint", tx));
+    p.wait(1.0);
+    p.rt.update(|s, tx| sandstone::popup::name(s, Naming::Task(None, None), At::Key("search".into()), tx));
+    p.frames(3);
+    p.typed("Call the roofer").key(rune::Key::Enter);
+    p.wait(1.0);
+    assert_eq!(all(&p).len(), was.len() + 2);
+    assert!(toast(&p).starts_with("Added to"), "{}", toast(&p));
+    p.click("undo");
+    p.wait(1.0);
+    assert_eq!(all(&p).len(), was.len() + 1);
+    later(&mut p);
+    p.ctrl('z');
+    p.wait(1.0);
+    assert_eq!((all(&p), gone(&p, a)), (was.clone(), true), "{}", toast(&p));
+    later(&mut p);
+    p.ctrl('z').frames(2);
+    assert!(!gone(&p, a));
+    // It is out of the note on the disk too.
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+    let note = p.rt.state.notes.iter().find(|h| h.title == "Tasks").map(|h| h.id);
+    if let Some(n) = note { assert!(p.rt.state.saver.hand().load(n).iter().flatten().all(|b| b.0.text != "Buy paint" && b.0.text != "Call the roofer")) }
+}
+
+#[test]
+fn a_task_that_got_other_words_since_stays() {
+    use sandstone::apps::{Id, tasks};
+    let mut p = open();
+    on(&mut p, Id::Tasks);
+    p.rt.update(|s, tx| tasks::add(s, "Buy paint", tx));
+    p.wait(1.0);
+    for t in p.rt.state.apps.tasks.all.iter_mut().filter(|t| t.data.text == "Buy paint") { t.data.text = "Buy white paint".into() }
+    p.ctrl('z').frames(2);
+    assert_eq!(toast(&p), "Nothing to undo");
+}
+
+#[test]
+fn cards_and_events_that_were_added_go_again() {
+    use sandstone::apps::{Id, calendar::{self, Whose}};
+    let mut p = open();
+    on(&mut p, Id::Kanban);
+    let named = |p: &Page, n: &str| p.rt.state.notes.iter().filter(|h| h.title == n && h.trashed.is_none()).count();
+    p.click("new0");
+    p.wait(0.5);
+    p.paste("Paint the hall\nOrder the lamps");
+    p.wait(1.0);
+    p.key(rune::Key::Escape);
+    p.wait(1.0);
+    assert_eq!((named(&p, "Paint the hall"), named(&p, "Order the lamps")), (1, 1));
+    p.ctrl('z').frames(2);
+    assert_eq!((named(&p, "Paint the hall"), named(&p, "Order the lamps")), (0, 0), "{}", toast(&p));
+    let today = sandstone::when::today(p.rt.state.offset);
+    p.rt.update(move |s, tx| calendar::add(s, "Dentist", today, None, Whose::Folder(None), tx));
+    p.frames(2);
+    assert_eq!(named(&p, "Dentist"), 1);
+    p.ctrl('z').frames(2);
+    assert_eq!((named(&p, "Dentist"), toast(&p)), (0, "Undone: Added \u{201c}Dentist\u{201d}"));
+}

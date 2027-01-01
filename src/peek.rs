@@ -256,7 +256,7 @@ fn bar(s: &App, t: Theme, w: f32) -> El {
     });
     let place = row().key("crumb").h(t.tall(28.0)).min_w(0.0).shrink().px(6.0).gap(6.0).radius(6.0).items_center().hover_fill(t.wash).cursor(Cursor::Pointer).role("button").label(place.clone())
         .help("Move to folder").focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| popup::move_note(s, id, At::Key("crumb".into()), tx))
-        .child(icon(&icons::FOLDER, 16.0).color(s.tint(h.folder, t))).child(text(place).font(theme::UI).color(t.soft).min_w(0.0).truncate());
+        .child(icon(h.folder.map_or(&icons::INBOX, |f| s.folder_icon(f)), 16.0).color(s.tint(h.folder, t))).child(text(place).font(theme::UI).color(t.soft).min_w(0.0).truncate());
     let more = tool("more", &icons::MORE, "More", t).on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::More { at: At::Key("more".into()) }, tx));
     let only = s.allowed(id, h.space, h.folder);
     let only = (only != crate::sync::wire::Level::Edit).then(|| text(crate::share::can(only)).font(theme::UI_SMALL).color(t.soft).px(6.0));

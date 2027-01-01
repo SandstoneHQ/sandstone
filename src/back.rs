@@ -20,6 +20,8 @@ pub enum Seen {
     Canvas(Option<canvas::Was>),
     Task(u64, Option<Plan>),
     Tick(u64, Option<Kind>),
+    /// A task that was added, and whether somebody gave it other words since.
+    Added(u64, bool),
 }
 
 struct Step {
@@ -60,6 +62,7 @@ pub fn look(s: &App, u: &Undo) -> Option<Vec<Seen>> {
         Undo::Board { folder: f, notes, .. } => std::iter::once(folder(*f)).chain(notes.iter().map(|h| note(h.id))).collect(),
         Undo::Task { note, block, .. } => vec![Seen::Task(*block, tasks::plan_of(s, *note, *block))],
         Undo::Ticks { note, was } => was.iter().map(|(b, _)| Seen::Tick(*b, tasks::kind_of(s, *note, *b))).collect(),
+        Undo::Added { note, block, words } => vec![Seen::Added(*block, tasks::words_of(s, *note, *block).is_some_and(|w| w != *words))],
         Undo::Look(was) => was.iter().map(|f| folder(f.id)).collect(),
         Undo::All(all) => all.iter().map(|u| look(s, u)).collect::<Option<Vec<_>>>()?.concat(),
         _ => return None,
@@ -103,6 +106,11 @@ pub fn note(s: &mut App, was: Option<Head>, words: impl Into<String>) {
     if let Some(was) = was.filter(|w| s.note(w.id).is_some_and(|h| h != w)) { keep(s, words, Undo::notes(vec![was])) }
 }
 
+/// Notes that were just made: undone they are in the Trash.
+pub fn made(s: &App, ids: &[u64]) -> Undo {
+    Undo::notes(ids.iter().filter_map(|id| Some(Head { trashed: Some(crate::when::now()), ..s.note(*id)?.clone() })).collect())
+}
+
 /// Changes how a folder looks or when it is due, and remembers what it was.
 pub fn folder(s: &mut App, id: u64, words: impl Into<String>, f: impl FnOnce(&mut Folder)) {
     let Some(was) = s.folder(id).or(s.section(id)).cloned() else { return };
@@ -119,7 +127,7 @@ pub fn newer(s: &App) -> bool { s.back.late > 0 }
 impl Seen {
     fn id(&self) -> u64 {
         match self {
-            Seen::Note(id, _) | Seen::Folder(id, _) | Seen::Task(id, _) | Seen::Tick(id, _) => *id,
+            Seen::Note(id, _) | Seen::Folder(id, _) | Seen::Task(id, _) | Seen::Tick(id, _) | Seen::Added(id, _) => *id,
             Seen::Canvas(c) => c.map_or(0, |c| c.0),
         }
     }

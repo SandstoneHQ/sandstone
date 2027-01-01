@@ -72,9 +72,14 @@ impl App {
     /// The folder that a private one is seen as.
     pub fn private_folder(&self, space: u64) -> Option<&Folder> { self.folders.iter().find(|f| f.space == Some(space) && f.parent.is_none()) }
 
-    /// With a lock where only some of those in the space can open it.
+    /// A lock where only some of those in the space can open it, and a flag for a project.
     pub fn folder_icon(&self, id: u64) -> &'static rune::Icon {
-        if self.folder(id).is_some_and(|f| f.templates) { &icons::TEMPLATE } else if self.folder(id).is_some_and(|f| self.is_private_folder(f)) { &icons::FOLDER_LOCK } else { &icons::FOLDER }
+        match self.folder(id) {
+            Some(f) if f.templates => &icons::TEMPLATE,
+            Some(f) if self.is_private_folder(f) => &icons::FOLDER_LOCK,
+            Some(f) if f.project.is_some() => &icons::FLAG,
+            _ => &icons::FOLDER,
+        }
     }
 
     /// What a space or a private folder is called.

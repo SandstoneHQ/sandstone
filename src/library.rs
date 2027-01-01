@@ -82,6 +82,8 @@ pub enum Undo {
     Look(Vec<Folder>),
     /// Tasks of one note before one of them was ticked.
     Ticks { note: u64, was: Vec<(u64, crate::doc::Kind)> },
+    /// A task that was added to a note.
+    Added { note: u64, block: u64, words: String },
     /// The keys as they were.
     Keys(crate::keys::Keys),
     /// An app, and whether it was there.
@@ -486,6 +488,7 @@ impl App {
                 self.look_again();
                 self.relist();
             }
+            Some(Undo::Added { note, block, words }) => crate::apps::tasks::take_out(self, note, block, &words, tx),
             Some(Undo::Ticks { note, was }) => crate::apps::tasks::ticks_back(self, note, &was, tx),
             Some(Undo::Canvases(was)) => {
                 self.canvases_back(&was);

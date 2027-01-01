@@ -257,6 +257,34 @@ pub(crate) fn kind_of(s: &App, note: u64, block: u64) -> Option<Kind> {
     open.or_else(|| s.apps.tasks.place(block).map(|i| s.apps.tasks.all[i].data.kind))
 }
 
+/// What a task says, as far as it is known here.
+pub(crate) fn words_of(s: &App, note: u64, block: u64) -> Option<String> {
+    let open = s.open.as_ref().filter(|h| h.id == note).and_then(|_| s.doc.get(block)).map(|b| b.edit.text.clone());
+    open.or_else(|| s.apps.tasks.place(block).map(|i| s.apps.tasks.all[i].data.text.clone()))
+}
+
+/// Takes a task that was just added out of its note again.
+pub(crate) fn take_out(s: &mut App, note: u64, block: u64, words: &str, tx: &mut Tx) {
+    if s.note(note).is_none_or(|h| !s.may_edit(h)) { return s.refuse() }
+    if s.open.as_ref().is_some_and(|h| h.id == note) && s.doc.get(block).is_some() {
+        let left = s.doc.data().into_iter().filter(|d| d.id != block).collect();
+        if s.doc.merge(left, tx.clock()) {
+            crate::editor::after(s, s.doc.focus(), tx);
+            s.changed(tx);
+            s.save_now();
+        }
+    } else if let Some(h) = s.notes.iter_mut().find(|h| h.id == note) {
+        h.edited = when::now();
+        if h.preview == words { h.preview.clear() }
+        let head = h.clone();
+        s.saver.save(Save { head, changes: Changes { written: Vec::new(), removed: vec![block] } });
+        s.saver.index();
+        s.relist();
+    }
+    s.ask_tasks();
+    plug::tasks_changed(s);
+}
+
 /// Writes what tasks of one note are now, there and on the page.
 fn put_kinds(s: &mut App, note: u64, new: &[(u64, Kind)], tx: &mut Tx) {
     let known = s.apps.tasks.turn == Some(s.saver.turn());
@@ -497,7 +525,7 @@ fn place_in(s: &App, of: Option<u64>) -> (super::Place, &'static str) {
 /// Adds a task that isn't in a note.
 pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
     let of = shown_folder(s);
-    add_in(s, words, of, None, tx);
+    if let Some(undo) = add_in(s, words, of, None, tx) { back::keep(s, format!("Added {}", back::named(words)), undo) }
 }
 
 /// The same from anywhere, into this folder, and it says where that is.
@@ -505,9 +533,9 @@ pub fn add(s: &mut App, words: &str, tx: &mut Tx) {
 pub fn add_from(s: &mut App, words: &str, of: Option<u64>, on: Option<i32>, tx: &mut Tx) {
     let ((space, folder), name) = place_in(s, of);
     if !mine_in(s, of).map_or_else(|| s.may_add(space, folder), |h| s.may_edit(h)) { return s.refuse() }
-    add_in(s, words, of, on, tx);
+    let undo = add_in(s, words, of, on, tx);
     s.ask_tasks();
-    s.say(folder.map_or_else(|| format!("Added to the note {name}"), |f| format!("Added to {}", s.folder_name(Some(f)))), None, tx);
+    s.say(folder.map_or_else(|| format!("Added to the note {name}"), |f| format!("Added to {}", s.folder_name(Some(f)))), undo, tx);
 }
 
 /// A plan that says no day is for this one.
@@ -515,10 +543,10 @@ pub(crate) fn on(p: Plan, day: Option<i32>) -> Plan {
     if p.day.is_none() && p.every.is_none() { Plan { day, ..p } } else { p }
 }
 
-fn add_in(s: &mut App, words: &str, of: Option<u64>, day: Option<i32>, tx: &mut Tx) {
+fn add_in(s: &mut App, words: &str, of: Option<u64>, day: Option<i32>, tx: &mut Tx) -> Option<crate::library::Undo> {
     let mut words = words.trim().to_owned();
     if words.is_empty() {
-        return;
+        return None;
     }
     let mut plan = Plan::NONE;
     if let Some(said) = understood(s, &words) {
@@ -531,9 +559,10 @@ fn add_in(s: &mut App, words: &str, of: Option<u64>, day: Option<i32>, tx: &mut 
         if plan.day.is_some() { crate::remind::wanted(s) }
     }
     let data = Data::new(Kind::Todo { level: 0, done: false, plan }, words.clone());
+    let (block, said) = (data.id, words.clone());
     // One note has them all, in each space. It is found by its name, so it can be moved to any folder.
     let ((space, folder), name) = place_in(s, of);
-    if let Some(note) = mine_in(s, of).map(|h| h.id) {
+    let note = if let Some(note) = mine_in(s, of).map(|h| h.id) {
         if s.open.as_ref().is_some_and(|h| h.id == note) {
             let last = s.doc.len() - 1;
             s.doc.insert_after(last, data, tx.clock());
@@ -550,15 +579,19 @@ fn add_in(s: &mut App, words: &str, of: Option<u64>, day: Option<i32>, tx: &mut 
             s.saver.index();
             s.relist();
         }
+        note
     } else {
         let now = when::now();
         let head = Head { id: new_id(), title: name.into(), preview: words, created: now, edited: now, space, folder, ..Head::default() };
+        let note = head.id;
         s.notes.insert(0, head.clone());
         s.saver.save(Save { head, changes: Changes { written: vec![(Data::new(Kind::Title, name), 0.0), (data, 1.0)], removed: Vec::new() } });
         s.saver.index();
         s.relist();
-    }
+        note
+    };
     plug::tasks_changed(s);
+    Some(crate::library::Undo::Added { note, block, words: said })
 }
 
 /// The one that has the keyboard, or the first.

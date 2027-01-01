@@ -163,6 +163,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-39 | Undo a tick | Move a note to the Trash. Later tick a task in Tasks and press Ctrl Z twice | First the tick goes, then the note comes back. Ticked again it stays ticked | `undo::a_tick_is_undone_before_what_was_done_earlier` |
 | LIB-40 | Undo while a message is there | Delete a note and pin another one while Undo is still offered. Press Ctrl Z twice | The pin goes first, then the note comes back | `undo::what_is_changed_while_a_message_is_there_goes_back_first` |
 | LIB-41 | Undo what has no message | Rename a folder, add a tag, type a date in its menu. Ctrl Z three times | Each is one step, the newest first | `undo::names_dates_tags_and_colours_go_back` |
+| LIB-42 | Undo what was added | Add a task in Tasks and one with New task, paste two cards on a board, add an event. Ctrl Z after each | The task leaves its note, the cards and the event go to the Trash. The message of New task has Undo. What was done before is undone after that | `undo::a_task_that_was_added_goes_again` `undo::cards_and_events_that_were_added_go_again` |
+| LIB-43 | Undo a task that was changed since | Add a task, somebody gives it other words, Ctrl Z | It stays | `undo::a_task_that_got_other_words_since_stays` |
 
 ## Moving folders
 
@@ -236,6 +238,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | PROJ-11 | Write an update | Press it on the page of a project, type, Escape, open it again, choose At risk, post it. Then a second one, and Show all | The words are still there after Escape. The last one is on top with who and when, the project has the same status, and a press opens it over the page | `projects::somebody_writes_how_it_goes` |
 | PROJ-12 | Others hear of an update | Two people in a shared space with a project, one with two devices. One sets a due date and writes an update | The other one gets a notification on both, which opens the page of the project. The due date is the same for everybody, also when it is taken away | `news::an_update_on_a_project_is_told_to_everybody_in_it` |
 | PROJ-13 | An empty folder | Make a folder, open it, press Turn into a project under New note. Then make a folder and write a note in it | The page of the project opens, on a phone too, and says what to begin with: a due date, a task, a card, an event or a note. With the first of them in it, it shows the status and Write an update as well. A folder that is a project or has a note in it doesn't show the button | `projects::an_empty_folder_becomes_a_project_with_one_press` `projects::on_a_phone_a_new_project_opens_on_its_page` |
+| PROJ-14 | Which folders are projects | Look at the sidebar with folders and projects in it | A project has a flag in its colour, a folder a folder, a private one a lock | `projects::a_project_is_told_from_a_folder` |
 
 ## Templates
 

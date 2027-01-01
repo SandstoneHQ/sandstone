@@ -149,14 +149,16 @@ pub fn add_to(s: &mut App, column: &Column, place: f64, at: (crate::spaces::Id, 
 }
 
 /// A card with this name, which isn't opened.
-pub(crate) fn named(s: &mut App, name: &str, column: &Column, place: f64, at: super::Place) {
+pub(crate) fn named(s: &mut App, name: &str, column: &Column, place: f64, at: super::Place) -> Option<u64> {
     let blank = Head { folder: at.1, ..Head::default() };
-    let Some(status) = stands_for(s, &blank, column).map(|c| c.id) else { return };
+    let status = stands_for(s, &blank, column).map(|c| c.id)?;
     let now = when::now();
     let head = Head { id: new_id(), title: name.to_owned(), created: now, edited: now, folder: at.1, space: at.0, status: Some(status), place, ..Head::default() };
     let changes = Doc::new(vec![Data::new(Kind::Title, name), Data::new(Kind::Text, "")]).take_changes();
+    let id = head.id;
     s.saver.save(Save { head: head.clone(), changes });
     s.notes.insert(0, head);
+    Some(id)
 }
 
 // Changing the columns.

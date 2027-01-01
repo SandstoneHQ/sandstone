@@ -479,3 +479,13 @@ fn somebody_writes_how_it_goes() {
     settle(&mut p);
     assert!(says(&p, "Booked") && has(&p, &format!("update{note:x}")));
 }
+
+/// A project looked like any other folder.
+#[test]
+fn a_project_is_told_from_a_folder() {
+    let p = weddings();
+    let s = &p.rt.state;
+    let icon = |x: &sandstone::store::Folder| s.folder_icon(x.id).name;
+    assert!(s.folders.iter().any(|f| f.project.is_some()) && s.folders.iter().any(|f| f.project.is_none() && !f.templates));
+    for f in s.folders.iter().filter(|f| !f.templates && !s.is_private_folder(f)) { assert_eq!(icon(f), if f.project.is_some() { "flag" } else { "folder" }, "{}", f.name) }
+}
