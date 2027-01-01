@@ -134,7 +134,8 @@ pub fn page(blocks: &[Data], to: &dyn Fn(u64) -> Option<String>, kind: &dyn Fn(u
 /// The words of a block, cut wherever they begin to look different.
 fn runs(d: &Data, to: &dyn Fn(u64) -> Option<String>) -> Vec<Value> {
     let parts = if d.kind == Kind::Code { code::parts(&d.text) } else { Vec::new() };
-    let mut at: Vec<usize> = d.marks.iter().flat_map(|m| [m.start, m.end]).chain(parts.iter().flat_map(|p| [p.0.start, p.0.end])).chain([0, d.text.len()]).filter(|i| *i <= d.text.len() && d.text.is_char_boundary(*i)).collect();
+    let bare = if d.kind == Kind::Code { Vec::new() } else { links::bare(&d.text, &d.marks) };
+    let mut at: Vec<usize> = d.marks.iter().flat_map(|m| [m.start, m.end]).chain(parts.iter().flat_map(|p| [p.0.start, p.0.end])).chain(bare.iter().flat_map(|r| [r.start, r.end])).chain([0, d.text.len()]).filter(|i| *i <= d.text.len() && d.text.is_char_boundary(*i)).collect();
     at.sort_unstable();
     at.dedup();
     at.windows(2).map(|w| {
@@ -158,6 +159,7 @@ fn runs(d: &Data, to: &dyn Fn(u64) -> Option<String>) -> Vec<Value> {
             };
             run.push((key.to_owned(), Value::from(true)));
         }
+        if let Some(r) = bare.iter().find(|r| r.start <= a && r.end >= b) { run.push(("a".to_owned(), Value::from(&d.text[r.clone()]))) }
         if let Some((_, p)) = parts.iter().find(|(r, _)| r.start <= a && r.end >= b) {
             let name = match p { Part::Comment => "comment", Part::Text => "text", Part::Number => "number", Part::Word => "word", Part::Name => "name" };
             run.push(("p".to_owned(), Value::from(name)));

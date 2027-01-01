@@ -100,7 +100,7 @@ fn everything_a_note_can_hold() {
     let link = |t: &str, u: &str| Data::new(Kind::Text, t).marked(vec![MarkRange::new(0..t.len(), Mark::Link(u.into()))]);
     let mut blocks = vec![
         Data::new(Kind::Text, "żółty bold and marked").marked(vec![MarkRange::new(0.."żółty bold".len(), Mark::Bold), MarkRange::new("żółty ".len().."żółty bold and".len(), Mark::Italic), MarkRange::new("żółty bold and ".len().."żółty bold and marked".len(), Mark::Color(HIGHLIGHT.into()))]),
-        link("away", "https://example.com/"), link("another note", "sandstone://note/ff"),
+        link("away", "https://example.com/"), link("another note", "sandstone://note/ff"), text("See https://example.com/b."),
         Data::new(Kind::Bullet(0), "one"), Data::new(Kind::Bullet(1), "two"), Data::new(Kind::Number(0), "first"), Data::new(Kind::Todo { level: 0, done: true, plan: sandstone::plan::Plan::NONE }, "bought"),
         Data::new(Kind::Todo { level: 0, done: false, plan: sandstone::plan::Plan::read("d=20819 t=600 w=4 r=w1.16") }, "oven"),
         Data::new(Kind::Quote, "Said"), Data::new(Kind::Code, "let x = 1; // so"), Data::new(Kind::Rule, ""),
@@ -109,6 +109,7 @@ fn everything_a_note_can_hold() {
     let v = rune_json::to_string(&public::page(&blocks, &|_| None, &|_| None)).unwrap();
     for want in [
         r#"{"t":"żółty ","b":true},{"t":"bold","b":true,"i":true},{"t":" and","i":true},{"t":" "},{"t":"marked","m":true}"#,
+        r#"[{"t":"See "},{"t":"https://example.com/b","a":"https://example.com/b"},{"t":"."}]"#,
         r#"[{"t":"away","a":"https://example.com/"}]"#, r#"[{"t":"another note"}]"#, r#"{"kind":"bullet","level":1,"words":[{"t":"two"}]}"#,
         r#""done":true"#, r#"{"t":"oven"},{"t":" (Every Friday, 10:00)"}"#, r#"{"t":"let","p":"word"},{"t":" x = "},{"t":"1","p":"number"}"#, r#"{"kind":"rule"}"#,
         r#"{"kind":"table","rows":[[[{"t":"Name"}],[{"t":"Grams"}]],[[{"t":"Flour"}],[{"t":"500"}]]]}"#,

@@ -448,6 +448,12 @@ fn field(s: &App, t: Theme, i: usize, b: &Block) -> El {
         _ => None,
     }).collect();
     let mut spans = if b.kind == Kind::Code { code_spans(s, t, b) } else { spans };
+    if b.kind != Kind::Code {
+        for r in crate::links::bare(&b.edit.text, b.edit.marks()) {
+            spans.push(Span::new(r.start, r.end).underline(ink.alpha(0.65)));
+            f = f.link(rune::Link::new(r.clone(), b.edit.text[r].to_owned()));
+        }
+    }
     spans.extend(remarks::lines(s, t, id));
     if !spans.is_empty() {
         f = f.spans(spans);

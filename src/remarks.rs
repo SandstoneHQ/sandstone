@@ -416,13 +416,18 @@ fn key(s: &mut App, k: &rune::Key, tx: &mut Tx) -> bool {
     true
 }
 
-/// What is said, with the names in it stronger.
+/// What is said, with the names in it stronger, and web addresses that open.
 fn told(s: &App, t: Theme, c: &Comment) -> El {
     let words = c.text();
     let who = c.names();
     let all: Vec<(i64, String)> = who.iter().map(|p| (*p, if s.is_me(*p) { s.me().map_or(String::new(), |m| m.name.clone()) } else { s.called(*p) })).collect();
-    let spans: Vec<Span> = crate::mention::places(&all, &words).into_iter().map(|(r, _)| Span::new(r.start, r.end).weight(600.0)).collect();
-    if spans.is_empty() { text(words) } else { rune::rich(words, spans) }.font(theme::UI).color(t.ink).w_full().wrap().selectable(true)
+    let mut spans: Vec<Span> = crate::mention::places(&all, &words).into_iter().map(|(r, _)| Span::new(r.start, r.end).weight(600.0)).collect();
+    let web = crate::links::bare(&words, &[]);
+    spans.extend(web.iter().map(|r| Span::new(r.start, r.end).underline(t.ink.alpha(0.65))));
+    let links: Vec<rune::Link> = web.into_iter().map(|r| rune::Link::new(r.clone(), words[r].to_owned())).collect();
+    let mut e = if spans.is_empty() { text(words) } else { rune::rich(words, spans) }.font(theme::UI).color(t.ink).w_full().wrap_anywhere().selectable(true);
+    for l in links { e = e.link(l) }
+    e.on_link(|s: &mut App, to, tx| if tx.open_url(to).is_err() { s.say("That link could not be opened", None, tx) })
 }
 
 fn send(s: &mut App, tx: &mut Tx) {

@@ -499,6 +499,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LINK-12 | A note that is gone | Click a link to a deleted note | It says so | `links::a_link_to_a_deleted_note_says_so` |
 | LINK-13 | Addresses of notes | Make one and read it | The same note. Anything else isn't one | `unit::links::tests::an_address_leads_back_to_its_note` |
 | LINK-14 | A link to the web | Click it once, drag over its words, click beside it | One click opens it when the button is let go. Dragging selects the words. Beside it nothing opens | `links::an_address_opens_with_one_click` |
+| LINK-15 | A plain web address | Type or paste an address into a line, and click it | It is underlined, and one click opens it, as a link that was made. Nothing is written into the note for it | `links::a_plain_address_opens_with_one_click_too` |
+| LINK-16 | Where a plain address ends | Addresses before a comma, in brackets, in quotes, in code, inside of a link | The comma, the bracket and the quotes are not part of it. In code and in a link nothing is added | `unit::links::tests::plain_web_addresses_are_found` |
 
 ## Pictures
 
@@ -1264,6 +1266,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | CM-09 | On one task | In a shared folder, open Tasks, press the day or the people of a task, then Comment. Write, close it and press there again | The note opens over the list with the words of the task marked. The second time the button says Show comments and shows them | `plans::a_task_can_be_talked_about` |
 | CM-10 | On a task of one’s own | Open the window of a task in a note that nobody else reads | There is no button for comments | `plans::a_task_of_ones_own_has_no_comments` |
 | CM-11 | What it is about, on a phone | On a phone, comment on a task and on some words | The window that covers them says the words at its top. On a computer it stands beside them and doesn’t | `remarks::a_phone_says_what_the_comment_is_about` |
+| CM-12 | An address in a comment | Write a comment with a web address in it, and click it | It is underlined, and one click opens it | `remarks::an_address_in_a_comment_opens` |
 
 ## News
 

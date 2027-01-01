@@ -266,9 +266,19 @@ fn a_link_to_a_deleted_note_says_so() {
 /// A plain click opens the address, on letting go. Words of it can still be selected, and the caret goes where it was pressed.
 #[test]
 fn an_address_opens_with_one_click() {
+    opens(vec![MarkRange::new(4..25, Mark::Link("https://example.com/a".into()))]);
+}
+
+/// Typed or pasted into a line, it is a link without anybody making one.
+#[test]
+fn a_plain_address_opens_with_one_click_too() {
+    opens(Vec::new());
+}
+
+fn opens(marks: Vec<MarkRange>) {
     let to = "https://example.com/a";
     let mut store = Sqlite::in_memory().unwrap();
-    sample::fill(&mut store, vec![vec![Data::new(Kind::Title, "One"), text("See https://example.com/a there").marked(vec![MarkRange::new(4..25, Mark::Link(to.into()))])]]);
+    sample::fill(&mut store, vec![vec![Data::new(Kind::Title, "One"), text("See https://example.com/a there").marked(marks)]]);
     let mut p = Page::new(App::new(Box::new(store)));
     settle(&mut p);
     p.wait(0.3);

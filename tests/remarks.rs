@@ -115,6 +115,22 @@ fn a_thread_from_first_to_last() {
     assert!(!there(&p, "say") && says(&p, "Open again"));
 }
 
+/// As in a note, an address in a comment is a link without anybody making one.
+#[test]
+fn an_address_in_a_comment_opens() {
+    let mut p = Page::new(note(&["The budget is fixed for now"]));
+    p.frames(2);
+    say(&mut p, 1, "budget", "https://example.com/budget");
+    p.wait(0.3);
+    let r = p.rt.elements().iter().find(|e| e.text.as_deref() == Some("https://example.com/budget")).expect("the comment is there").rect;
+    let (x, y) = (r[0] + 30.0, r[1] + 9.0);
+    p.rt.pointer_move(x, y);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(2);
+    assert_eq!(p.rt.take_url_requests(), ["https://example.com/budget"]);
+}
+
 #[test]
 fn comments_are_there_after_closing() {
     let file = std::env::temp_dir().join(format!("sandstone-remarks-{}.sqlite", std::process::id()));

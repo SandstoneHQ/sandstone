@@ -1544,10 +1544,18 @@ impl Doc {
     pub fn link(&self) -> Option<String> {
         let sel = self.selection()?;
         let ((i, from), _) = self.ordered(sel)?;
-        self.link_at(self.blocks[i].id, from)
+        self.made_link(self.blocks[i].id, from)
     }
 
+    /// Where the words at this place lead: the link that was made there, or the web address that they are.
     pub fn link_at(&self, id: u64, at: usize) -> Option<String> {
+        self.made_link(id, at).or_else(|| {
+            let b = self.get(id).filter(|b| b.kind != Kind::Code)?;
+            crate::links::bare(&b.edit.text, b.edit.marks()).into_iter().find(|r| r.contains(&at)).map(|r| b.edit.text[r].to_owned())
+        })
+    }
+
+    fn made_link(&self, id: u64, at: usize) -> Option<String> {
         self.get(id)?.edit.marks().iter()
             .find(|m| m.start <= at && at < m.end.max(m.start + 1) && matches!(m.mark, Mark::Link(_)))
             .and_then(|m| m.mark.link_url().map(str::to_owned))

@@ -1887,7 +1887,7 @@ pub const SCENES: &[Scene] = &[
         light(s);
         linked(s);
         let id = s.doc.blocks()[1].id;
-        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new(""), at: [430.0, 304.0], had_link: true, note: Some(2), mate: None });
+        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new(""), at: [696.0, 219.0], had_link: true, note: Some(2), mate: None });
         s.doc.caret(id, 4);
     }),
     ("light-table", |s| { light(s); tabled(s, 6) }),
@@ -1960,7 +1960,7 @@ pub const SCENES: &[Scene] = &[
         light(s);
         let id = s.doc.blocks()[8].id;
         s.doc.select(Sel { anchor: Pos { id, at: 0 }, head: Pos { id, at: 6 } }, false);
-        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new("https://example.com/plan"), at: [430.0, 604.0], had_link: true, note: None, mate: None });
+        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new("https://example.com/plan"), at: [555.0, 553.0], had_link: true, note: None, mate: None });
     }),
     // Letters from both font files in one word.
     ("light-letters", |s| {
@@ -2158,7 +2158,7 @@ fn facts(s: &mut App) {
 fn coded(s: &mut App) {
     s.doc = Doc::new(vec![
         Data::new(Kind::Title, "Flat sizes"),
-        Data::new(Kind::Text, "The query behind the table, and the script that rounds it."),
+        Data::new(Kind::Text, "The query behind the table, and the script that rounds it. The data is at https://data.example/flats."),
         Data::new(Kind::Code, "-- flats by side of the building\nSELECT side, count(*) AS flats, avg(m2)\nFROM sizes\nWHERE kind = 'flat' AND m2 > 40\nGROUP BY side;"),
         Data::new(Kind::Code, "import { readFile } from \"node:fs/promises\";\n\n// Two decimals are enough for a brochure.\nconst round = n => Math.round(n * 100) / 100;\nexport async function sizes(path) {\n  const rows = (await readFile(path, \"utf8\")).split(\"\\n\");\n  return rows.map(r => round(Number(r)));\n}"),
     ]);

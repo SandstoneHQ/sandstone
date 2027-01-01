@@ -558,20 +558,11 @@ pub fn words(s: &str, refs: &mut dyn Refs, out: &mut Vec<Data>) -> Data {
             i += e + 4;
             continue;
         }
-        if (rest.starts_with("https://") || rest.starts_with("http://")) && !before.is_some_and(char::is_alphanumeric) {
-            let mut e = rest.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '|' | '`')).unwrap_or(rest.len());
-            loop {
-                let u = &rest[..e];
-                let loose = u.ends_with(')') && u.matches(')').count() > u.matches('(').count();
-                if !(u.ends_with(['.', ',', ';', ':', '!', '?', '\'', '*', ']']) || loose) { break }
-                e -= 1;
-            }
+        if let Some(e) = crate::links::web(rest).filter(|_| !before.is_some_and(char::is_alphanumeric)) {
             let u = &rest[..e];
-            if u.len() > 8 {
-                marked(&mut bits, &mut text, Data::new(Kind::Text, u).marked(vec![MarkRange::new(0..u.len(), Mark::Link(u.to_owned()))]));
-                i += e;
-                continue;
-            }
+            marked(&mut bits, &mut text, Data::new(Kind::Text, u).marked(vec![MarkRange::new(0..u.len(), Mark::Link(u.to_owned()))]));
+            i += e;
+            continue;
         }
         if c == '&' {
             let e = rest.char_indices().take(12).find(|x| x.1 == ';').map(|x| x.0 + 1);
