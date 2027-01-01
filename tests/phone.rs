@@ -793,3 +793,22 @@ fn the_button_a_window_is_for_is_always_there() {
         assert!(last[1] + last[3] <= go[1] + 0.5, "{scene}: something is behind it, {last:?} and {go:?}");
     }
 }
+
+#[test]
+fn a_new_space_says_what_to_begin_with_on_a_phone() {
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == "light-space-empty").unwrap().1(&mut app);
+    let mut p = phone(app);
+    p.rt.update(|s, tx| { s.visit(sandstone::apps::Page::Notes, tx); s.go(Scope::All) });
+    p.wait(0.8);
+    for k in ["begin-note", "begin-project", "begin-import"] {
+        let r = rect(&p, k);
+        assert!(r[2] > 300.0 && r[3] >= 44.0 && r[0] >= 0.0 && r[0] + r[2] <= SIZE.0, "{k} {r:?}");
+    }
+    tap(&mut p, "begin-project");
+    p.wait(0.5);
+    p.typed("Summer party");
+    tap(&mut p, "make");
+    p.wait(1.0);
+    assert!(p.rt.state.folders.iter().any(|f| f.name == "Summer party" && f.project.is_some()));
+}

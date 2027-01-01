@@ -111,6 +111,8 @@ fn empty(s: &App, t: Theme) -> El {
             .child(text(words).font(theme::UI_ON).color(t.ink))
             .child(text(more).font(theme::UI).color(t.soft));
     }
+    // Beside the list on a computer, and instead of it on a phone.
+    if t.phone && s.scope == Scope::All && crate::editor::begins(s) { return crate::editor::begin(s, t) }
     let (words, new) = match s.scope {
         Scope::Trash => ("Trash is empty", false),
         Scope::All => ("No notes here yet", true),

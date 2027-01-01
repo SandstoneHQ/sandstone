@@ -24,6 +24,11 @@ pub fn note_in(path: &str) -> Option<u64> {
     parts.find_map(|p| u64::from_str_radix(p.strip_prefix('n')?, 16).ok())
 }
 
+/// The folder in the sidebar whose row has the keyboard.
+pub fn folder_in(path: &str) -> Option<u64> {
+    path.split('/').skip_while(|p| *p != "side").find_map(|p| u64::from_str_radix(p.strip_prefix("folder")?, 16).ok())
+}
+
 /// The row of the sidebar that is chosen.
 pub fn side_row(s: &App) -> String {
     match s.apps.page {

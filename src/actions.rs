@@ -161,6 +161,11 @@ pub static ALL: &[Action] = &[
         let at = At::Key(button(s).into());
         yes(popup::name_folder(s, None, None, at, tx))
     }),
+    new(Folders, "folders_rename", "Rename this note, folder or canvas", "f2", "", Some(&icons::PEN), rename),
+    new(Folders, "folders_project", "Turn this folder into a project", "", "", Some(&icons::FLAG), |s, tx| {
+        let Some(id) = folder(s, tx).filter(|id| !s.is_project(*id) && !s.is_template(Some(*id))) else { return false };
+        yes(project::turn(s, id, tx))
+    }),
     new(Folders, "spaces_create", "New space", "", "", Some(&icons::LAYERS), |s, tx| {
         let at = At::Key(if s.side_shown.get() { "space" } else { button(s) }.into());
         yes(popup::name(s, Naming::NewSpace, at, tx))
@@ -272,6 +277,7 @@ pub fn here(s: &App) -> impl Iterator<Item = &'static Action> {
     mine.chain(ALL.iter().filter(|a| a.app().is_none()))
         .filter(move |a| !MAKES.contains(&a.id) || Id::of(a.part).is_some_and(|id| s.has_app(id)))
         .filter(move |a| (!DATES.contains(&a.id) || s.has_app(Id::Calendar)) && (a.id != "calendar_ours" || s.can_sync()))
+        .filter(move |a| a.id != "folders_project" || of_screen(s).is_some_and(|id| !s.is_project(id) && !s.is_template(Some(id))))
 }
 
 fn yes(_: ()) -> bool {
@@ -303,6 +309,38 @@ fn about(s: &App, key: &str, tx: &Tx) -> Option<(u64, At)> {
         None => (s.chosen()?, key.to_owned()),
     };
     s.note(id).filter(|h| h.trashed.is_none()).map(|h| (h.id, At::Key(at)))
+}
+
+/// The folder on the screen, if this person may change it.
+fn of_screen(s: &App) -> Option<u64> {
+    let open = if let Scope::Folder(id) = s.scope && s.notes_page() { Some(id) } else { project::on(s).or(s.page_folder()) };
+    open.and_then(|id| s.folder(id)).filter(|f| s.may_change_folder(f)).map(|f| f.id)
+}
+
+/// The folder a command is about: the one in the sidebar that has the keyboard, or the one on the screen.
+fn folder(s: &App, tx: &Tx) -> Option<u64> {
+    match tx.focused_path().and_then(walk::folder_in) {
+        Some(id) => s.folder(id).filter(|f| s.may_change_folder(f)).map(|f| f.id),
+        None => of_screen(s),
+    }
+}
+
+/// What is being looked at gets another name. A note has its name in its first line.
+fn rename(s: &mut App, tx: &mut Tx) -> bool {
+    if s.aside() { return false }
+    let side = tx.focused_path().and_then(walk::folder_in).is_some();
+    if !side && s.apps.page == Page::One(Id::Canvas) { return plug::does(s, "rename", tx) }
+    if !side && s.in_notes() && !s.reads() && s.chosen().is_some() && s.chosen() == s.open.as_ref().map(|h| h.id) {
+        let title = &s.doc.blocks()[0];
+        let (id, end) = (title.id, title.edit.text.len());
+        s.doc.select(crate::doc::Sel { anchor: Pos { id, at: 0 }, head: Pos { id, at: end } }, false);
+        s.left = false;
+        editor::take_back(s, tx);
+        return true;
+    }
+    let Some(id) = folder(s, tx) else { return false };
+    let at = At::Key(if side { format!("folder{id:x}") } else if s.in_notes() { "list-head".into() } else { button(s).into() });
+    yes(popup::name_folder(s, Some(id), None, at, tx))
 }
 
 /// Puts the caret back where it was, or at the first words.

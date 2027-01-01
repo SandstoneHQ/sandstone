@@ -333,6 +333,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | KEY-14 | Which way is next | Things beside and below | Beside counts more than close | `unit::walk::tests::beside_counts_more_than_close` `unit::walk::tests::a_row_says_which_note_it_is` |
 | KEY-15 | Close a window with the mouse | Shortcuts, themes, tags, templates, people from a file: press the X in the corner | Each has one, and it closes the window | `keys::a_window_has_a_button_to_close_it` |
 | KEY-16 | Press the button before the field is filled in | Sign in, invite somebody, the recovery key, a key for an agent or a dashboard, a calendar link: press the button with nothing or something wrong in the field, then type | It says what is missing, and the letters go into the field without a click | `keys::what_is_missing_can_be_typed_at_once` |
+| KEY-17 | F2 | Press it in a note, on a folder in the sidebar, on the board of a folder | All of the name of the note is chosen. A folder asks for its new name | `keys::f2_renames_what_is_looked_at` |
+| KEY-18 | A project from the search | Search for project in a folder, and where there is no folder | In a folder it offers to turn it into a project, and opens its page. Elsewhere it doesn’t | `keys::a_folder_becomes_a_project_from_the_search` |
 
 ## Vim keys
 
@@ -416,7 +418,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | SPACE-20 | The icon on another device | Change it on one, rename the space on the other, the letter again | Both have the same, and the new name leaves it | `syncing::removing_and_undo_reach_everybody` |
 | SPACE-21 | A folder into a folder of another space | Move a folder, with another one and a note in it, into a folder of another space. Undo | It is in that folder and not beside it, with all that was in it. Undo puts all of it back | `spaces::a_folder_goes_into_one_of_another_space` |
 | SPACE-22 | Somebody’s security code | People of a space, open somebody, Security code, Done | The code has a window of its own, in six groups of four to read out. Done goes back to the people | `spaces::a_security_code_has_a_window_of_its_own` |
-| SPACE-23 | A new space | Make one. Open its board, press New and write a card. Make another space and press Start a project | It says what to begin with: a note, a project, an import, and people where you may invite them. The board says how a card is made until there is one. The project is in the new space | `spaces::a_new_space_says_what_to_begin_with` |
+| SPACE-23 | A new space | Make one. Open its board, press New and write a card. Make another space and press Start a project | It says what to begin with: a note, a project, an import, and people where you may invite them. The board says how a card is made until there is one. The project is in the new space | `spaces::a_new_space_says_what_to_begin_with` `phone::a_new_space_says_what_to_begin_with_on_a_phone` |
 
 ## Emptying the Trash
 

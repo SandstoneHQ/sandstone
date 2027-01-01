@@ -537,6 +537,8 @@ fn notifications_stand_under_each_other() {
 #[test]
 fn a_new_space_says_what_to_begin_with() {
     let (mut p, _) = open();
+    // The board is drawn beside the window, in time that isn't played here.
+    p.calm = true;
     p.rt.update(|s, _| { let id = s.add_space("Family"); s.enter(Within::Only(Some(id))); });
     settled(&mut p);
     let there = |p: &Page, k: &str| p.rt.elements().iter().any(|e| e.key.as_deref() == Some(k) && !e.exiting);
