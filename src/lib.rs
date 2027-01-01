@@ -7,6 +7,7 @@ pub mod actions;
 pub mod agents;
 pub mod app;
 pub mod apps;
+pub mod archie;
 pub mod back;
 pub mod badge;
 pub mod beside;

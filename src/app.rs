@@ -89,6 +89,7 @@ pub struct App {
     pub sizes: crate::sizes::Sizes,
     /// Nothing was written here yet, so the window says hello.
     pub welcome: bool,
+    pub archie: crate::archie::Archie,
     pub bringing: Option<bring::Bringing>,
     pub exporting: Option<export::Exporting>,
     pub updates: Option<update::Updates>,
@@ -342,6 +343,7 @@ impl App {
             remind,
             sizes,
             welcome: true,
+            archie: Default::default(),
             bringing: None,
             exporting: None,
             updates: None,
@@ -761,6 +763,7 @@ impl App {
         }
         shown |= self.say_refused(tx);
         shown |= crate::clock::poll(self, clock, tx);
+        shown |= crate::archie::poll(self, clock, tx);
         crate::project::poll(self, tx);
         crate::who::poll(self);
         apps::canvas::ask(self);
@@ -926,6 +929,7 @@ impl App {
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     s.system_dark.set(cx.system_dark());
     s.focused.set(cx.window_focused());
+    s.archie.still.set(cx.system_reduced_motion());
     // Return presses the button that has the keyboard, as Space does.
     cx.press_on_return();
     // A hand over everything that can be pressed.

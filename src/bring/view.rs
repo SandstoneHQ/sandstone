@@ -10,6 +10,7 @@ use rune::{El, FileDialogOptions, Tx, col, el, icon, row, text};
 
 use super::{Source, Step, again, start, vaults};
 use crate::app::App;
+use crate::archie::{self, Words};
 use crate::apps::Id;
 use crate::apps::canvas::Canvas;
 use crate::doc::new_id;
@@ -477,6 +478,9 @@ fn told(came: usize, also: &[String], left: &[String], t: Theme, win: (f32, f32)
     ui::window_around(t, win, 480.0, "Import", w)
 }
 
+/// From how wide a window Archie stands beside the words.
+const BESIDE: f32 = 700.0;
+
 /// Instead of everything else, until there is a note.
 pub fn welcome(s: &App, t: Theme, win: (f32, f32)) -> El {
     let big = |e: El| e.h(44.0).px(20.0);
@@ -493,17 +497,32 @@ pub fn welcome(s: &App, t: Theme, win: (f32, f32)) -> El {
     };
     let buttons = row().gap(10.0)
         .children(dark.then(|| big(ui::primary(t, "first-let-in", "Approve")).on_press(|s: &mut App, tx: &mut Tx| crate::safe::open(s, crate::safe::Step::Door, tx))))
-        .child(big(if dark { ui::outline(t, "first-new", "New note") } else { ui::primary(t, "first-new", "New note") }).on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx)))
-        .children((!dark).then(|| big(ui::outline(t, "first-bring", "Import notes")).on_press(open)));
-    let wide = 440.0f32.min(win.0 - 48.0);
-    let inner = col().w(wide)
-        .child(row().w_full().child(icon(&icons::ARCH, 40.0).color(t.ink)))
-        .child(text(title).font(theme::UI_BIG).color(t.ink).w_full().wrap().mt(22.0))
+        .child(big(if dark { ui::outline(t, "first-new", "New note") } else { ui::primary(t, "first-new", "New note") }).on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx))
+            .on_hover_change(|s: &mut App, on, tx: &mut Tx| if on { s.archie.hops(tx) }))
+        .children((!dark).then(|| big(ui::outline(t, "first-bring", "Import notes")).on_press(|s: &mut App, tx: &mut Tx| { s.archie.eats(tx); open(s, tx) })
+            .on_hover_change(|s: &mut App, on, tx: &mut Tx| s.archie.hungry(on, tx))
+            .on_pressing_change(|s: &mut App, on, tx: &mut Tx| s.archie.hungry(on, tx))));
+    // Archie stands beside the words, or over them where the window is narrow. In a low window there is only room for the words.
+    // A phone on its side has its camera at one end.
+    let room = s.room.get();
+    let free = win.0 - room.left - room.right;
+    let beside = free >= BESIDE;
+    let he = if beside { archie::fits(win.1 - 120.0, 216.0f32.min(archie::across(free - 48.0 - 430.0 - 16.0))) } else { archie::fits(win.1 - 430.0 - room.top, 148.0) };
+    let wide = if beside { 430.0 } else { 440.0f32.min(free - 48.0) };
+    let words = col().w(wide)
+        .child(text(title).font(theme::UI_BIG).color(t.ink).w_full().wrap())
         .child(text(words).font(theme::UI_LEAD).color(t.soft).wrap().w_full().mt(12.0).mb(24.0))
         .child(buttons)
         .children((s.me().is_none() && s.can_sync()).then(|| row().key("first-account").w_full().mt(26.0).ml(-8.0).items_center()
             .child(el().key("first-sign-in").h(32.0).px(8.0).radius(8.0).center().hover_fill(t.wash).press_fill(t.chosen)
                 .role("button").label("Sign in").focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(crate::account::open)
                 .child(row().gap(5.0).child(text("Have notes in Sandstone already?").font(theme::UI).color(t.soft)).child(text("Sign in").font(theme::UI_ON).color(t.ink))))));
-    col().key("root").w_full().h_full().fill(t.paper).center().child(inner).child(el().h(win.1 * 0.08)).children(s.top_band())
+    let inner = if beside {
+        row().items_center().gap(16.0).child(words).children(he.map(|w| archie::view(s, t, w, Words::Left)))
+    } else {
+        col().gap(28.0).children(he.map(|w| archie::view(s, t, w, Words::Below))).child(words)
+    };
+    col().key("root").w_full().h_full().fill(t.paper).pl(room.left).pr(room.right).center().child(inner).child(el().h(win.1 * 0.08)).children(s.top_band())
+        .on_pointer_move_local(|s: &mut App, p, tx: &mut Tx| s.archie.points(Some([p.window_x, p.window_y]), tx))
+        .on_hover_change(|s: &mut App, on, tx: &mut Tx| if !on { s.archie.points(None, tx) })
 }

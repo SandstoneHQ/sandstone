@@ -25,6 +25,7 @@ What is in which file, and how the parts work together. It is made with [Rune](h
 | `src/carry.rs` | moving parts of a note, by the handle or the keyboard |
 | `src/web.rs` | a note as a page to read |
 | `src/past.rs` | older versions of a note |
+| `src/archie.rs` | Archie on the first page: how he is drawn and moves |
 | `src/quick.rs` | the quick note, in the app and in its own small window |
 | `src/spaces.rs` | Personal and the spaces beside it |
 | `src/trash.rs` | deleting for good |

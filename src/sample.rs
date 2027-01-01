@@ -1714,6 +1714,8 @@ pub const SCENES: &[Scene] = &[
     ("light-first", |s| { light(s); first(s) }),
     ("dark-first", |s| { dark(s); first(s) }),
     ("light-first-sync", |s| { light(s); first(s); s.sync.place = Some("test".into()) }),
+    ("dark-first-sync", |s| { dark(s); first(s); s.sync.place = Some("test".into()) }),
+    ("light-first-import", |s| { light(s); first(s); s.sync.place = Some("test".into()); s.archie.wants = true }),
     ("light-first-coming", |s| { light(s); coming(s); s.welcome = true }),
     ("dark-first-coming", |s| { dark(s); coming(s) }),
     ("light-picture-coming", |s| { light(s); together(s); pictured_as(s, 1, "harbour", Width::Page, "South corner, 14 October") }),
