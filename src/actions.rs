@@ -9,7 +9,7 @@ use crate::plug::{self, stage};
 use crate::doc::{Kind, Pos};
 use crate::library::Scope;
 use crate::popup::{self, At, Menu, Naming};
-use crate::{planned, account, agents, bring, clip, details, editor, export, find, icons, keys, looks, past, project, quick, remarks, seek, share, shortcuts, tags, update, vim, walk, way, web, who};
+use crate::{back, planned, account, agents, bring, clip, details, editor, export, find, icons, keys, looks, past, project, quick, remarks, seek, share, shortcuts, tags, update, vim, walk, way, web, who};
 
 /// Where it is in the shortcuts window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,19 +331,23 @@ pub fn copy(s: &mut App, tx: &mut Tx) {
     s.say("Copied", None, tx);
 }
 
-/// The message that offers it, or else the last change to the note.
+/// The message that offers it, or else what was done last: to the open note, or to notes and folders.
 fn undo(s: &mut App, tx: &mut Tx) -> bool {
     if s.toast.as_ref().is_some_and(|t| t.undo.is_some()) {
         s.undo_toast(tx);
     } else if s.in_app(Id::Canvas) {
         return stage::does(s, "undo", tx);
-    } else if !s.reads() && s.in_notes() && s.doc.undo() {
-        // It is looked at, not written in.
-        editor::let_go(s);
-        s.changed(tx);
-    } else {
+    } else if !(s.back.wrote && undo_words(s, tx) || back::undo(s, tx) || undo_words(s, tx)) {
         s.say("Nothing to undo", None, tx);
     }
+    true
+}
+
+fn undo_words(s: &mut App, tx: &mut Tx) -> bool {
+    if s.reads() || !s.in_notes() || !s.doc.undo() { return false }
+    // It is looked at, not written in.
+    editor::let_go(s);
+    s.changed(tx);
     true
 }
 

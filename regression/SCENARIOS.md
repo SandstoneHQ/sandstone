@@ -157,6 +157,9 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-33 | The right button on a project | Right-click one on the page with all projects | The menu of its folder | `right::a_project_has_the_menu_of_its_folder` |
 | LIB-34 | The right button on a tag | Right-click one in the sidebar, then one on a note | See all, and rename or remove everywhere. On a note also remove it from this note | `right::a_tag_has_its_menu_in_the_sidebar_and_on_a_note` |
 | LIB-35 | The right button in a note | Right-click a picture, a file and a dashboard | It is chosen and its buttons show, a dashboard shows its menu. The file isn't opened | `right::what_is_in_a_note_shows_what_can_be_done_with_it` |
+| LIB-36 | Ctrl Z later | Move three notes to the Trash, wait until the message is gone, then Ctrl Z or Cmd Z three times and once more | They come back, the last one first, and a message says what was undone. Then there is nothing to undo | `undo::the_key_undoes_after_the_message_is_gone` |
+| LIB-37 | Ctrl Z and what changed since | Move a note to the Trash, put it back and give it a tag, then Ctrl Z | The tag stays, and the step before that is undone. New words in a note are kept when it comes back | `undo::what_changed_since_is_left_alone` |
+| LIB-38 | Ctrl Z after writing | Move a note to the Trash, write in another, Esc, then Ctrl Z twice | First the words go back, then the note | `undo::words_and_steps_go_back_in_their_order` |
 
 ## Moving folders
 
@@ -486,6 +489,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TAG-13 | Status in another folder | Columns with other names, or a column removed | It keeps its meaning, or goes to the first column | `details::a_status_means_the_same_in_another_folder` |
 | TAG-14 | After a restart, and from older files | Tag, date, status and pin, restart. A file from an older version | All there, nothing lost | `details::details_are_there_after_a_restart_and_in_old_files` `window::tag_and_date` |
 | TAG-15 | Who a note is for | In a shared space, + and Assign it to somebody, choose two. Unassign everybody, Undo. Move the note to Personal | Their faces are under the title. Undo brings both back. Who can’t open the note isn’t shown | `people::everybody_comes_off_and_undo_puts_them_back` |
+| TAG-16 | A tag with accents | Give a note #čekić. In another note, in search and in Edit tags type cekic | #čekić is offered everywhere, so nobody makes the same tag twice | `details::a_tag_is_found_without_its_accents` |
+| TAG-17 | Names in order of the alphabet | People called Zoran, Čeda and Dragan in a space, and tags in Edit tags, A to Z | Čeda, Dragan, Zoran. Letters with accents are where the alphabet has them | `plans::people_are_in_order_of_the_alphabet_with_their_accents` `details::a_tag_is_found_without_its_accents` |
 
 ## Links between notes
 

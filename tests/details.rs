@@ -65,6 +65,26 @@ fn tags_you_have_are_offered() {
     assert_eq!(tags_of(&p, 1), ["brief", "trip"]);
 }
 
+/// Without this somebody who writes without accents makes a second tag for the same thing.
+#[test]
+fn a_tag_is_found_without_its_accents() {
+    let mut p = Page::new(sandstone::sample::app());
+    p.frames(3);
+    let all: Vec<u64> = p.rt.state.notes.iter().filter(|h| h.trashed.is_none()).map(|h| h.id).collect();
+    for (id, tag) in all.iter().zip(["čekić", "zidar", "đak"]) { p.rt.state.add_tag(*id, tag) }
+    let s = &p.rt.state;
+    let found = |w: &str| s.find_tags(w).into_iter().map(|t| t.0).collect::<Vec<_>>();
+    assert_eq!((found("cekic"), found("#ČEKIC"), found("čekić"), found("dak")), (vec!["čekić".into()], vec!["čekić".into()], vec!["čekić".into()], vec!["đak".to_owned()]));
+    assert!(s.tag_hints(*all.last().unwrap(), "ceki").contains(&"čekić".into()));
+    // And in order of the alphabet, not after Z.
+    p.click("all-tags");
+    p.click("tags-az");
+    p.frames(2);
+    let said: Vec<String> = p.rt.elements().into_iter().filter_map(|e| e.text.map(|t| t.to_string())).collect();
+    let at = |t: &str| said.iter().rposition(|x| x.trim_start_matches('#') == t).unwrap_or_else(|| panic!("no {t} in {said:?}"));
+    assert!(at("čekić") < at("đak") && at("đak") < at("zidar"), "{said:?}");
+}
+
 #[test]
 fn a_tag_shows_its_notes_and_a_new_note_gets_it() {
     let mut p = sample_page();

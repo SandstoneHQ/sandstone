@@ -183,7 +183,7 @@ fn found<'a>(s: &'a App, x: &Share, of: &Thing) -> (Vec<&'a Person>, Option<&'a 
     }
     let mut all: Vec<&Person> = s.everybody().filter(|p| !s.is_me(p.id) && (words::fold(&p.name).contains(&typed) || words::fold(&p.email).contains(&typed))).collect();
     // The entry that says the address, which only those in a space with them see.
-    all.sort_by_key(|p| (p.name.to_lowercase(), p.id, p.email.is_empty()));
+    all.sort_by_cached_key(|p| (words::fold(&p.name), p.id, p.email.is_empty()));
     all.dedup_by_key(|p| p.id);
     let in_ = |p: &Person| s.shared(of.space).is_some_and(|x| x.people.iter().any(|q| q.id == p.id && q.role != Role::Guest)) || of.id != 0 && s.guests_of(of.id, of.space, of.folder).any(|g| g.0.id == p.id);
     let has = all.iter().copied().find(|p| in_(p));
@@ -473,7 +473,7 @@ fn others(s: &App, x: &Share, id: u64, t: Theme) -> Option<El> {
     let around = s.shared(s.around(Some(id)))?;
     let inside = s.shared(Some(id))?;
     let mut all: Vec<&Person> = around.people.iter().filter(|p| p.role != Role::Guest && !inside.people.iter().any(|q| q.id == p.id) && !x.sent.iter().any(|i| i.email == p.email)).collect();
-    all.sort_by_key(|p| p.name.to_lowercase());
+    all.sort_by_cached_key(|p| words::fold(&p.name));
     let head = |w: String| el().w_full().pt(18.0).pb(4.0).child(text(w).font(theme::UI_LABEL).color(t.soft).w_full().truncate());
     if all.is_empty() {
         let alone = around.people.iter().filter(|p| p.role != Role::Guest).count() < 2;
@@ -606,7 +606,7 @@ fn who(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
     let small = |w: &str| text(w.to_owned()).font(theme::UI_SMALL).color(t.soft).pr(6.0);
     if let What::Space(id) = x.what {
         let mut members: Vec<&Person> = space.people.iter().filter(|p| p.role != Role::Guest).collect();
-        members.sort_by_key(|p| (!s.is_me(p.id), p.role != Role::Owner, p.name.to_lowercase()));
+        members.sort_by_cached_key(|p| (!s.is_me(p.id), p.role != Role::Owner, words::fold(&p.name)));
         for p in members {
             let (who, on) = (p.id, x.open == Some(p.id));
             let name = if s.is_me(p.id) { format!("{} (you)", p.name) } else { p.name.clone() };

@@ -30,7 +30,7 @@ ROW = re.compile(r"^\| ([A-Z]+-\d+) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|$")
 GROUPS = {
     "vim motion": "VIM KEY WRITE", "seek": "FIND VIM", "way": "WAY KEY PH PROJ", "find words": "FIND", "tags when": "TAG FIND", "links": "LINK FIND",
     "peek": "POP WAY", "pictures": "PIC FILE VIM", "files see read office old rtf xml pages": "FILE PIC BRING", "tables": "TABLE VIM MOVE", "code": "FORMAT WRITE", "carry": "MOVE", "past": "PAST",
-    "web": "READ", "trash": "TRASH LIB", "spaces shelf sections side": "SPACE FOLD SEC LIB", "quick": "QUICK", "update": "UPD", "edges": "EDGE",
+    "web": "READ", "trash back undo": "TRASH LIB", "spaces shelf sections side": "SPACE FOLD SEC LIB", "quick": "QUICK", "update": "UPD", "edges": "EDGE",
     "themes theme looks": "LOOK DRAW", "shortcuts keys walk": "KEY VIM", "drag tray fingers": "FOLD MOVE LIB PH TASK", "plan planned plans": "TASK KAN AG OUT SY PH REM", "remind reminders later kotlin": "REM TASK", "starter starters": "NEXT", "project projects": "PROJ", "template templates": "TPL NEXT PROJ", "who vcf": "WHO LINK TASK", "bring html md evernote apple zip view export": "BRING OUT HELLO",
     "ics outside ours connect calendars event events": "CAL SAVE", "times": "CAL REM OUT BRING AG SY",
     "mod shop kanban calendar tasks table stage inset": "APP KAN CAL TASK ROWS CV NB",

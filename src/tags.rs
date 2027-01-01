@@ -11,6 +11,7 @@ use crate::over::{self, Over};
 use crate::side::thousands;
 use crate::store::{Head, Write};
 use crate::theme::{self, Theme};
+use crate::words::fold;
 use crate::{icons, ui};
 
 /// A tag as it is kept: small letters, no `#`, and `-` where there were spaces.
@@ -80,12 +81,12 @@ impl App {
         out
     }
 
-    /// Tags with `word` in them: those that begin with it first, then the most used.
+    /// Tags with `word` in them, also without its accents: those that begin with it first, then the most used.
     pub fn find_tags(&self, word: &str) -> Vec<(String, usize)> {
-        let w = name(word);
-        let mut out: Vec<(String, usize)> = self.tags.iter().filter(|t| t.0.contains(&w)).cloned().collect();
-        out.sort_by_key(|t| std::cmp::Reverse((t.0.starts_with(&w), t.1)));
-        out
+        let w = fold(&name(word));
+        let mut out: Vec<(bool, (String, usize))> = self.tags.iter().filter_map(|t| { let n = fold(&t.0); n.contains(&w).then(|| (n.starts_with(&w), t.clone())) }).collect();
+        out.sort_by_key(|t| std::cmp::Reverse((t.0, t.1.1)));
+        out.into_iter().map(|t| t.1).collect()
     }
 
     /// Tags to offer for note `id` while `word` is typed: at first those used last.
@@ -194,7 +195,7 @@ fn listed(s: &App, w: &Tags) -> Vec<(String, usize)> {
     let mut all = s.find_tags(&w.edit.text);
     if name(&w.edit.text).is_empty() {
         if w.a_to_z {
-            all.sort();
+            all.sort_by_cached_key(|t| (fold(&t.0), t.0.clone()));
         }
         all.sort_by_key(|t| !s.pins.contains(&t.0));
     }

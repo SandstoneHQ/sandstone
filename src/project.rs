@@ -222,7 +222,7 @@ pub(crate) fn facts_of(s: &App, folder: u64, seen: impl Fn(&Head) -> bool) -> Fa
     late.sort_by_key(|x| (x.0, match x.1 { Thing::Note(id) => (0, id), Thing::Task(i) => (1, i as u64) }));
     out.late = late.into_iter().map(|x| x.1).collect();
     out.waits = waits.into_iter().map(|(who, v)| (who, sorted(v))).collect();
-    out.waits.sort_by_cached_key(|(who, _)| (!s.is_me(*who), s.called(*who).to_lowercase(), *who));
+    out.waits.sort_by_cached_key(|(who, _)| (!s.is_me(*who), crate::words::fold(&s.called(*who)), *who));
     // What is in the calendar says more about when it ends than a task does.
     let ahead = dates.iter().map(|d| d.0).filter(|d| *d >= today).max();
     out.end = ahead.or(last.filter(|d| *d >= today)).or(dates.iter().map(|d| d.0).max()).or(last);

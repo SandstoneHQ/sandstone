@@ -151,6 +151,8 @@ pub struct App {
     /// Whether the window has the keyboard, as last drawn.
     pub focused: Cell<bool>,
     pub toast: Option<Toast>,
+    /// What can be undone after its message is gone.
+    pub back: crate::back::Back,
     /// When it last looked, for `now`.
     pub(crate) looked: f64,
     /// Somebody tried to change what they may only read.
@@ -377,6 +379,7 @@ impl App {
             sync,
             focused: Cell::new(true),
             toast: None,
+            back: Default::default(),
             looked: 0.0,
             refused: false,
             find: None,
@@ -688,6 +691,7 @@ impl App {
         }
         // The Undo in a message is for the change it tells of, not for one made since.
         self.toast.take_if(|t| matches!(t.undo, Some(crate::library::Undo::Words)));
+        self.back.wrote = true;
         seek::again(self);
         let now = tx.clock();
         let first = self.unsaved.map_or(now, |u| u.0);
@@ -781,7 +785,7 @@ impl App {
         }
         if let Some(t) = &self.toast {
             if clock + 1e-4 >= t.until {
-                self.toast = None;
+                crate::back::put_by(self);
                 shown = true;
             } else {
                 tx.wake_at(t.until);

@@ -362,6 +362,21 @@ fn studio() -> Page {
     p
 }
 
+/// Čeda was after Zoran.
+#[test]
+fn people_are_in_order_of_the_alphabet_with_their_accents() {
+    let mut p = studio();
+    let me = p.rt.state.sync.me.as_mut().unwrap();
+    let space = me.spaces[1].id as u64;
+    let others: Vec<&mut _> = me.spaces[1].people.iter_mut().filter(|x| x.id != 1).collect();
+    assert!(others.len() >= 3);
+    for (x, name) in others.into_iter().zip(["Zoran", "Čeda", "Dragan"]) { x.name = name.into() }
+    let s = &p.rt.state;
+    let all: Vec<String> = sandstone::given::in_space(s, Some(space)).into_iter().map(|id| s.called(id)).collect();
+    let at = |n: &str| all.iter().position(|x| x == n).unwrap_or_else(|| panic!("no {n} in {all:?}"));
+    assert!(at("Čeda") < at("Dragan") && at("Dragan") < at("Zoran"), "{all:?}");
+}
+
 #[test]
 fn a_task_is_given_to_somebody() {
     let mut p = studio();

@@ -31,7 +31,7 @@ pub fn could(s: &App, h: &Head) -> Vec<i64> {
     all.extend(s.guests_of(h.id, h.space, h.folder).map(|g| g.0.id));
     // A guest isn't told who else is, and is one of them.
     all.extend(s.me().filter(|m| !m.is_agent()).map(|m| m.id));
-    all.sort_by_key(|p| (!s.is_me(*p), s.called(*p).to_lowercase(), *p));
+    all.sort_by_cached_key(|p| (!s.is_me(*p), crate::words::fold(&s.called(*p)), *p));
     all.dedup();
     all
 }
@@ -40,7 +40,7 @@ pub fn could(s: &App, h: &Head) -> Vec<i64> {
 pub fn in_space(s: &App, space: crate::spaces::Id) -> Vec<i64> {
     let Some(x) = s.shared(space) else { return Vec::new() };
     let mut all: Vec<i64> = x.people.iter().filter(|p| p.role != Role::Guest).map(|p| p.id).collect();
-    all.sort_by_key(|p| (!s.is_me(*p), s.called(*p).to_lowercase(), *p));
+    all.sort_by_cached_key(|p| (!s.is_me(*p), crate::words::fold(&s.called(*p)), *p));
     all
 }
 

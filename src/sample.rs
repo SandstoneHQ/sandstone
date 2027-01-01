@@ -1758,7 +1758,7 @@ pub const SCENES: &[Scene] = &[
     ("light-recipes", |s| { light(s); s.go(Scope::Folder(6)) }),
     ("light-toast", |s| {
         light(s);
-        s.toast = Some(crate::library::Toast { words: "Moved to Trash".into(), undo: Some(crate::library::Undo::notes(vec![s.notes[1].clone()])), until: 60.0 });
+        s.toast = Some(crate::library::Toast { words: "Moved to Trash".into(), undo: Some(crate::library::Undo::notes(vec![s.notes[1].clone()])), until: 60.0, seen: None });
     }),
     ("light-find", |s| { light(s); search(s, "facade") }),
     ("dark-find", |s| { dark(s); search(s, "facade") }),

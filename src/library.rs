@@ -44,6 +44,8 @@ pub struct Toast {
     pub words: String,
     pub undo: Option<Undo>,
     pub until: f64,
+    /// What that changed, as it is now, when it can be undone later too.
+    pub seen: Option<Vec<crate::back::Seen>>,
 }
 
 pub enum Undo {
@@ -387,7 +389,10 @@ impl App {
     pub(crate) fn say_for(&mut self, words: impl Into<String>, undo: Option<Undo>, seconds: f64, tx: &mut Tx) {
         let until = self.now(tx) + seconds;
         let (words, undo) = if std::mem::take(&mut self.refused) { (crate::locks::SAYS.into(), None) } else { (words.into(), undo) };
-        self.toast = Some(Toast { words, undo, until });
+        crate::back::put_by(self);
+        let seen = undo.as_ref().and_then(|u| crate::back::look(self, u));
+        if undo.is_some() { self.back.wrote = false }
+        self.toast = Some(Toast { words, undo, until, seen });
         tx.wake_at(until);
     }
 
@@ -447,7 +452,7 @@ impl App {
             }
             Some(Undo::All(all)) => {
                 for u in all.into_iter().rev() {
-                    self.toast = Some(Toast { words: String::new(), undo: Some(u), until: 0.0 });
+                    self.toast = Some(Toast { words: String::new(), undo: Some(u), until: 0.0, seen: None });
                     self.undo_toast(tx);
                 }
             }
