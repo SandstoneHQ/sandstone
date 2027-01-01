@@ -19,6 +19,7 @@ use rune_update::transport::UreqTransport;
 use rune_update::trust::{SignatureMode, TrustPolicy};
 
 use crate::app::App;
+use crate::store::home;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const ID: &str = "com.usesandstone.Sandstone";
@@ -54,14 +55,11 @@ impl Back {
     }
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
-}
-
 fn folder() -> PathBuf {
     if cfg!(target_os = "macos") {
         return home().join("Library/Caches").join(ID).join("Updates");
     }
+    if cfg!(windows) { return crate::store::local().join("Sandstone").join("Updates") }
     std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".cache")).join("sandstone/updates")
 }
 
@@ -104,7 +102,15 @@ fn platform() -> Option<Arc<dyn Platform>> {
         use rune_update::linux::Linux;
         Linux::with_engine(&exe, linux(), engine, hooks).map(|p| Arc::new(p) as Arc<dyn Platform>)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        use rune_update::windows::{WindowsOptions, WindowsPlatform};
+        // The installer writes this. Without it somebody only unpacked the program or built it, and it is left alone.
+        if !exe.with_file_name(rune_update::win_install::RECEIPT).is_file() { return None }
+        let options = WindowsOptions { product: Some(product()), ..WindowsOptions::default() };
+        WindowsPlatform::with_engine(&exe, engine, Some(hooks), options).map(|p| p as Arc<dyn Platform>)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = (exe, engine, hooks);
         None
@@ -116,6 +122,18 @@ fn linux() -> rune_update::linux::LinuxUpdateConfig {
     let mut c = rune_update::linux::LinuxUpdateConfig::from_updater(&config());
     c.extra_share_files = vec!["licences/LICENSE".into(), "licences/licences.txt".into()];
     c
+}
+
+/// What Windows knows it by: in the Start menu, in the list of apps, and when it is removed. Taking it off the computer
+/// never takes the notes with it.
+#[cfg(windows)]
+fn product() -> rune_update::win_install::ProductSpec {
+    rune_update::win_install::ProductSpec::new("Sandstone", ID, "sandstone.exe", VERSION)
+        .with_app_artifact("sandstone", "desktop")
+        .with_scheme("")
+        .with_publisher("UpTech doo")
+        .with_homepage("https://usesandstone.com")
+        .with_protected_data_dirs(vec![crate::store::local().join("Sandstone")])
 }
 
 /// Whoever put it in the menu of Linux, or a new version in place, wrote that it is for developers. It is for everybody,
@@ -143,11 +161,14 @@ pub fn in_menu() {
     }
 }
 
-/// The same program puts a new version in place, started by the old one with its own arguments. This never returns then.
+/// The same program puts a new version in place, started by the old one with its own arguments. On Windows it also is
+/// its own installer. This never returns then.
 pub fn finish_if_asked() {
     let host = ApplyHostConfig::new(|| Some(folder()));
     #[cfg(target_os = "linux")]
     let host = host.with_linux(linux);
+    #[cfg(windows)]
+    let host = host.with_windows(|| rune_update::windows::supervisor::SupervisorConfig { product: Some(product()), ..Default::default() });
     run_if_asked_with(host);
 }
 

@@ -9,6 +9,7 @@ pub mod client;
 pub mod far;
 pub mod key;
 pub mod mcp;
+pub mod near;
 pub mod ops;
 pub mod setup;
 pub mod view;
@@ -245,7 +246,7 @@ impl Agents {
         Agents {
             plugs: Default::default(),
             all, others: Vec::new(), telling: HashSet::new(), changed: HashSet::new(), client: None, paused, tab: Tab::Who, asks: Vec::new(), did, busy: None, counted: HashSet::new(),
-            home: std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from), door, jobs, line: None, trouble: None,
+            home: Some(crate::store::home()).filter(|h| h.is_absolute()), door, jobs, line: None, trouble: None,
         }
     }
 

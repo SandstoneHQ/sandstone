@@ -29,6 +29,15 @@ pub fn from_all(seeds: &[u64], play: fn(u64)) {
     });
 }
 
+/// Takes a folder of a test away. The thread that writes the notes can still be closing them, and Windows lets nobody take away a file that is open.
+pub fn gone(dir: &std::path::Path) {
+    for _ in 0..50 {
+        if std::fs::remove_dir_all(dir).is_ok() { return }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 pub struct Page {
     pub rt: Runtime<App>,
     pub clip: MemoryClipboard,

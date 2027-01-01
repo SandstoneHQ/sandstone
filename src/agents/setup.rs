@@ -28,7 +28,7 @@ pub struct Place {
 
 /// The files that this agent reads.
 pub fn places(id: &str, home: &Path) -> Vec<Place> {
-    let real = std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == home);
+    let real = crate::store::home() == home;
     let moved = |key: &str, usual: &str| std::env::var_os(key).filter(|d| real && !d.is_empty()).map_or_else(|| home.join(usual), PathBuf::from);
     let json = |file: PathBuf, kind: bool, tools: bool| Place { file, kind: Kind::Json { kind, tools } };
     match id {

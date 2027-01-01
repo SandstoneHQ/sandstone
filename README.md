@@ -12,7 +12,7 @@ curl -fsSL https://usesandstone.com/install.sh | sh
 ```
 
 <p align="center">
-  Paste it into your terminal. Free and open source, for Mac and Linux
+  Paste it into your terminal. Free and open source, for Mac and Linux. On Windows, <a href="https://usesandstone.com/download/windows">download the installer</a>
 </p>
 
 <p align="center">
@@ -123,7 +123,7 @@ One bill, $5 for each person, and guests are free. Say who can read, comment or 
 | | Sandstone | Notion | Evernote | Obsidian |
 |---|---|---|---|---|
 | **For free** | Everything, on your computer | Files up to 5 MB, 7 days of history | 50 notes on one device | Everything, on your computer |
-| **With sync, by the month** | **$5**, on Mac and Linux | $12 | $14.99 | $5 |
+| **With sync, by the month** | **$5**, on Mac, Windows and Linux | $12 | $14.99 | $5 |
 | **With the internet off** | All of it works | Pages you downloaded before | Works on a computer | All of it works |
 | **Boards** | Yes | Yes | We found none | Yes |
 | **Whiteboard** | 2,700 shapes, icons and logos, and text that turns into a drawing | We found none | We found none | Cards and arrows |

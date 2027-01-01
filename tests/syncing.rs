@@ -182,6 +182,7 @@ fn pictures_come_too() {
 }
 
 /// The words are out long before the picture. Until it has arrived too, nothing says that all is in sync.
+#[cfg(unix)]
 #[test]
 fn it_says_so_while_a_picture_is_on_its_way() {
     use std::os::unix::fs::PermissionsExt;

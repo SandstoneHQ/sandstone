@@ -337,8 +337,9 @@ fn search_finds_opens_and_creates() {
     assert!(p.rt.state.find.is_none());
     assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Talk at the school");
     p.ctrl('k');
-    p.typed("A thought").key(Key::Up);
+    p.typed("A thought");
     settle(&mut p);
+    p.key(Key::Up);
     p.key(Key::Enter);
     p.frames(3);
     assert_eq!(p.rt.state.doc.title(), "A thought");

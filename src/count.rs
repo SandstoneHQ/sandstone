@@ -35,7 +35,9 @@ const DAY: i64 = 86_400;
 const AWAY: f64 = 180.0;
 const WRITE: f64 = 120.0;
 
-pub const SYSTEM: &str = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "android") { "android" } else { "linux" };
+pub const SYSTEM: &str = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "android") { "android" } else if cfg!(windows) { "windows" } else { "linux" };
+/// The same, as people write it.
+pub const SYSTEM_NAME: &str = if cfg!(target_os = "macos") { "macOS" } else if cfg!(target_os = "android") { "Android" } else if cfg!(windows) { "Windows" } else { "Linux" };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Said {
@@ -435,8 +437,7 @@ pub fn open(s: &mut App, tx: &mut Tx) {
 /// At the bottom of the sidebar, or of the list in a window without one. On a phone it is in the library.
 pub fn notice(s: &App, t: Theme) -> Option<El> {
     if !asks(s) { return None }
-    let here = match SYSTEM { "macos" => "macOS", "android" => "Android", _ => "Linux" };
-    let words = format!("Once a day we get the version, your system ({here}), about how many notes you have, how long you used it and which of our apps you opened. Never what\u{2019}s in your notes, or who you are.");
+    let words = format!("Once a day we get the version, your system ({SYSTEM_NAME}), about how many notes you have, how long you used it and which of our apps you opened. Never what\u{2019}s in your notes, or who you are.");
     let small = |e: El| if t.phone { e } else { e.h(28.0).px(10.0) };
     let b = col().key("count").w_full().px(if t.phone { 16.0 } else { 12.0 }).pt(12.0).pb(10.0).gap(4.0).radius(12.0).fill(t.lift).border(1.0, t.line).role("group").label("We count how it\u{2019}s used")
         .child(text("We count how it\u{2019}s used").font(theme::UI_ON).color(t.ink))

@@ -8,6 +8,7 @@
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -23,6 +24,8 @@ FILES = [
     ("Sandstone-macos.zip", ["macos arm64", "macos x86_64"], ["darwin-aarch64", "darwin-x86_64"]),
     ("Sandstone-linux-x86_64.tar.gz", ["linux x86_64"], []),
     ("Sandstone-linux-x86_64.tar.zst", [], ["linux-x64-zst"]),
+    ("Sandstone-windows-x86_64-setup.exe", ["windows x86_64"], []),
+    ("Sandstone-windows-x86_64.tar.zst", [], ["windows-x64-zst"]),
 ]
 
 
@@ -45,7 +48,7 @@ def built(version, folder):
 
 def signer():
     """Rune's own tool, from the revision the app is built with."""
-    tool = ROOT / "target/tools/bin/rune-update-sign"
+    tool = ROOT / "target/tools/bin" / ("rune-update-sign" + (".exe" if os.name == "nt" else ""))
     if not tool.exists():
         rev = re.search(r'rune-update = .*?rev = "(\w+)"', (ROOT / "Cargo.toml").read_text())[1]
         run("cargo", "install", "--git", "https://github.com/anomalyco/rune", "--rev", rev, "rune-update", "--features", "manifest-sign", "--bin", "rune-update-sign", "--root", ROOT / "target/tools", "--locked")
@@ -87,7 +90,7 @@ def main():
         a, b, c = (int(x) for x in version.split("."))
         run(signer(), "manifest", "--app", "sandstone", "--artifact", "desktop", "--channel", "stable", "--version", version,
             "--sequence", a * 1_000_000 + b * 1_000 + c, *targets, "--key-file", SEED, "--notes-file", notes, "--out", tmp / "latest.json")
-        (tmp / "latest.txt").write_text("".join(lines))
+        (tmp / "latest.txt").write_text("".join(lines), newline="\n")
         # The lists come last, when everything they name is in place.
         put("latest.txt", tmp / "latest.txt")
         put("latest.json", tmp / "latest.json")

@@ -1,0 +1,127 @@
+name: Windows
+# Tests the app on Windows, for every version and for what is tried out on the branch `windows`. Packages has what people download.
+on:
+  push:
+    branches: [windows]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: windows-test-${{ hashFiles('Cargo.lock') }}-
+      - name: It compiles, with all its tests
+        shell: bash
+        run: cargo test --no-run
+      # Windows has one time zone for the whole computer. The tests of tests/clock.rs are about Belgrade, and ask for it with TZ, which only the others know.
+      - name: It is in Belgrade
+        shell: pwsh
+        run: tzutil /s "Central Europe Standard Time"; Get-TimeZone
+      - name: The tests
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --no-fail-fast 2>&1 | tee target/tests.txt | grep -vE '\.\.\. ok$'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests
+          path: target/tests.txt
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+  setup:
+    # For a version Packages does this.
+    if: github.ref_type == 'branch'
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/release
+            target/tools
+          key: windows-setup-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-setup-${{ hashFiles('Cargo.lock') }}-
+      - run: bin/pack-windows
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release-files
+          if-no-files-found: error
+      - name: It installs, opens, answers and goes again
+        timeout-minutes: 15
+        shell: pwsh
+        run: tools/windows-check.ps1 -Setup target/release-files/Sandstone-windows-x86_64-setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: target/pictures
+  update:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/release
+            target/tools
+          key: windows-update-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            windows-update-${{ hashFiles('Cargo.lock') }}-
+            windows-setup-${{ hashFiles('Cargo.lock') }}-
+      - name: Two versions, signed with a key that is only for this test
+        shell: bash
+        run: |
+          rev="$(sed -n 's/^rune = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)"
+          [ -x target/tools/bin/rune-update-sign.exe ] || cargo install --git https://github.com/anomalyco/rune --rev "$rev" rune-update --features manifest-sign --bin rune-update-sign --root target/tools --locked
+          mkdir -p ~/.config/sandstone-release target/two
+          target/tools/bin/rune-update-sign.exe keygen --out "$(cygpath -w ~/.config/sandstone-release/seed)" | sed -n 's/^public_key_hex: //p' | python -c 'import sys; open("assets/update.key", "wb").write(bytes.fromhex(sys.stdin.read().strip()))'
+          [ "$(wc -c < assets/update.key)" = 32 ]
+          # The updater takes nothing that doesn't come over https, except from this computer when it is built like this.
+          mkdir -p .cargo; printf '[profile.release.package.rune-update]\ndebug-assertions = true\n' >> .cargo/config.toml
+          was="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          bin/pack-windows; mv target/release-files target/two/old
+          sed -i "0,/^version = \"$was\"/s//version = \"9.0.1\"/" Cargo.toml
+          cargo metadata --format-version 1 > /dev/null
+          bin/pack-windows; mv target/release-files target/two/new
+          echo "For the test" > docs/releases/9.0.1.md
+      - name: It changes over
+        timeout-minutes: 15
+        shell: pwsh
+        run: tools/windows-update.ps1 -Old target/two/old -New target/two/new
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-pictures
+          path: target/pictures

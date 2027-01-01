@@ -1351,7 +1351,7 @@ fn the_kit_and_the_examples_pass_their_own() {
 fn what_is_built_in_is_what_the_source_says() {
     let app = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let made = std::fs::read_to_string(app.join("assets/plugins/made-from")).unwrap();
-    let now = std::process::Command::new(app.join("kit/build")).arg("sums").output().unwrap();
+    let now = std::process::Command::new("sh").current_dir(&app).args(["kit/build", "sums"]).output().unwrap();
     assert_eq!(made, String::from_utf8(now.stdout).unwrap(), "run kit/build");
 }
 

@@ -10,7 +10,7 @@ use rune::{El, FileDialogOptions, ImageLimits, Key, SurfaceFit, TextEdit, Tx, co
 use rune_json::{Value, json};
 
 use crate::app::App;
-use crate::count::{SYSTEM, alone};
+use crate::count::{SYSTEM, SYSTEM_NAME, alone};
 use crate::doc::new_id;
 use crate::over::{self, Over};
 use crate::store::{Hand, Store};
@@ -279,7 +279,6 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> El {
     let email = text_input(&me.email, theme::UI).key("tell-email").grow(1.0).min_w(0.0).h_full().align_y(rune::Align::Center).color(t.ink).single_line().caret(t.accent, t.selection)
         .placeholder("Your email, if you want an answer", t.soft).label("Your email, if you want an answer").input_mode(rune::InputMode::Email)
         .on_edit(|s: &mut App| &mut s.tell.email).on_input_change(|s: &mut App, _| s.tell.wrong = None).on_submit(send);
-    let here = match SYSTEM { "macos" => "macOS", "android" => "Android", _ => "Linux" };
     let empty = me.words.text.trim().is_empty();
     let go = ui::primary(t, "tell-go", if busy { "Sending" } else { "Send" }).w_full().h(t.tall(40.0)).opacity(if busy || empty || me.reading { 0.5 } else { 1.0 }).on_press(send);
     let go = if t.phone { go } else { go.help("Send").help_keys(crate::keys::caps("mod+enter")) };
@@ -289,7 +288,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> El {
         .child(kind).child(words).child(picture).child(ui::boxed(t, None, me.email.focused, email))
         .children(bad.then(|| row().w_full().gap(8.0).items_center().role("alert").child(icon(&icons::STOP, 15.0).color(t.red)).child(text(me.wrong.clone().unwrap_or_default()).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap())))
         .child(go)
-        .child(ui::small(t, format!("We also get your app version ({}) and system ({here}). Your notes are never sent.", crate::update::VERSION)).w_full().wrap());
+        .child(ui::small(t, format!("We also get your app version ({}) and system ({SYSTEM_NAME}). Your notes are never sent.", crate::update::VERSION)).w_full().wrap());
     ui::window_around(t, win, 460.0, "Feedback", page)
 }
 

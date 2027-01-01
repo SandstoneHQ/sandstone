@@ -96,3 +96,35 @@ jobs:
           name: linux
           path: target/release-files
           if-no-files-found: error
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/release
+            target/tools
+          key: windows-setup-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-setup-${{ hashFiles('Cargo.lock') }}-
+      - run: bin/pack-windows
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release-files
+          if-no-files-found: error
+      - name: It installs, opens, answers and goes again
+        timeout-minutes: 15
+        shell: pwsh
+        run: tools/windows-check.ps1 -Setup target/release-files/Sandstone-windows-x86_64-setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: target/pictures

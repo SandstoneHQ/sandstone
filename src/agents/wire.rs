@@ -1,7 +1,5 @@
-//! How a call gets from `sandstone mcp` to the app that is open: a socket beside the notes that only this person's
-//! programs can reach. One line goes in, one line comes back, and hanging up before that means never mind.
-//!
-//! There is none on Windows yet.
+//! How a call gets from `sandstone mcp` to the app that is open: a way in beside the notes that only this person's
+//! programs can use, see `near.rs`. One line goes in, one line comes back, and hanging up before that means never mind.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,10 +12,8 @@ use rune_json::{Value, json};
 use super::{Door, KNOWN, acts, known};
 use crate::apps::{self, Id};
 
-#[cfg(unix)]
-pub use std::os::unix::net::UnixStream as Stream;
-#[cfg(unix)]
-use std::os::unix::net::UnixListener;
+use super::near::{self, Listener};
+pub use super::near::Stream;
 
 /// So long a line is somebody's mistake.
 const LONGEST: u64 = 16 << 20;
@@ -40,61 +36,40 @@ pub struct Line {
 impl Drop for Line {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if self.file.is_some() && file(&self.path) == self.file {
-            #[cfg(unix)]
-            let _ = Stream::connect(&self.path);
+        if self.file.is_some() && near::which(&self.path) == self.file {
+            let _ = near::connect(&self.path);
             let _ = std::fs::remove_file(&self.path);
         }
     }
 }
 
-#[cfg(unix)]
-fn file(path: &Path) -> Option<u64> {
-    std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(path).ok()?).into()
-}
-
-#[cfg(not(unix))]
-fn file(_: &Path) -> Option<u64> {
-    None
-}
-
-#[cfg(not(unix))]
-impl Line {
-    pub fn start(_: &Path, _: Door) -> Result<Line, String> {
-        Err("Agents can't connect on Windows yet".into())
-    }
-}
-
-#[cfg(unix)]
 impl Line {
     pub fn start(path: &Path, door: Door) -> Result<Line, String> {
-        use std::os::unix::fs::PermissionsExt;
-        // Left there by one that was killed. There is only one app for these notes, so nobody is listening.
-        let _ = std::fs::remove_file(path);
-        let l = UnixListener::bind(path).map_err(|e| format!("Agents can't connect: {e}"))?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        let l = Listener::bind(path).map_err(|e| format!("Agents can't connect: {e}"))?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         std::thread::Builder::new().name("agents".into()).spawn(move || {
             let busy = Arc::new(AtomicUsize::new(0));
-            for c in l.incoming() {
+            loop {
+                let c = l.next();
                 if stopped.load(Ordering::SeqCst) {
                     return;
                 }
                 let Ok(c) = c else { continue };
+                let check = l.check();
                 if busy.load(Ordering::SeqCst) >= MANY {
-                    let _ = say(&c, &no("Sandstone is busy with other calls. Try again in a moment"));
+                    if check(&c) { let _ = say(&c, &no("Sandstone is busy with other calls. Try again in a moment")); }
                     continue;
                 }
                 busy.fetch_add(1, Ordering::SeqCst);
                 let (door, busy) = (door.clone(), busy.clone());
                 let _ = std::thread::Builder::new().name("agent".into()).spawn(move || {
-                    answer(&c, &door);
+                    if check(&c) { answer(&c, &door) }
                     busy.fetch_sub(1, Ordering::SeqCst);
                 });
             }
         }).map_err(|e| e.to_string())?;
-        Ok(Line { path: path.to_owned(), stop, file: file(path) })
+        Ok(Line { path: path.to_owned(), stop, file: near::which(path) })
     }
 }
 
@@ -102,14 +77,12 @@ fn no(why: &str) -> Value {
     json!({ "no": why })
 }
 
-#[cfg(unix)]
 fn say(mut c: &Stream, v: &Value) -> std::io::Result<()> {
     let mut line = rune_json::to_string(v).unwrap_or_default();
     line.push('\n');
     c.write_all(line.as_bytes())
 }
 
-#[cfg(unix)]
 fn hear(c: &Stream) -> Option<Value> {
     let mut line = String::new();
     BufReader::new(c.take(LONGEST)).read_line(&mut line).ok()?;
@@ -125,7 +98,6 @@ pub fn who(said: Option<&str>, client: &str) -> (String, String) {
 }
 
 /// Whether the other end hung up. It must have nothing more to say.
-#[cfg(unix)]
 pub(super) fn gone(c: &Stream) -> bool {
     let _ = c.set_nonblocking(true);
     let there = matches!((&mut { c }).read(&mut [0u8; 1]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock);
@@ -133,7 +105,6 @@ pub(super) fn gone(c: &Stream) -> bool {
     !there
 }
 
-#[cfg(unix)]
 fn answer(c: &Stream, door: &Door) {
     let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
     let Some(v) = hear(c) else { return };
@@ -172,10 +143,9 @@ pub enum Start {
 }
 
 /// The app these notes are in, which is started if it isn't open.
-#[cfg(unix)]
 pub fn reach(db: &Path, start: Start) -> Result<Stream, String> {
     let at = path(db);
-    if let Ok(c) = Stream::connect(&at) {
+    if let Ok(c) = near::connect(&at) {
         return Ok(c);
     }
     let closed = if start == Start::Client { "Sandstone could not start on this machine. `sandstone serve` says why" } else { "Sandstone isn't open. Ask the person to open it, and try again" };
@@ -183,21 +153,14 @@ pub fn reach(db: &Path, start: Start) -> Result<Stream, String> {
         return Err(closed.into());
     }
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut run = std::process::Command::new(program);
-    if start == Start::Client {
-        run.args(["serve", "--idle"]);
-    }
-    run.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    // It stays when the agent goes.
-    std::os::unix::process::CommandExt::process_group(&mut run, 0);
-    let mut app = run.spawn().map_err(|_| closed)?;
+    let mut app = near::start(&program, start == Start::Client).map_err(|_| closed)?;
     let since = Instant::now();
     while since.elapsed() < Duration::from_secs(20) {
         std::thread::sleep(Duration::from_millis(80));
-        if let Ok(c) = Stream::connect(&at) {
+        if let Ok(c) = near::connect(&at) {
             return Ok(c);
         }
-        if matches!(app.try_wait(), Ok(Some(e)) if !e.success()) {
+        if app.as_mut().is_some_and(|a| matches!(a.try_wait(), Ok(Some(e)) if !e.success())) {
             break;
         }
     }
@@ -205,13 +168,11 @@ pub fn reach(db: &Path, start: Start) -> Result<Stream, String> {
 }
 
 /// Sends a call. What is given back is waited on by [`wait`].
-#[cfg(unix)]
 pub fn send(c: &Stream, agent: Option<&str>, client: &str, tool: &str, args: &Value) -> Result<(), String> {
     say(c, &json!({ "call": tool, "agent": agent.map_or(Value::Null, Value::from), "client": client, "args": args })).map_err(|_| super::CLOSING.into())
 }
 
 /// The answer, with `still` called each time so much time went by without one.
-#[cfg(unix)]
 pub fn wait(c: &Stream, every: Duration, mut still: impl FnMut()) -> Result<String, String> {
     let _ = c.set_read_timeout(Some(every));
     let mut line = Vec::new();
@@ -239,8 +200,7 @@ pub fn have(db: &Path) -> Vec<Id> {
     if super::client::key().is_some() {
         return apps::ALL.iter().map(|a| a.id).collect();
     }
-    #[cfg(unix)]
-    if let Ok(c) = Stream::connect(path(db)) {
+        if let Ok(c) = near::connect(&path(db)) {
         let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
         if say(&c, &json!({ "ask": "apps" })).is_ok()
             && let Some(v) = hear(&c)

@@ -180,6 +180,9 @@ fn a_notice_that_was_seen_counts_from_the_next_start() {
     let mut p = home.open(&site, MONDAY + 60);
     p.wait(6.0);
     look(&mut p);
+    // It is written beside the window, which doesn't wait for it.
+    let end = Instant::now() + Duration::from_secs(30);
+    while home.kept("count").is_empty() && Instant::now() < end { std::thread::sleep(Duration::from_millis(5)) }
     assert_eq!((site.many(), home.kept("count").as_str()), (0, "seen 2"), "four seconds are too short, and this start it is only seen");
     drop(p);
     let mut p = home.open(&site, MONDAY + 120);

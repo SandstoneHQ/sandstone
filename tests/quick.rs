@@ -77,7 +77,7 @@ fn closing_the_app_makes_a_note() {
     let s = App::new(Box::new(Sqlite::open(&at).unwrap()));
     assert_eq!(s.notes.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Buy basil"]);
     drop(s);
-    let _ = std::fs::remove_dir_all(&dir);
+    common::gone(&dir);
 }
 
 #[test]

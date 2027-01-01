@@ -1,5 +1,5 @@
 //! Keys and sign-ins for services. They are in the secure storage of this device: the Keychain, the Keystore of a phone
-//! or the keyring of the desktop. They are in no note and never go to our server in a way it could read.
+//! the Credential Manager of Windows or the keyring of the desktop. They are in no note and never go to our server in a way it could read.
 //!
 //! All of this waits for the system, so it is only called away from the window.
 

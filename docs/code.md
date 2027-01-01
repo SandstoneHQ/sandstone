@@ -139,7 +139,7 @@ server has it, and goes on without a connection. The server checks every change 
 | `key.rs` | the window with the key |
 
 What is off is answered as if it isn't there. Sharing, publishing, paying and deleting for good are not actions at all.
-There is no socket on Windows yet.
+Windows has no socket that Rust can use, so there `near.rs` opens a port that only the same computer reaches, with a secret in a file beside the notes that both ends have to know.
 
 ## Keys
 

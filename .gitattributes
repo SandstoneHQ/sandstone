@@ -1,2 +1,8 @@
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+*.otf binary
+*.key binary
+*.notes binary
 # The layout of the sync server, which is closed. Not in the public repository, where the tests that need it skip themselves.
 server.sql export-ignore

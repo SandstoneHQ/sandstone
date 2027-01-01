@@ -83,8 +83,8 @@ fn split(name: &str) -> (&str, End) {
 fn full(name: &str, end: End) -> String {
     let clean: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).take(120).collect();
     let clean = clean.trim_matches(|c: char| c == '.' || c.is_whitespace());
-    let clean = if clean.is_empty() { "File" } else { clean };
-    if end.as_str().is_empty() { clean.into() } else { format!("{clean}.{}", end.as_str()) }
+    let clean = if clean.is_empty() { "File".into() } else if crate::export::reserved(clean) { format!("{clean} file") } else { clean.to_owned() };
+    if end.as_str().is_empty() { clean } else { format!("{clean}.{}", end.as_str()) }
 }
 
 pub fn size(n: u64) -> String {
@@ -326,6 +326,8 @@ mod tests {
             assert!(f.ends_with(".pdf") && !f.starts_with('.') && !f.contains(['/', '\\', ':', '\n']), "{f}");
         }
         assert_eq!(full("../..", End::default()), "-");
+        // Windows has these for printers and the like.
+        assert_eq!([full("CON", pdf), full("lpt1", End::default()), full("Console", pdf)], ["CON file.pdf", "lpt1 file", "Console.pdf"]);
         assert!(End::new("pd/f").is_none() && End::new("averyveryend").is_none());
     }
 

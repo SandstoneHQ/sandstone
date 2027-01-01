@@ -565,7 +565,7 @@ fn it_is_all_there_the_next_time() {
     let read = ok(&mut p, "notes_read", json!({"notes": ["Kept"]}));
     assert!(read.ends_with("\n\nOne."), "{read}");
     drop(p);
-    let _ = std::fs::remove_dir_all(&dir);
+    common::gone(&dir);
 }
 
 #[cfg(unix)]
@@ -638,7 +638,7 @@ mod wire {
             serves.join().unwrap();
             drop(p);
             assert!(!wire::path(&dir.join("notes.db")).exists(), "the socket goes with the app");
-            let _ = std::fs::remove_dir_all(&dir);
+            common::gone(&dir);
         }
     }
 
@@ -746,7 +746,7 @@ fn connecting_adds_an_entry_and_disconnecting_takes_it_out() {
     p.click("connect-go");
     assert!(p.rt.state.over.is_some() && p.rt.state.agents.get("cursor").is_none());
     assert_eq!(std::fs::read_to_string(home.join(".cursor/mcp.json")).unwrap(), "[oops");
-    let _ = std::fs::remove_dir_all(&home);
+    common::gone(&home);
 }
 
 #[test]

@@ -1,3 +1,6 @@
+// Without this Windows opens a black window behind it. While it is being worked on, that window shows what goes wrong.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(target_os = "macos")]
 use sandstone::app::LIGHTS;
 use sandstone::app::{App, whole};
@@ -39,6 +42,12 @@ fn main() {
         // An agent started this one, to talk to the one with the window.
         return agents::mcp::main(std::env::args().nth(2));
     }
+    #[cfg(windows)]
+    {
+        use agents::{near, wire};
+        if near::is_client() { std::process::exit(agents::client::main(true, false)) }
+        if std::env::args().nth(1).as_deref() == Some(near::AWAY) { return near::away(&wire::path(&store::default_path())) }
+    }
     if std::env::args().nth(1).as_deref() == Some("serve") {
         std::process::exit(agents::client::main(std::env::args().any(|a| a == "--idle"), std::env::args().any(|a| a == "--clean")));
     }
@@ -50,6 +59,14 @@ fn main() {
     }
     // What the desktop knows the window by: its icon, its place in the dock, its rules.
     rune::set_app_id(update::ID);
+    // In the title bar and the taskbar, from the program itself. The first one in there is ours, from `build.rs`.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
+    // And Windows the reminders.
+    #[cfg(windows)]
+    if let Err(e) = rune_notify::register(&rune_notify::Identity::new(update::ID, "Sandstone")) {
+        eprintln!("sandstone: reminders may not show: {e}");
+    }
     // Pictures and scripts show sample notes, and must never open or change someone's own.
     let headless = std::env::args().any(|a| matches!(a.as_str(), "--snap" | "--script" | "--tree" | "--scene" | "--sample"));
     // A second copy would write over what the first one knows. It says what it was asked for and goes.
@@ -71,6 +88,15 @@ fn main() {
         if let Some(file) = plug::cli::asked(launch.args(), launch.cwd()) { s.plugs.opens = Some(file) }
         tx.focus_window("main")
     }).single_instance_dbus(std::env::var_os("SANDSTONE_DB").is_none()).standard_menus();
+    // Windows opens a window wherever it likes and as large as it is asked for, also when the screen is smaller. It opens in the middle, and
+    // asking for its size once more makes it as small as the screen needs.
+    #[cfg(windows)]
+    let app = app.centered().on_window_geometry(|_, g, tx| {
+        static FITS: std::sync::Once = std::sync::Once::new();
+        let (w, h) = (g.physical_size.0 as f64 / g.scale_factor, g.physical_size.1 as f64 / g.scale_factor);
+        if !g.maximized && !g.full_screen && w > 0.0 { FITS.call_once(|| tx.resize_window_instant((w as f32, h as f32))) }
+        false
+    });
     #[cfg(target_os = "macos")]
     let app = app.titlebar(rune::Titlebar::new(48.0).traffic_lights(LIGHTS.0, LIGHTS.1));
     // Elsewhere the desktop would ask about these keys the first time, or they would type a letter in other apps.
