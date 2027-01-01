@@ -45,7 +45,7 @@ fn main() {
     #[cfg(windows)]
     {
         use agents::{near, wire};
-        if near::is_client() { std::process::exit(agents::client::main(true)) }
+        if near::is_client() { std::process::exit(agents::client::main(true, false)) }
         if std::env::args().nth(1).as_deref() == Some(near::AWAY) { return near::away(&wire::path(&store::default_path())) }
     }
     if std::env::args().nth(1).as_deref() == Some("serve") {
