@@ -3,11 +3,17 @@
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August",
     "September", "October", "November", "December"];
 
-/// How far from the real time the sample notes are. Nothing else changes it.
+/// How far from the real time the sample notes are. Only they and a test change it.
 static AWAY: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub fn now() -> i64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64) + AWAY.load(std::sync::atomic::Ordering::Relaxed) + ahead()
+}
+
+/// Lets a test live at another moment. Only in a build for testing.
+#[cfg(debug_assertions)]
+pub fn be(at: i64) {
+    pretend(at);
 }
 
 /// So many days ahead with `SANDSTONE_DAYS_AHEAD`, so that the tests can be run on any day of a year. Only in a build for testing.

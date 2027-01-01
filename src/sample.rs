@@ -1195,7 +1195,7 @@ fn tower(s: &App) -> Option<u64> {
 
 /// A picture for the page on the web: a morning in November, in the theme `SANDSTONE_LOOK`.
 fn show(s: &mut App, at: Page, f: impl FnOnce(&mut App)) {
-    when::pretend(1_794_477_300 - crate::store::local_offset());
+    when::pretend(1_794_477_300 - crate::apps::calendar::outside::here(1_794_477_300));
     let look = std::env::var("SANDSTONE_LOOK").unwrap_or_else(|_| "white".into());
     page(s, at);
     s.set_prefs(|p, _| {

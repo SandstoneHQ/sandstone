@@ -853,6 +853,12 @@ fn changed(s: &mut App, id: &str) {
     if s.plugs.get(id).is_some_and(|p| p.run.is_some()) { tell(s, id, None, "changed", &[], 0.0) }
 }
 
+/// Every page that is shown asks again, since today is another day.
+pub fn new_day(s: &mut App) {
+    let ids: HashSet<String> = shown(s).into_iter().map(|x| x.0).collect();
+    for id in ids { changed(s, &id) }
+}
+
 /// Stops it, and says why.
 pub fn end(s: &mut App, id: &str, why: String) {
     if let Some(p) = s.plugs.of(id) {

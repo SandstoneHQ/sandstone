@@ -308,6 +308,11 @@ pub fn back(s: &mut App) {
     }
 }
 
+/// The clock on the wall is another one, so each has another moment.
+pub fn again(s: &mut App, clock: f64) {
+    s.remind.look_at = Some(clock);
+}
+
 /// Asks the system whether it may show something, once.
 pub fn allow(s: &mut App) {
     if s.installed && !std::mem::replace(&mut s.remind.asked, true) {

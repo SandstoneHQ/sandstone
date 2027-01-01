@@ -218,6 +218,7 @@ pub struct App {
     pub copying: Option<Receiver<ClipboardContent>>,
     pub saver: Saver,
     pub offset: i64,
+    pub seen: crate::clock::Seen,
     pub prefs: Prefs,
     /// As they were last written.
     kept_prefs: Prefs,
@@ -414,6 +415,7 @@ impl App {
             copying: None,
             saver,
             offset: crate::store::local_offset(),
+            seen: crate::clock::Seen::now(),
             themes: themes(&prefs),
             kept_prefs: prefs.clone(),
             prefs,
@@ -751,6 +753,7 @@ impl App {
             if clock + 1e-4 >= due { self.save_now() } else { tx.wake_at(due) }
         }
         shown |= self.say_refused(tx);
+        shown |= crate::clock::poll(self, clock, tx);
         crate::project::poll(self, tx);
         crate::who::poll(self);
         apps::canvas::ask(self);

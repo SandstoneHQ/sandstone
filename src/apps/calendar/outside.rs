@@ -327,6 +327,13 @@ pub fn reach(s: &mut App, from: i64, to: i64) {
     if s.apps.outside.read { look(s) }
 }
 
+/// The device is in another time zone, where everything has another hour and some of it another day.
+pub fn moved(s: &mut App) {
+    if !s.apps.outside.read { return }
+    let all: Vec<u64> = s.apps.outside.all.iter().map(|x| x.kept.id).collect();
+    for id in all { count(s, id) }
+}
+
 /// Has the days around the month on the screen worked out.
 fn look(s: &mut App) {
     let today = when::today(s.offset);

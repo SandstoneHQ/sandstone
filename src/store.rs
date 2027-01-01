@@ -1991,11 +1991,9 @@ pub fn default_path() -> PathBuf {
         .unwrap_or_else(|| home.join(".local/share")).join("sandstone/notes.db")
 }
 
-/// Seconds the clock on the wall is ahead of UTC, which the standard library can't say.
+/// Seconds the clock on the wall is ahead of UTC now.
 pub fn local_offset() -> i64 {
-    Connection::open_in_memory()
-        .and_then(|c| c.query_row("SELECT unixepoch('now', 'localtime') - unixepoch('now')", [], |r| r.get(0)))
-        .unwrap_or(0)
+    crate::apps::calendar::outside::here(crate::when::now())
 }
 
 #[cfg(test)]

@@ -449,8 +449,10 @@ fn how_long_and_which_apps_on_the_day_before() {
     p.rt.update(|s, tx| { s.open_app(sandstone::apps::Id::Kanban, tx); s.open_app(sandstone::apps::Id::Calendar, tx); s.open_app(sandstone::apps::Id::Kanban, tx) });
     uses(&mut p, 32);
     // Nobody is there for an hour, and then it is behind other windows.
+    p.rt.state.count.idle = Some(3_600.0);
     p.rt.invalidate();
     p.rt.frame(3_600.0);
+    p.rt.state.count.idle = None;
     front(&mut p, false);
     uses(&mut p, 50);
     drop(p);
