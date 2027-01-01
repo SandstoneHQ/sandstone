@@ -1137,6 +1137,17 @@ fn canvas(s: &mut App, id: u64, f: impl FnOnce(&mut App)) {
 }
 
 /// Canvases in the folders they are about, and one that is in none.
+fn many_inside(s: &mut App) {
+    in_folders(s);
+    for name in ["Invoices", "Contracts", "Site visits", "Photos from the roof", "Suppliers", "Planning office", "Competition entries that we never sent", "Press", "Old drawings", "People"] {
+        s.add_folder(name, Some(1));
+    }
+    let ids: Vec<u64> = s.notes.iter().filter(|h| h.trashed.is_none() && h.folder == Some(2)).map(|h| h.id).skip(2).take(4).collect();
+    for id in ids { s.place(id, |h| h.folder = Some(1)); }
+    s.relist();
+    s.go(Scope::Folder(1));
+}
+
 fn in_folders(s: &mut App) {
     s.add_canvas("Kitchen ideas", None, None);
     s.add_canvas("Stairs and lift", None, Some(2));
@@ -1465,6 +1476,8 @@ pub const SCENES: &[Scene] = &[
     ("dark-kanban", |s| { dark(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(3)) }),
     ("light-folder-inside", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
     ("dark-folder-inside", |s| { dark(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
+    ("light-folder-many", |s| { light(s); page(s, Page::Notes); many_inside(s) }),
+    ("dark-folder-many", |s| { dark(s); page(s, Page::Notes); many_inside(s) }),
     ("light-folder-drawn", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)) }),
     ("dark-folder-drawn", |s| { light(s); dark(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)) }),
     ("light-folder-drawn-inside", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(1)) }),

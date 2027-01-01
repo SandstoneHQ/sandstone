@@ -278,6 +278,7 @@ fn starting_again_with_nothing_left() {
     assert!(c.app().spaces.iter().any(|x| x.name == "Alone") && c.app().spaces.len() == 2, "{:?}", c.app().spaces);
     // Writing goes on between all of them.
     b.p.rt.update(move |s, _| s.open_note(ours));
+    assert!(b.p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     b.p.wait(0.2);
     let (x, y) = b.p.point(1, 5);
     b.p.rt.pointer_down(x, y);
@@ -472,6 +473,7 @@ fn notes_from_before_there_were_keys() {
     assert!(!there(&a, "safe-card") && !there(&b, "safe-card") && a.app().sync.held.strangers.is_empty() && b.app().sync.held.strangers.is_empty());
     let ours = b.app().notes[0].id;
     b.p.rt.update(move |s, _| s.open_note(ours));
+    assert!(b.p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     b.p.wait(0.2);
     let (x, y) = b.p.point(1, 5);
     b.p.rt.pointer_down(x, y);

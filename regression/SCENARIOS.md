@@ -123,7 +123,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 
 | Code | Scenario | Steps | Expected | Checked by |
 |---|---|---|---|---|
-| LIB-01 | Opening a folder | Click a folder that has notes and folders with notes | Its own notes first, pinned ones on top. Then each folder inside it under its own name with how many there are | `library::folders_show_what_is_in_them_and_below` |
+| LIB-01 | Opening a folder | Click a folder that has notes and folders with notes | Each folder inside it is one line at the top, with how many are in it. Then its canvases and only its own notes, pinned ones first and then the newest. No notes of other folders and no “Earlier” | `library::a_folder_shows_only_what_is_in_it` `library::the_folders_in_a_folder_are_lines_over_its_notes` |
 | LIB-02 | New note in a folder | Open a folder, Ctrl N | The note is in that folder | `library::a_new_note_goes_to_the_open_folder` |
 | LIB-03 | New note by mouse | Click the pencil, type | A note is made and saved | `window::mouse_makes_a_note` |
 | LIB-04 | Editing an old note | Type in it | It moves to Today | `library::editing_a_note_brings_it_to_today` |
@@ -169,6 +169,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-44 | Undo the name of a canvas or a space | Rename a canvas and a space, Ctrl Z twice. Then a space that somebody else renamed since | Each has its old name again, the newest first. The name that somebody else gave stays | `undo::names_of_canvases_and_spaces_go_back` |
 | LIB-45 | Undo a new folder | Make a folder, a project and a section, Ctrl Z after each, and once more | It is gone, and pressing again doesn't bring it back | `undo::folders_projects_and_sections_that_were_added_go_again` |
 | LIB-46 | Undo a new folder that is used | Make a folder, a note goes into it, Ctrl Z | The folder and the note in it stay | `undo::a_new_folder_with_something_in_it_stays` |
+| LIB-47 | Many folders in a folder | Open one with 14 folders in it, then Show 4 more folders. Drop a note of the list on one of them | Ten stand over the notes, and then all. The note goes into the folder it was dropped on | `library::the_folders_in_a_folder_are_lines_over_its_notes` |
 
 ## Moving folders
 

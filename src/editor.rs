@@ -143,8 +143,10 @@ fn nothing(s: &App, t: Theme) -> El {
     let spaces = s.shown_spaces();
     let any = s.notes.iter().any(|h| h.trashed.is_none() && spaces.contains(&h.space));
     let here = s.may_add(s.new_space(), s.new_goes_to());
+    let notes = s.rows.iter().any(|r| matches!(r, crate::library::Row::Note(_)));
     // On a phone, and where the list is empty, there is nothing to choose from.
-    let words = match (any, s.rows.is_empty() || t.phone, here) {
+    let words = match (any, !notes || t.phone, here) {
+        (true, true, _) if !t.phone && s.rows.iter().any(|r| matches!(r, crate::library::Row::Folder(..))) => if here { "The notes are in the folders inside this one. Open one of them, or write a new note here." } else { "The notes are in the folders inside this one. Open one of them." },
         (true, false, true) => "Choose one from the list, or write a new one.",
         (true, false, false) => "Choose one from the list.",
         (true, true, true) => "Write a new one, or open one from another folder.",

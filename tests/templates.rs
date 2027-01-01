@@ -252,7 +252,7 @@ fn a_note_is_saved_as_a_template_and_used() {
     // The template says that it is one, and a new note comes from it.
     let t = made.id;
     p.rt.update(move |s, tx| { s.go(Scope::Folder(made.folder.unwrap())); s.read_note(t, tx) });
-    p.frames(3);
+    settle(&mut p);
     p.click("template-use");
     settle(&mut p);
     let s = &p.rt.state;

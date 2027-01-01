@@ -26,6 +26,7 @@ fn listed(p: &Page) -> Vec<String> {
     s.rows.iter().map(|r| match r {
         Row::Head(h) => format!("[{h}]"),
         Row::Folder(f, n) => format!("{{{} {n}}}", s.folder_name(Some(*f))),
+        Row::More(_, n) => format!("{{{n} more}}"),
         Row::Canvas(c) => s.canvas(*c).map_or_else(String::new, |c| format!("canvas {}", c.name)),
         Row::Note(i) => s.notes[*i].title.clone(),
     }).collect()
@@ -40,12 +41,12 @@ fn toast(p: &Page) -> &str {
 }
 
 #[test]
-fn folders_show_what_is_in_them_and_below() {
+fn a_folder_shows_only_what_is_in_it() {
     let mut p = open();
     assert_eq!(listed(&p), ["[Pinned]", "Design brief", "[Today]", "Weekly review", "[Yesterday]", "Talk at the school",
         "[This week]", "Stockholm, three days", "[This month]", "Coffee machine settings", "[Earlier]", "Library books"]);
     p.click("folder1");
-    assert_eq!(listed(&p), ["{Harbour Tower 2}", "Design brief", "Weekly review"], "what is in a folder inside it stands under its name");
+    assert_eq!(listed(&p), ["{Harbour Tower 2}", "{Canal Houses 0}"], "what is in the folder inside it isn't there");
     assert!(!on_screen(&p, "folder5"));
     p.click("fold4");
     assert!(on_screen(&p, "folder5") && p.rt.state.scope == Scope::Folder(1), "the arrow only opens it");
@@ -60,9 +61,12 @@ fn folders_show_what_is_in_them_and_below() {
 fn a_folder_shows_a_note_that_is_in_it() {
     let mut p = open();
     let on_page = |p: &Page| p.rt.state.open.as_ref().map(|h| h.title.clone());
-    let mut press = |p: &mut Page, key: &str| { p.click(key); settle(p) };
-    press(&mut p, "folder1");
+    let press = |p: &mut Page, key: &str| { p.click(key); settle(p) };
+    press(&mut p, "folder2");
     assert_eq!(on_page(&p).as_deref(), Some("Design brief"), "it is in there, so it stays");
+    press(&mut p, "folder1");
+    assert_eq!(on_page(&p), None, "it is only in a folder inside this one");
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|w| w.starts_with("The notes are in the folders inside this one"))));
     press(&mut p, "side-inbox");
     assert_eq!(on_page(&p).as_deref(), Some("Coffee machine settings"));
     press(&mut p, "fold4");
@@ -141,7 +145,7 @@ fn a_new_note_goes_to_the_open_folder() {
     p.click("folder7");
     p.click("new");
     p.typed("Mine");
-    assert_eq!(listed(&p)[..2], ["[Today]", "Mine"]);
+    assert_eq!(listed(&p)[..2], ["Mine", "Talk at the school"]);
     assert_eq!(p.rt.state.open.as_ref().unwrap().folder, Some(7));
     p.click("side-all");
     p.ctrl('n');
@@ -681,4 +685,46 @@ fn a_thousand_notes_go_to_the_trash_at_once() {
     settle(&mut p);
     assert_eq!(p.rt.state.notes.iter().filter(|h| h.trashed.is_some()).count(), 1300);
     assert!(took.as_millis() < 1500, "it took {took:?}");
+}
+
+/// What is in the folders inside it was in one list with its own notes, and nobody could tell which was where.
+#[test]
+fn the_folders_in_a_folder_are_lines_over_its_notes() {
+    let mut p = open();
+    let (folder, note) = (4, |p: &Page, t: &str| p.rt.state.notes.iter().find(|h| h.title == t).unwrap().id);
+    let (a, b) = (note(&p, "Library books"), note(&p, "Coffee machine settings"));
+    for id in [a, b] { p.rt.state.place(id, |h| h.folder = Some(folder)); }
+    p.rt.state.relist();
+    p.click("folder4");
+    settle(&mut p);
+    let head = ["{Travel 1}", "{Recipes 0}", "[Notes]", "Coffee machine settings", "Library books"];
+    assert_eq!(listed(&p), head);
+    // The number over the list is for its own notes, and each line says what it has when it is open.
+    assert_eq!(p.rt.state.listed, 2);
+    p.click("into5");
+    settle(&mut p);
+    assert_eq!((p.rt.state.scope, listed(&p).len()), (Scope::Folder(5), 1));
+    // A note is dropped on the line of a folder.
+    p.click("folder4");
+    settle(&mut p);
+    let at = |p: &Page, key: &str| { let (x, y) = p.rt.find(key).unwrap(); (x, y) };
+    let ((x, y), (tx, ty)) = (at(&p, &format!("n{a:x}")), at(&p, "into6"));
+    p.rt.pointer_move(x, y);
+    p.rt.pointer_down(x, y);
+    for (x, y) in [(x, y - 12.0), (tx, ty + 6.0), (tx, ty)] { p.rt.pointer_move(x, y); p.frames(3); }
+    p.rt.pointer_up(tx, ty);
+    settle(&mut p);
+    assert_eq!(p.rt.state.note(a).unwrap().folder, Some(6));
+    assert_eq!(listed(&p), ["{Travel 1}", "{Recipes 1}", "[Notes]", "Coffee machine settings"]);
+    // Many of them leave room for the notes.
+    p.rt.update(move |s, _| { for i in 0..12 { s.add_folder(&format!("F{i}"), Some(folder)); } s.relist() });
+    p.frames(3);
+    assert_eq!((listed(&p).len(), listed(&p)[10].as_str(), listed(&p)[12].as_str()), (13, "{4 more}", "Coffee machine settings"));
+    p.click("into-more");
+    p.frames(3);
+    assert_eq!((listed(&p).len(), listed(&p)[13].as_str()), (16, "{F11 0}"));
+    // In another folder, and back, they are few again or all. Either way the notes are there.
+    p.click("side-all");
+    settle(&mut p);
+    assert!(listed(&p).iter().any(|x| x == "[Earlier]") && !listed(&p).iter().any(|x| x.starts_with('{')), "all notes are still by day");
 }
