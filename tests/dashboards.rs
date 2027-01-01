@@ -968,8 +968,16 @@ fn a_key_goes_to_the_phone_with_a_code() {
     server::until(&mut [&mut a, &mut b, &mut c], "the other one hears of it", |d| d[0].says("asks for the key for api.hand.example"));
     assert!(!c.says("asks for"), "nobody else does");
     let code = b.app().dash.hand.wait.as_ref().unwrap().code.clone();
-    a.p.click("undo");
-    a.p.wait(0.4);
+    // Another message takes its place, and it is back after that one.
+    a.p.rt.update(|s, tx| s.say("Something else", None, tx));
+    assert_eq!(a.app().toast.as_ref().unwrap().words, "Something else");
+    // The app has a message of its own as well when its notes arrive, which can come between the look and the press.
+    for _ in 0..3 {
+        server::until(&mut [&mut a, &mut b, &mut c], "it asks again", |d| d[0].says("asks for the key for api.hand.example"));
+        if a.p.rt.find("undo").is_some() { a.p.click("undo") }
+        a.p.wait(0.4);
+        if a.says("Type the code that is on its screen") { break }
+    }
     assert!(a.says("Type the code that is on its screen"));
     // Not enough of it, then the wrong one, then the right one as people type it.
     a.p.typed(&code[..5]).key(Key::Enter);

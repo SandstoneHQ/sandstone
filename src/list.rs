@@ -124,7 +124,19 @@ fn empty(s: &App, t: Theme) -> El {
             .on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx))
             .child(text("New note").font(theme::UI_ON).color(t.ink))
     });
-    col().w_full().grow(1.0).items_center().pt(120.0).gap(14.0).child(text(words).font(theme::UI_ON).color(t.ink)).children(make)
+    // The menu of a folder has it too, but nobody looks for it there.
+    let project = match s.scope {
+        Scope::Folder(id) => s.folder(id).filter(|f| f.project.is_none() && !f.templates && s.may_change_folder(f)).map(|_| {
+            col().w_full().max_w(300.0).pt(26.0).px(20.0).gap(12.0).items_center()
+                .child(text("A project has a due date, and a page with its tasks and what is late.").font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
+                .child(crate::ui::outline_with(t, "empty-project", &crate::icons::FLAG, "Turn into a project").on_press(move |s: &mut App, tx: &mut Tx| crate::project::turn(s, id, tx)))
+        }),
+        _ => None,
+    };
+    // It scrolls where there is no room for all of it, as on a phone that is held sideways.
+    let all = col().w_full().items_center().pt(if s.window.get().1 < 480.0 { 20.0 } else if t.phone { 84.0 } else { 120.0 }).pb(if t.phone { crate::phone::end(s) } else { 24.0 }).gap(14.0)
+        .child(text(words).font(theme::UI_ON).color(t.ink)).children(make).children(project);
+    col().key("list-empty").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(all)
 }
 
 /// A folder in the one that is open. A press goes there.

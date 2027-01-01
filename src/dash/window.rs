@@ -213,6 +213,7 @@ fn get(s: &mut App, names: Vec<String>) {
 
 /// Asks for the code of the other device.
 pub fn give(s: &mut App, tx: &mut Tx) {
+    s.dash.hand.answered();
     let way = Some(Way::Give { edit: ui::typing(""), busy: false, wrong: None });
     if let Some(w) = at(s) {
         w.way = way;

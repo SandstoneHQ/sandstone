@@ -281,8 +281,21 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     let mut head = col().w_full().pt(if t.phone { 8.0 } else { 20.0 }).pb(4.0).gap(6.0)
         .child(text(f.name.clone()).font(theme::UI_BIG).color(t.ink).w_full().wrap_anywhere().role("heading"));
     let may = s.may_change_folder(f);
-    head = head.children(due_line(s, t, id, &x, may)).children(bar(t, x.done, w));
     let now = f.project.unwrap_or(Health::Unsaid);
+    let columns = board(s, t, id);
+    let some = columns.is_some();
+    let drawn: Vec<u64> = s.inside(id).into_iter().flat_map(|f| s.canvases_of(f)).map(|c| c.id).collect();
+    let inside: HashSet<u64> = s.notes_in(Some(id)).map(|h| h.id).collect();
+    let files: Vec<&Attached> = s.apps.projects.files.iter().filter(|a| inside.contains(&a.note)).collect();
+    let said = crate::updates::part(s, t, id);
+    let nothing = x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && x.free.is_empty() && !some && files.is_empty() && drawn.is_empty() && s.apps.tasks.read;
+    // A new one says what to begin with. How it goes, and everything else, comes with the first thing in it.
+    if nothing && inside.is_empty() && now == Health::Unsaid && said.is_none() && s.may_add(f.space, Some(id)) {
+        let due = if x.due.is_some() { due_line(s, t, id, &x, may) } else { None };
+        let page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head.children(due)).child(begin(s, t, id, f.space, may && x.due.is_none()));
+        return apps::scroll(row().w_full().justify_center().child(page));
+    }
+    head = head.children(due_line(s, t, id, &x, may)).children(bar(t, x.done, w));
     let health = row().pt(8.0).gap(6.0).items_center().flex_wrap().children(HEALTH.into_iter().filter(|h| may || *h == now).map(|h| chip(t, id, h, h == now, may)));
     head = head.children((may || now != Health::Unsaid).then_some(health));
     if s.may_add(f.space, Some(id)) {
@@ -295,7 +308,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
             .children(s.has_app(Id::Canvas).then(|| ui::outline_with(t, "project-canvas", &icons::PLUS, "Canvas").label("New canvas").on_press(move |s: &mut App, tx: &mut Tx| if let Some(space) = s.folder(id).map(|f| f.space) { apps::canvas::place::ask(s, space, Some(id), At::Key("project-canvas".into()), tx) })))
             .child(ui::outline_with(t, "project-update", &icons::PEN, "Write an update").on_press(move |s: &mut App, tx: &mut Tx| crate::updates::open(s, id, tx))));
     }
-    let mut page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head).children(crate::updates::part(s, t, id));
+    let mut page = col().w(w).pb(if t.phone { crate::phone::end(s) } else { 48.0 }).child(head).children(said);
     let part = |name: String, red: bool| el().w_full().pt(26.0).pb(4.0).child(text(name.clone()).font(theme::UI_PART).color(if red { t.red } else { t.ink }).role("heading"));
     let more = |n: usize, key: &'static str| (n > MOST).then(|| ui::plain(t, key, &format!("{} more", n - MOST)).ml(-12.0)
         .on_press(move |s: &mut App, tx: &mut Tx| if s.has_app(Id::Tasks) { apps::show_in(s, Id::Tasks, id, tx) } else { s.open_app(Id::Tasks, tx) }));
@@ -318,14 +331,10 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
     if !x.free.is_empty() {
         page = page.child(part(if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() { "Tasks" } else { "Without a day" }.into(), false)).children(x.free.iter().take(MOST).map(|i| tasks::line(s, t, *i))).children(more(x.free.len(), "more-free"));
     }
-    let columns = board(s, t, id);
-    let some = columns.is_some();
     page = page.children(columns.map(|b| col().w_full().child(part("On the board".into(), false)).child(b)));
-    let drawn: Vec<u64> = s.inside(id).into_iter().flat_map(|f| s.canvases_of(f)).map(|c| c.id).collect();
     if !drawn.is_empty() {
         page = page.child(part("Canvases".into(), false)).child(row().w_full().pt(4.0).gap(8.0).flex_wrap().children(drawn.iter().filter_map(|c| apps::canvas::place::chip(s, t, *c))));
     }
-    let files: Vec<&Attached> = { let inside: HashSet<u64> = s.notes_in(Some(id)).map(|h| h.id).collect(); s.apps.projects.files.iter().filter(|a| inside.contains(&a.note)).collect() };
     if !files.is_empty() {
         page = page.child(part("Files".into(), false)).child(row().w_full().pt(4.0).gap(8.0).flex_wrap().children(files.iter().enumerate().map(|(i, a)| file(t, i, a))));
     }
@@ -339,10 +348,33 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
             page = page.child(text(format!("{} {} this page too.", both(&names), if names.len() == 1 { "sees" } else { "see" })).font(theme::UI_SMALL).color(t.soft).w_full().wrap().pt(8.0));
         }
     }
-    if x.next.is_empty() && x.late.is_empty() && x.waits.is_empty() && x.free.is_empty() && !some && files.is_empty() && drawn.is_empty() && s.apps.tasks.read {
+    if nothing {
         page = page.child(text("Nothing here yet. Add a task, an event or a card, and it shows up on this page.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(22.0));
     }
     apps::scroll(row().w_full().justify_center().child(page))
+}
+
+/// What a project with nothing in it can begin with. All of a line takes the press.
+fn begin(s: &App, t: Theme, id: u64, space: crate::spaces::Id, due: bool) -> El {
+    let line = |key: &'static str, i: &'static rune::Icon, name: &'static str, about: &'static str| {
+        row().key(key).w_full().px(12.0).py(if t.phone { 12.0 } else { 10.0 }).gap(14.0).items_center().radius(10.0).hover_fill(t.wash).press_fill(t.chosen).cursor(rune::Cursor::Pointer)
+            .role("button").label(name).focusable(true).focus_ring(2.0, 0.0, t.ink)
+            .child(icon(i, 20.0).color(t.soft).shrink_by(0.0))
+            .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(name).font(theme::UI_ON).color(t.ink)).child(text(about).font(theme::UI).color(t.soft).w_full().wrap()))
+    };
+    col().w_full().pt(22.0).gap(2.0)
+        .child(text("Nothing is in this project yet. Begin with one of these.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pb(8.0))
+        .child(col().ml(-12.0).mr(-12.0).gap(2.0)
+            .children(due.then(|| line("project-due", &icons::TIME, "Set a due date", "The page counts the days until then.")
+                .on_press(move |s: &mut App, tx: &mut Tx| crate::details::due(s, id, At::Key("project-due".into()), tx))))
+            .children(s.has_app(Id::Tasks).then(|| line("project-task", &icons::TASKS, "Add a task", "Something to do. It can have a day and a person who does it.")
+                .on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::Task(Some(id), None), At::Key("project-task".into()), tx))))
+            .children(s.has_app(Id::Kanban).then(|| line("project-card", &icons::KANBAN, "Add a card", "For work that goes through steps. Cards are on the board of this project.")
+                .on_press(move |s: &mut App, tx: &mut Tx| apps::lanes::add_from(s, Some(id), tx))))
+            .children(s.has_app(Id::Calendar).then(|| line("project-event", &icons::CALENDAR, "Add an event", "A meeting, a trip or anything else that happens on a day.")
+                .on_press(move |s: &mut App, tx: &mut Tx| apps::calendar::ask(s, Some(id), At::Key("project-event".into()), tx))))
+            .child(line("project-note", &icons::NOTES, "Write a note", "Plans, ideas and lists. It is saved in the folder of this project.")
+                .on_press(move |s: &mut App, tx: &mut Tx| s.note_at((space, Some(id)), |_| (), tx))))
 }
 
 /// When it has to be finished and how long there is until then. Pressing it changes the day.
@@ -538,8 +570,17 @@ pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
 /// For the menu of a folder.
 pub fn folder_row(s: &App, t: Theme, id: u64) -> El {
     let on = s.is_project(id);
-    popup::act("m-project", &icons::FLAG, if on { "Turn back into a folder" } else { "Turn into a project" }, t, move |s, _| {
-        s.change_folder(id, |f| f.project = (!on).then_some(Health::Unsaid));
-        if on { s.look_again() } else { s.go(Scope::Folder(id)) }
-    })
+    popup::act("m-project", &icons::FLAG, if on { "Turn back into a folder" } else { "Turn into a project" }, t, move |s, tx| turn(s, id, tx))
+}
+
+/// A folder becomes a project, and its page opens. A project becomes a folder again.
+pub fn turn(s: &mut App, id: u64, tx: &mut Tx) {
+    let on = s.is_project(id);
+    s.change_folder(id, |f| f.project = (!on).then_some(Health::Unsaid));
+    if on { s.look_again() } else { to(s, id, tx) }
+}
+
+/// To its page. On a phone its notes are one step back.
+pub fn to(s: &mut App, id: u64, tx: &mut Tx) {
+    if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), tx) } else { s.go(Scope::Folder(id)) }
 }

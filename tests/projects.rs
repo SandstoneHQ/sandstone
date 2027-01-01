@@ -126,6 +126,52 @@ fn what_is_done_there_is_done_in_the_notes() {
 }
 
 #[test]
+fn an_empty_folder_becomes_a_project_with_one_press() {
+    let mut p = Page::new(sample::app());
+    p.rt.update(|s, _| { let id = s.add_folder("New website", None); s.go(Scope::Folder(id)); });
+    p.frames(3);
+    let id = folder(&p, "New website");
+    assert!(has(&p, "empty-new") && has(&p, "empty-project"));
+    p.click("empty-project");
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Project(id), "its page opens");
+    // It says what to begin with. The rest comes with the first thing in it.
+    for k in ["project-due", "project-task", "project-card", "project-event", "project-note"] { assert!(has(&p, k), "{k}") }
+    for k in ["careful", "stuck", "project-update"] { assert!(!has(&p, k), "{k}") }
+    p.click("project-task");
+    p.frames(3);
+    p.typed("Choose a name").key(Key::Enter);
+    settle(&mut p);
+    assert_eq!(p.rt.state.apps.page, Shown::Project(id));
+    for k in ["project-due", "project-task", "careful", "stuck", "project-update"] { assert!(has(&p, k), "{k}") }
+    // It is one already, and the button is gone. A folder with a note in it has none either.
+    assert!(!has(&p, "empty-project"));
+    p.rt.update(|s, tx| { let id = s.add_folder("Recipes", None); s.go(Scope::Folder(id)); s.new_note(tx); });
+    settle(&mut p);
+    p.typed("Bread");
+    settle(&mut p);
+    assert!(!has(&p, "empty-project"));
+}
+
+#[test]
+fn on_a_phone_a_new_project_opens_on_its_page() {
+    let mut p = Page::new(sample::app());
+    let mut rt = sized(sample::work(), (390.0, 844.0));
+    rt.update(|s, _| { phone::begin(s); let id = s.add_folder("New website", None); s.go(Scope::Folder(id)); });
+    p.rt = rt;
+    p.wait(0.8);
+    let id = folder(&p, "New website");
+    p.click("empty-project");
+    p.wait(0.8);
+    settle(&mut p);
+    assert_eq!(p.rt.state.trail.here(), Stop::App(Shown::Project(id)));
+    assert!(has(&p, "project-due") && has(&p, "project-note"));
+    p.rt.update(|s, tx| { phone::back(s, tx); });
+    p.wait(0.8);
+    assert_eq!(p.rt.state.trail.here(), Stop::List(Scope::Folder(id)), "its notes are one step back");
+}
+
+#[test]
 fn one_word_about_it_is_kept() {
     let dir = Dir::new("project");
     let mut p = Page::new(sample::app());
@@ -141,6 +187,10 @@ fn one_word_about_it_is_kept() {
     assert_eq!(p.rt.state.apps.page, Shown::Project(id));
     let said = |p: &Page| p.rt.state.folder(id).unwrap().project;
     assert_eq!(said(&p), Some(Health::Unsaid));
+    p.click("project-task");
+    p.frames(3);
+    p.typed("Paint it").key(Key::Enter);
+    settle(&mut p);
     p.click("careful");
     assert_eq!(said(&p), Some(Health::Careful));
     p.click("careful");

@@ -539,7 +539,7 @@ fn named(s: &mut App, tx: &mut Tx) {
         Naming::NewProject(space) => {
             let id = s.add_folder_to(&name, None, space);
             s.change_folder(id, |f| f.project = Some(crate::project::Health::Unsaid));
-            if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(apps::Page::Project(id), tx) } else { s.go(Scope::Folder(id)) }
+            crate::project::to(s, id, tx)
         }
         Naming::Task(of, on) => apps::tasks::add_from(s, &name, of, on, tx),
         Naming::Event { day, whose, hour } => apps::calendar::add(s, &name, day, hour, whose, tx),
