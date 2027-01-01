@@ -715,10 +715,10 @@ fn a_folder_has_canvases_beside_its_notes() {
         rest(&mut p);
         assert_eq!(now(&p), id);
     }
-    // Around the folder it stands under the name of the folder. Among all notes there is none.
+    // In the folder around it there is only the line of the folder. Among all notes there is none.
     lists(&mut p, sandstone::library::Scope::Folder(1));
     p.frames(3);
-    assert!(p.rt.state.rows.iter().any(|r| *r == sandstone::library::Row::Canvas(id)));
+    assert!(!p.rt.state.rows.iter().any(|r| *r == sandstone::library::Row::Canvas(id)));
     // Its number there is the one that it says itself.
     let there = p.rt.state.rows.iter().find_map(|r| match r { sandstone::library::Row::Folder(2, n) => Some(*n), _ => None });
     assert_eq!(there, Some(inside), "notes and canvases");

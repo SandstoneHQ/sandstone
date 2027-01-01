@@ -242,7 +242,8 @@ pub fn look(s: &mut App, tx: &mut Tx) {
             inset::aim(s, id, x, y, all);
             landed(s, [x, y], tx);
         }),
-        What::Note(_) | What::Canvas(_) => tx.elements_at_in("side", x, y, move |s: &mut App, hit, tx| {
+        // The list has the folders in the open one.
+        What::Note(_) | What::Canvas(_) => tx.elements_at_in(if !s.phone.get() && s.with_list() && (!s.side_shown.get() || x > s.shown_widths.get().side) { "list" } else { "side" }, x, y, move |s: &mut App, hit, tx| {
             s.apps.drop = None;
             let drawn = matches!(s.hand, Some(Hand { what: What::Canvas(_), .. }));
             let to = hit.iter().find_map(|p| scope(s, p.key.as_deref()?)).filter(|to| if drawn { matches!(to, Scope::Folder(_)) } else { *to != Scope::Trash || s.scope != Scope::Trash });
@@ -259,7 +260,7 @@ fn scope(s: &App, key: &str) -> Option<Scope> {
     match key {
         "side-inbox" => Some(Scope::Inbox),
         "side-trash" => Some(Scope::Trash),
-        k => s.folders.iter().find(|f| k.strip_prefix("folder").is_some_and(|n| n == format!("{:x}", f.id))).map(|f| Scope::Folder(f.id)),
+        k => s.folders.iter().find(|f| k.strip_prefix("folder").or(k.strip_prefix("into")).is_some_and(|n| n == format!("{:x}", f.id))).map(|f| Scope::Folder(f.id)),
     }
 }
 

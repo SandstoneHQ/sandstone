@@ -75,6 +75,8 @@ pub struct App {
     pub rows: Vec<Row>,
     pub rows_version: u64,
     pub listed: usize,
+    /// The open folder shows all the folders in it, also when they are many.
+    pub all_inside: Option<u64>,
     pub in_inbox: usize,
     pub in_trash: usize,
     /// Every tag and how many notes have it, the last used first.
@@ -331,6 +333,7 @@ impl App {
             rows: Vec::new(),
             rows_version: 0,
             listed: 0,
+            all_inside: None,
             in_inbox: 0,
             in_trash: 0,
             tags: Vec::new(),

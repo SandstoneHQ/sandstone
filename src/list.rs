@@ -11,8 +11,9 @@ use crate::drag::{self, What};
 use crate::{actions, icons, picks, pictures, side, tags, trash, when};
 
 const HEAD_H: f32 = 32.0;
-/// The name of a folder over the notes in it.
-const FOLDER_H: f32 = 46.0;
+/// A folder in the open one, over its notes. And on a phone.
+const FOLDER_H: f32 = 34.0;
+const PHONE_FOLDER_H: f32 = 48.0;
 const NOTE_H: f32 = 80.0;
 /// And on a phone.
 const PHONE_H: f32 = 92.0;
@@ -20,7 +21,7 @@ const PHONE_H: f32 = 92.0;
 fn height(s: &App, i: usize) -> f32 {
     match s.rows.get(i) {
         Some(Row::Head(_)) => HEAD_H,
-        Some(Row::Folder(..)) => FOLDER_H,
+        Some(Row::Folder(..) | Row::More(..)) => if s.phone.get() { PHONE_FOLDER_H } else { FOLDER_H },
         Some(Row::Canvas(_)) => place::row_h(s.phone.get(), is_last(s, i)),
         _ => (if s.phone.get() { PHONE_H } else { NOTE_H }) + 2.0,
     }
@@ -54,7 +55,7 @@ pub fn view(s: &App, t: Theme, side_hidden: bool) -> El {
     let head = row().key("list-head").w_full().items_center();
     let head = if t.phone { head.h(52.0).pl(6.0).pr(if menu.is_some() { 6.0 } else { 20.0 }).child(crate::phone::back_button(s, t)) } else { s.moves_window(head.h(48.0).pl(s.beside_lights(side_hidden, 18.0)).pr(pad).gap(8.0)) };
     let head = head.child(text(if let Scope::Tag(tag) = s.scope { format!("#{tag}") } else { s.scope_name().to_owned() }).font(if t.phone { theme::UI_WIDE } else { theme::UI_HEAD }).color(t.ink).grow(1.0).min_w(0.0).truncate())
-        // Everything is in the folders inside it, which have their own numbers.
+        // Everything is in the folders inside it, which say how much is in them.
         .children((s.listed > 0 || s.rows.is_empty()).then(|| text(side::thousands(s.listed)).font(t.ui_small()).color(t.soft)))
         .children(trash::button(s, t))
         .children(crate::project::back(s, t))
@@ -67,12 +68,15 @@ pub fn view(s: &App, t: Theme, side_hidden: bool) -> El {
             Some(Row::Note(n)) => format!("n{:x}", s.notes[*n].id).into(),
             Some(Row::Head(h)) => format!("g{h}").into(),
             Some(Row::Folder(f, _)) => format!("in{f:x}").into(),
+            Some(Row::More(..)) => "gmore".into(),
             Some(Row::Canvas(c)) => format!("c{c:x}").into(),
             None => String::new().into(),
         }, move |s: &App, i| match s.rows.get(i) {
             Some(Row::Note(n)) => note(s, t, i, *n),
             Some(Row::Head(h)) => row().w_full().h(HEAD_H).px(10.0).items_center().child(text(*h).font(theme::UI_SMALL).color(t.soft)),
-            Some(Row::Folder(f, n)) => folder(s, t, *f, *n),
+            // The list gives its own name to what is outermost in a row.
+            Some(Row::Folder(f, n)) => col().w_full().child(folder(s, t, *f, *n)),
+            Some(Row::More(f, n)) => col().w_full().child(more(t, *f, *n)),
             Some(Row::Canvas(c)) => place::line(s, t, *c, is_last(s, i)),
             None => el(),
         })
@@ -141,21 +145,31 @@ fn empty(s: &App, t: Theme) -> El {
     col().key("list-empty").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(all)
 }
 
-/// A folder in the one that is open. A press goes there.
+/// A folder in the one that is open. A press goes there, and a note can be dropped on it.
 fn folder(s: &App, t: Theme, id: u64, n: usize) -> El {
-    // Inside another one of them it says that one too.
-    let path = s.path(id);
-    let from = path.iter().position(|f| s.scope == Scope::Folder(*f)).map_or(0, |i| i + 1);
-    let name = path[from.min(path.len())..].iter().map(|f| s.folder_name(Some(*f))).collect::<Vec<_>>().join(" / ");
+    let name = s.folder_name(Some(id)).to_owned();
     let color = s.folder(id).and_then(|f| f.color.as_deref()).and_then(rune::hex).unwrap_or(t.soft);
-    col().w_full().h(FOLDER_H).pt(if t.phone { 0.0 } else { 10.0 }).child(
-        row().key(format!("into{id:x}")).w_full().h(if t.phone { 46.0 } else { 34.0 }).px(10.0).gap(8.0).items_center().radius(8.0).hover_fill(t.wash).press_fill(t.chosen)
-            .role("button").label(format!("{name}, {n}")).help("Open this folder").focusable(true).focus_ring(2.0, -2.0, t.ink)
-            .on_press(move |s: &mut App| s.go(Scope::Folder(id)))
-            .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Folder { id, at: At::Point([p.x, p.y]) }, tx))
-            .child(icon(s.folder_icon(id), 16.0).color(color))
-            .child(text(name).font(t.ui_strong()).color(t.ink).min_w(0.0).shrink().truncate())
-            .child(text(side::thousands(n)).font(theme::UI_SMALL).color(t.soft).shrink_by(0.0)))
+    let onto = s.drop_on == Some(Scope::Folder(id));
+    let r = line(t, format!("into{id:x}")).label(match n { 0 => name.clone(), 1 => format!("{name}, 1 note"), n => format!("{name}, {} notes", side::thousands(n)) }).help("Open this folder")
+        .on_press(move |s: &mut App| s.go(Scope::Folder(id)))
+        .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Folder { id, at: At::Point([p.x, p.y]) }, tx))
+        .child(icon(s.folder_icon(id), 16.0).color(color))
+        .child(text(name).font(t.ui()).color(t.ink).grow(1.0).min_w(0.0).truncate())
+        .children((n > 0).then(|| text(side::thousands(n)).font(theme::UI_SMALL).color(t.soft)))
+        .child(icon(&icons::CHEV, 14.0).color(t.soft));
+    if onto { r.fill(t.chosen) } else { r }
+}
+
+/// The folders that don't stand there, because they are many.
+fn more(t: Theme, id: u64, n: usize) -> El {
+    line(t, "into-more".into()).label(format!("Show {n} more folders"))
+        .on_press(move |s: &mut App| { s.all_inside = Some(id); s.relist() })
+        .child(icon(&icons::MORE, 16.0).color(t.soft)).child(text(format!("Show {n} more folders")).font(t.ui()).color(t.soft))
+}
+
+fn line(t: Theme, key: String) -> El {
+    row().key(key).w_full().h(if t.phone { PHONE_FOLDER_H } else { FOLDER_H }).px(10.0).gap(10.0).items_center().radius(8.0).hover_fill(t.wash).press_fill(t.chosen)
+        .role("button").focusable(true).focus_ring(2.0, -2.0, t.ink)
 }
 
 fn note(s: &App, t: Theme, i: usize, n: usize) -> El {

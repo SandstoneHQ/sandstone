@@ -32,8 +32,10 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     Head(&'static str),
-    /// A folder in the one that is open, and how many notes and canvases are in it. They come after it.
+    /// A folder in the one that is open, and how many notes and canvases it shows when it is opened.
     Folder(u64, usize),
+    /// How many more folders are in the open one. A press shows them.
+    More(u64, usize),
     Note(usize),
     /// A canvas in it, before its notes.
     Canvas(u64),
@@ -132,6 +134,8 @@ impl Undo {
 }
 
 const TOAST_FOR: f64 = 5.0;
+/// Of more folders than this only so many stand over the notes, so that the notes are seen too.
+const FEW: usize = 10;
 
 /// The colours a folder can have, chosen to read on every theme.
 pub const COLORS: [(&str, &str); 8] = [("Red", "#d5483f"), ("Orange", "#c96a16"), ("Yellow", "#bd8a00"), ("Green", "#3f8f4f"),
@@ -221,19 +225,6 @@ impl App {
         }
     }
 
-    /// The folders inside `id`, each before what is in it.
-    fn below(&self, id: u64) -> Vec<u64> {
-        let mut kids: HashMap<u64, Vec<u64>> = HashMap::new();
-        for f in &self.folders { if let Some(p) = f.parent { kids.entry(p).or_default().push(f.id) } }
-        let mut out = Vec::new();
-        let mut next: Vec<u64> = kids.remove(&id).unwrap_or_default().into_iter().rev().collect();
-        while let Some(f) = next.pop() {
-            out.push(f);
-            next.extend(kids.remove(&f).unwrap_or_default().into_iter().rev());
-        }
-        out
-    }
-
     pub fn scope_name(&self) -> &str {
         match self.scope {
             Scope::Inbox => "Inbox",
@@ -246,10 +237,6 @@ impl App {
 
     /// Works the list out again. Call when notes, folders or the scope changed.
     pub fn relist(&mut self) {
-        let set = match self.scope {
-            Scope::Folder(id) => self.inside(id),
-            _ => HashSet::new(),
-        };
         let within = self.shown();
         self.in_inbox = self.notes.iter().filter(|h| within.has(h.space) && h.trashed.is_none() && h.folder.is_none() && !self.kept_by_people(h)).count();
         self.in_trash = self.notes.iter().filter(|h| within.has(h.space) && h.trashed.is_some()).count();
@@ -263,23 +250,30 @@ impl App {
                 Scope::Inbox => h.folder.is_none() && !self.kept_by_people(h),
                 Scope::All => !aside.has(h),
                 Scope::Trash => true,
-                Scope::Folder(_) => h.folder.is_some_and(|f| set.contains(&f)),
+                // Only its own. What is in the folders inside it shows when one of them is opened.
+                Scope::Folder(id) => h.folder == Some(id),
                 Scope::Tag(t) => !aside.has(h) && h.tags.iter().any(|x| x == t),
             }
         }).collect();
         if trash {
             here.sort_by_key(|&i| std::cmp::Reverse(self.notes[i].trashed));
         }
-        // What is in the folder itself comes first, and then each folder in it with its own, in the order they have in the sidebar.
-        let mut below: HashMap<u64, Vec<usize>> = HashMap::new();
-        if let Scope::Folder(open) = self.scope {
-            here.retain(|&i| match self.notes[i].folder { Some(f) if f != open => { below.entry(f).or_default().push(i); false } _ => true });
-        }
         self.listed = here.len();
         self.rows.clear();
         let now = when::now();
         let (pinned, rest): (Vec<usize>, Vec<usize>) = here.into_iter().partition(|&i| self.notes[i].pinned && !trash);
+        let folder = matches!(self.scope, Scope::Folder(_));
         if let Scope::Folder(open) = self.scope {
+            let inside: Vec<u64> = self.folders.iter().filter(|f| f.parent == Some(open)).map(|f| f.id).collect();
+            let some = if inside.len() > FEW + 1 && self.all_inside != Some(open) { FEW } else { inside.len() };
+            let mut own: HashMap<u64, usize> = inside[..some].iter().map(|f| (*f, self.canvases_of(*f).count())).collect();
+            if some > 0 {
+                for h in self.notes.iter().filter(|h| h.trashed.is_none() && within.has(h.space)) {
+                    if let Some(n) = h.folder.and_then(|f| own.get_mut(&f)) { *n += 1 }
+                }
+            }
+            self.rows.extend(inside[..some].iter().map(|f| Row::Folder(*f, own[f])));
+            if some < inside.len() { self.rows.push(Row::More(open, inside.len() - some)) }
             let all: Vec<Row> = self.canvases_of(open).map(|c| Row::Canvas(c.id)).collect();
             if !all.is_empty() { self.rows.push(Row::Head("Canvases")) }
             self.listed += all.len();
@@ -289,26 +283,17 @@ impl App {
             self.rows.push(Row::Head("Pinned"));
             self.rows.extend(pinned.into_iter().map(Row::Note));
         }
+        // Each note says its day. Between folders a day would look like a folder, with those after it in it.
+        if folder && !rest.is_empty() && !self.rows.is_empty() { self.rows.push(Row::Head("Notes")) }
         let mut last = "";
         for i in rest {
             let h = &self.notes[i];
             let group = when::group(h.trashed.unwrap_or(h.edited), now, self.offset);
-            if group != last {
+            if group != last && !folder {
                 self.rows.push(Row::Head(group));
                 last = group;
             }
             self.rows.push(Row::Note(i));
-        }
-        if let Scope::Folder(open) = self.scope {
-            for f in self.below(open) {
-                let mut all = below.remove(&f).unwrap_or_default();
-                let drawn: Vec<Row> = self.canvases_of(f).map(|c| Row::Canvas(c.id)).collect();
-                if all.is_empty() && drawn.is_empty() { continue }
-                all.sort_by_key(|&i| !self.notes[i].pinned);
-                self.rows.push(Row::Folder(f, all.len() + drawn.len()));
-                self.rows.extend(drawn);
-                self.rows.extend(all.into_iter().map(Row::Note));
-            }
         }
         self.rows_version += 1;
         self.look_again();
@@ -714,7 +699,7 @@ impl App {
         let open = self.chosen() == Some(id);
         let notes: Vec<u64> = self.rows.iter().filter_map(|r| match r {
             Row::Note(i) => Some(self.notes[*i].id),
-            Row::Head(_) | Row::Folder(..) | Row::Canvas(_) => None,
+            Row::Head(_) | Row::Folder(..) | Row::More(..) | Row::Canvas(_) => None,
         }).collect();
         let at = notes.iter().position(|n| *n == id);
         let next = at.and_then(|i| notes.get(i + 1).or_else(|| i.checked_sub(1).and_then(|b| notes.get(b)))).copied();

@@ -539,9 +539,10 @@ fn an_import_can_be_undone_and_done_twice() {
     let mut p = with(store);
     bring(&mut p, MARKDOWN, &[&at.0]);
     assert_eq!(p.rt.state.notes.len(), 3);
-    // They waited for it, so they see what came: the list of the import and a note in it.
-    let open = |p: &mut Page| { assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60))); p.frames(3); p.rt.state.open.as_ref().unwrap().title.clone() };
-    assert_ne!(open(&mut p), "Title");
+    // They waited for it, so they see what came: the folder of the import, with the folders in it. Their own note isn't beside that.
+    let open = |p: &mut Page| { assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60))); p.frames(3); p.rt.state.open.as_ref().map(|h| h.title.clone()) };
+    assert_ne!(open(&mut p).as_deref(), Some("Title"));
+    assert!(p.rt.state.rows.iter().any(|r| matches!(r, sandstone::library::Row::Folder(_, n) if *n > 0)), "{:?}", p.rt.state.rows);
     let (first, tree) = (live(&p), places(&p));
     bring(&mut p, MARKDOWN, &[&at.0]);
     assert!(left(&p).iter().any(|t| t == "The 2 notes from last time are in Trash"), "{:?}", left(&p));
@@ -555,7 +556,7 @@ fn an_import_can_be_undone_and_done_twice() {
     assert_eq!((live(&p), places(&p)), (first, tree));
     assert_eq!(on_disk(&p, &db), (3, 3));
     let shown = open(&mut p);
-    assert!(p.rt.state.notes.iter().any(|h| h.trashed.is_none() && h.title == shown), "a note that is there is on the page, and not {shown}");
+    assert!(p.rt.state.notes.iter().any(|h| h.trashed.is_none() && shown.as_ref().is_none_or(|t| h.title == *t)), "a note that is there is on the page, and not {shown:?}");
     p.click("search");
 }
 
