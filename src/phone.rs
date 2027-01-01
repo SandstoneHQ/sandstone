@@ -358,7 +358,7 @@ fn home(s: &App, t: Theme) -> El {
     let name = s.shown_name().to_owned();
     let title_el = row().key("space").min_w(0.0).shrink().h(48.0).gap(6.0).items_center().child(text(name.clone()).font(theme::UI_BIG).color(t.ink).min_w(0.0).truncate());
     let title_el = title_el.child(icon(&icons::DOWN, 20.0).color(t.soft)).role("button").label(format!("Space: {name}")).focusable(true).focus_ring(2.0, 2.0, t.ink)
-        .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Spaces { at: At::Key("space".into()) }, tx));
+        .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Spaces { at: At::Key("space".into()), keys: false }, tx));
     let people = match s.within {
         Within::Only(Some(id)) if s.can_sync() => Some(tool("space-people", &icons::PEOPLE, "People", t).on_press(move |s: &mut App, tx: &mut Tx| share::open_people(s, id, tx))),
         _ => None,

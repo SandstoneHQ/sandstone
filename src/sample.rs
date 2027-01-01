@@ -2083,7 +2083,7 @@ fn unspace(s: &mut App) {
 }
 
 fn switcher(s: &mut App) {
-    s.menu = Some(Menu::Spaces { at: At::Key("space".into()) });
+    s.menu = Some(Menu::Spaces { at: At::Key("space".into()), keys: false });
 }
 
 fn themes(s: &mut App) {

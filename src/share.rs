@@ -167,7 +167,10 @@ fn fail(s: &mut App, f: Fail, tx: &mut Tx) {
     // It was made a moment ago and is still on its way.
     let words = if f.code == 404 && s.sync.left > 0 { "This isn\u{2019}t synced yet. Try again in a moment".into() } else { f.words };
     match at(s) {
-        Some(x) => x.wrong = Some(words),
+        Some(x) => {
+            x.wrong = Some(words);
+            crate::over::again("share-who", tx);
+        }
         None => s.say(words, None, tx),
     }
 }
@@ -201,8 +204,9 @@ fn send(s: &mut App, tx: &mut Tx) {
     let email = if typed.contains('@') { Some(typed.clone()) } else { found(s, x, &of).0.first().map(|p| p.email.clone()) };
     match email {
         Some(e) => invite(s, &e, tx),
-        None => if let Some(x) = at(s).filter(|_| !typed.is_empty()) {
-            x.wrong = Some("Type their email address".into());
+        None => {
+            if let Some(x) = at(s).filter(|_| !typed.is_empty()) { x.wrong = Some("Type their email address".into()) }
+            crate::over::again("share-who", tx);
         }
     }
 }

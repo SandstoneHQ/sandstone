@@ -771,7 +771,7 @@ fn keys(v: &V) -> Vec<&str> {
     if let V::Map(m) = v { m.iter().map(|x| x.0.as_str()).collect() } else { Vec::new() }
 }
 
-/// "There is no sentt in the data. Did you mean sent?"
+/// There is no “sentt” in the data. Did you mean “sent”?
 pub fn near(name: &str, have: &[&str], place: &str) -> String {
     let far = |a: &str| {
         let (a, b): (Vec<char>, Vec<char>) = (a.to_lowercase().chars().take(40).collect(), name.to_lowercase().chars().take(40).collect());
@@ -789,14 +789,14 @@ pub fn near(name: &str, have: &[&str], place: &str) -> String {
     };
     let best = have.iter().map(|h| (far(h), *h)).min();
     let end = match best {
-        Some((d, h)) if d <= (name.chars().count() / 3).max(1) => format!(" Did you mean {h}?"),
+        Some((d, h)) if d <= (name.chars().count() / 3).max(1) => format!(" Did you mean \u{201c}{h}\u{201d}?"),
         _ if have.is_empty() => String::new(),
         _ => {
             let few: Vec<&str> = have.iter().copied().take(8).collect();
             format!(" You can use {}{}.", few.join(", "), if have.len() > 8 { " and more" } else { "" })
         }
     };
-    format!("There is no {name} {place}.{end}")
+    format!("There is no \u{201c}{name}\u{201d} {place}.{end}")
 }
 
 /// Nothing first, then numbers, then words as people sort them.

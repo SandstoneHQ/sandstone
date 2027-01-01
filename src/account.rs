@@ -89,6 +89,9 @@ fn ask(s: &mut App, method: &'static str, path: String, body: Option<Value>, the
     });
 }
 
+/// Where the address, the code or the name is typed.
+const FIELD: &str = "account-field";
+
 fn fail(s: &mut App, f: &Fail, tx: &mut Tx) {
     match at(s) {
         Some(a) => {
@@ -97,6 +100,7 @@ fn fail(s: &mut App, f: &Fail, tx: &mut Tx) {
             if a.step == Step::Code {
                 (a.edit.anchor, a.edit.focus) = (0, a.edit.text.len());
             }
+            if matches!(a.step, Step::Email | Step::Code | Step::Name | Step::Delete) { over::again(FIELD, tx) }
         }
         None => s.say(f.words.clone(), None, tx),
     }
@@ -145,13 +149,13 @@ fn go(s: &mut App, tx: &mut Tx) {
             let whole = words.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !b.ends_with('.')) && !words.contains(char::is_whitespace);
             if !whole {
                 a.wrong = Some("Type your whole email address".into());
-                return;
+                return over::again(FIELD, tx);
             }
             a.email = words;
             let more = a.more;
             if more && theirs(s) {
                 if let Some(a) = at(s) { a.wrong = Some("That is one of yours already".into()) }
-                return;
+                return over::again(FIELD, tx);
             }
             send_code(s);
         }
@@ -159,7 +163,7 @@ fn go(s: &mut App, tx: &mut Tx) {
             let code: String = words.chars().filter(char::is_ascii_digit).collect();
             if code.len() != 6 {
                 a.wrong = Some("The code has six digits".into());
-                return;
+                return over::again(FIELD, tx);
             }
             if a.more {
                 let email = a.email.trim().to_lowercase();
@@ -171,7 +175,7 @@ fn go(s: &mut App, tx: &mut Tx) {
         Step::Name => {
             if words.is_empty() {
                 a.wrong = Some("Type a name".into());
-                return;
+                return over::again(FIELD, tx);
             }
             ask(s, "PATCH", "/me".into(), Some(json!({ "name": words })), |s, _, _| home(s));
         }
@@ -534,7 +538,7 @@ const GAP: f32 = 8.0;
 fn field(s: &App, a: &Account, t: Theme, hint: &str) -> El {
     let code = a.step == Step::Code;
     let look = if code { theme::CODE_BIG } else { theme::UI_FIND };
-    let input = |look| text_input(&a.edit, look).key("account-field").color(t.ink).single_line().label(hint.to_owned())
+    let input = |look| text_input(&a.edit, look).key(FIELD).color(t.ink).single_line().label(hint.to_owned())
         .on_edit_opt(|s: &mut App| at(s).map(|a| &mut a.edit))
         .on_input_change(|s: &mut App, tx| {
             let Some(a) = at(s) else { return };

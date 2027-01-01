@@ -216,7 +216,13 @@ def main():
     once = sorted(t for t in want if got.get(t))
     for t in once[:15]:
         group, test = t.split("::", 1)
-        print(f"Once more, with {os.getloadavg()[0]:.0f} programs busy on {os.cpu_count()} cores: {t}\n    " + (got[t].splitlines() or [""])[0][:200])
+        # All of it is kept, because the second try writes over it, and what went wrong once is worth knowing.
+        kept = OUT / "first-tries" / (t.replace("::", ".") + ".txt")
+        kept.parent.mkdir(exist_ok=True)
+        kept.write_text(got[t])
+        lines = got[t].splitlines() or [""]
+        at = next((i for i, l in enumerate(lines) if "panicked at" in l), 0)
+        print(f"Once more, with {os.getloadavg()[0]:.0f} programs busy on {os.cpu_count()} cores: {t}\n    " + "\n    ".join(l[:300] for l in lines[at:at + 4]) + f"\n    All of it is in {kept}")
         got |= play(test) if group == "window" else run_tests(group, programs[group], [test])
     failed = 0
     if sync:

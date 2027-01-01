@@ -170,13 +170,14 @@ pub fn view(s: &App, w: &Shortcuts, t: Theme, win: (f32, f32)) -> El {
     } else {
         head(col().w(if small { 200.0 } else { 232.0 }).h_full().border_sides([0.0, 1.0, 0.0, 0.0], t.hair).fill(t.bg.alpha(0.5)), ui::scroll("keys-side", col().w_full().px(8.0).pb(12.0).children(tabs)))
     };
-    let mut list = col().w_full().px(if narrow { 10.0 } else { 24.0 }).pt(if narrow { 16.0 } else { 22.0 }).pb(22.0);
+    let mut list = col().w_full().px(if narrow { 10.0 } else { 24.0 }).pt(if narrow { 16.0 } else { 0.0 }).pb(22.0);
+    let over;
     if word.is_empty() {
         let (name, parts) = match w.tab {
             Tab::App(id) => (id.info().name, std::slice::from_ref(&id.info().part)),
             tab => TABS.iter().find(|x| x.0 == tab).map_or(("", &[][..]), |x| (x.1, x.3)),
         };
-        list = list.child(ui::title(t, name).px(10.0).pb(12.0));
+        over = name.to_owned();
         for (i, part) in parts.iter().enumerate() {
             if i > 0 {
                 list = list.child(ui::label(t, "Folders and spaces").px(10.0).pt(20.0).pb(6.0));
@@ -201,14 +202,18 @@ pub fn view(s: &App, w: &Shortcuts, t: Theme, win: (f32, f32)) -> El {
         let hit = |name: &str, keys: &str| words::fold(&format!("{name} {}", keys::words(keys))).contains(&word);
         let some: Vec<El> = actions::ALL.iter().filter(|a| hit(a.name, s.keys.of(a.id)) || hit("", s.keys.also(a.id))).map(|a| line(s, w, t, a, small, true))
             .chain(WRITING.iter().chain(VIM.iter().flat_map(|v| v.1)).filter(|x| hit(x.0, x.1)).map(|(name, keys)| plain(t, name, keys))).collect();
+        over = match some.len() { 0 => "Nothing found".into(), 1 => "1 shortcut".into(), n => format!("{n} shortcuts") };
         list = if some.is_empty() {
             list.child(text(format!("No shortcut for \u{201c}{}\u{201d}", w.edit.text.trim())).font(theme::UI).color(t.soft).w_full().px(10.0).py(10.0))
         } else {
             list.children(some)
         };
     }
-    let list = ui::scroll("keys-list", list);
-    let body = if narrow { col().child(side).child(list) } else { row().child(side).child(col().grow(1.0).min_w(0.0).h_full().child(list)) }.on_key_preview(wait);
+    // The heading stays, beside the button that closes the window.
+    let list = if narrow { ui::scroll("keys-list", if word.is_empty() { col().w_full().child(ui::title(t, over.clone()).px(20.0).pt(16.0)).child(list.pt(8.0)) } else { list }) } else { ui::scroll("keys-list", list) };
+    let body = if narrow { col().child(side).child(list) } else {
+        row().child(side).child(col().grow(1.0).min_w(0.0).h_full().child(row().w_full().h(58.0).pl(34.0).pr(56.0).items_center().child(ui::title(t, over).truncate())).child(list))
+    }.on_key_preview(wait);
     ui::window(t, win, (860.0, 640.0), true, "Keyboard shortcuts", body)
 }
 

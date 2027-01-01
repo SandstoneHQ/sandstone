@@ -752,3 +752,44 @@ fn what_is_written_in_it_stays_and_open_note_fills_the_screen() {
     p.wait(1.0);
     assert!(p.body().iter().any(|l| l.contains("Two stairs. ")));
 }
+
+/// The key is 39 characters with its dashes, more than one line on a phone. All of it is seen, and Return goes on.
+#[test]
+fn all_of_the_recovery_key_is_seen() {
+    const KEY: &str = "YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A-S0B";
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == "light-recovery-type").unwrap().1(&mut app);
+    if let Some(sandstone::over::Over::Safe(w)) = &mut app.over { (w.edit, w.wrong) = (rune::TextEdit::new(""), None) }
+    app.phone.set(true);
+    let mut p = phone(app);
+    tap(&mut p, "safe-field");
+    p.typed("YPRK").frames(2);
+    let tall = |p: &Page| p.rt.elements().iter().find(|e| e.key.as_deref() == Some("safe-field")).map(|e| e.rect[3]).unwrap();
+    let before = tall(&p);
+    p.typed(&KEY[4..]).frames(2);
+    assert_eq!(tall(&p), before, "nothing moves while it is typed");
+    p.key(Key::Enter).frames(3);
+    let Some(sandstone::over::Over::Safe(w)) = &p.rt.state.over else { panic!("it stays open") };
+    assert_eq!((w.edit.text.as_str(), w.wrong.as_deref()), (KEY, Some("One character is missing")));
+    // In one line it would be wider than the field.
+    let wide = p.rt.elements().iter().find(|e| e.key.as_deref() == Some("safe-field")).map(|e| e.rect[2]).unwrap();
+    assert!(wide < 39.0 * 8.0 && before >= 2.0 * 18.0, "{wide} wide and {before} tall");
+}
+
+/// However long a window is, the button it is for is on the screen of a small phone from the beginning, and nothing is behind it.
+#[test]
+fn the_button_a_window_is_for_is_always_there() {
+    for (scene, key) in [("light-starter", "start-go"), ("light-plug-offer", "plug-add"), ("light-plug-settings", "plug-done"), ("light-key-made", "key-done"), ("light-key", "key-make")] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == scene).unwrap().1(&mut app);
+        app.phone.set(true);
+        let mut p = phone(app);
+        p.rt.set_safe_area([0.0; 4]);
+        p.rt.set_viewport((360.0, 640.0), 1.0);
+        p.wait(0.5);
+        let at = |key: &str| p.rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{scene} has {key}"));
+        let (go, last) = (at(key), at("window-scroll"));
+        assert!(go[1] + go[3] <= 640.0 - 13.0, "{scene}: it ends at {}", go[1] + go[3]);
+        assert!(last[1] + last[3] <= go[1] + 0.5, "{scene}: something is behind it, {last:?} and {go:?}");
+    }
+}

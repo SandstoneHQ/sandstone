@@ -301,7 +301,7 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
     let on: Vec<bool> = w.parts.iter().map(|p| is_on(w, p)).collect();
     let label = |words: &str| text(words.to_owned()).font(theme::UI_ON).color(t.ink);
     let name = ui::input(&w.name, "start-name", &again(s, &old), t).on_edit_opt(|s: &mut App| typed(s).map(|w| &mut w.name)).on_submit(start);
-    let mut page = col().w_full().px(26.0).pt(26.0).pb(22.0).gap(8.0)
+    let mut page = col().w_full().px(26.0).pt(26.0).pb(8.0).gap(8.0)
         .child(text(format!("New from {old}")).font(theme::UI_PAGE).color(t.ink).w_full().pr(34.0).wrap().max_lines(3))
         .child(text("Makes a copy with every box unticked and every card on the first status. People, sharing and comments are not copied.").font(theme::UI).color(t.soft).w_full().wrap())
         .child(label("Name").pt(10.0)).child(ui::boxed(t, None, w.name.focused, name));
@@ -345,9 +345,9 @@ pub fn view(s: &App, w: &Starter, t: Theme, win: (f32, f32)) -> El {
     }
     let ready = to.is_ok();
     let go = ui::primary(t, "start-go", &if n == 0 { "Start".to_owned() } else { format!("Start with {}", crate::tags::many(n)) });
-    page = page.children(w.trouble.clone().map(|e| text(e).font(theme::UI_SMALL).color(t.red).w_full().wrap()))
-        .child(row().w_full().pt(10.0).justify_end().child(if ready { go.on_press(start) } else { go.disabled(true).opacity(0.5) }));
-    ui::window_around(t, win, 480.0, &format!("New from {old}"), page)
+    let end = col().w_full().px(26.0).pt(10.0).pb(22.0).gap(10.0).children(w.trouble.clone().map(|e| text(e).font(theme::UI_SMALL).color(t.red).w_full().wrap()))
+        .child(row().w_full().justify_end().child(if ready { go.on_press(start) } else { go.disabled(true).opacity(0.5) }));
+    ui::window_with(t, win, 480.0, &format!("New from {old}"), page, Some(end))
 }
 
 fn toggle(s: &mut App, i: usize) {

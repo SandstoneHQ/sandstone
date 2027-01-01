@@ -405,6 +405,28 @@ fn changed_right_after_signing_in() {
     assert!(wrong.is_empty(), "{} of {times} went back\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A connection can be half there: the line stays open, and every other request is lost. The keys of a new account are made with
+/// such a request, and nothing is sent without them. Once requests get through, all of it goes out by itself.
+#[test]
+fn only_the_line_gets_through() {
+    let Some(s) = Server::start("only-the-line") else { return };
+    let way = Way::to(&s.url);
+    way.only_line();
+    let mut a = Device::at(&way.url, App::new(Box::new(filled(Sqlite::in_memory().unwrap(), vec![note("Draft", &["first"]), note("Beside", &["quiet"])]))));
+    a.sign_in(&s.meets("ana"));
+    until(&mut [&mut a], "the line is there", |d| d[0].app().sync.now == Now::Here);
+    for _ in 0..40 { std::thread::sleep(Duration::from_millis(50)); a.step() }
+    assert!(!a.done() && a.app().sync.left == 2, "{} left, and nothing says that all is synced", a.app().sync.left);
+    way.open();
+    // It tries again every 20 seconds.
+    let end = std::time::Instant::now() + Duration::from_secs(45);
+    while !a.done() && std::time::Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); a.step() }
+    assert!(a.done(), "{} left after requests got through again", a.app().sync.left);
+    let mut c = Device::at(&s.url, App::new(Box::new(Sqlite::in_memory().unwrap())));
+    c.sign_in(&s.again("ana"));
+    until(&mut [&mut a, &mut c], "both have the same", |d| d.iter().all(|d| d.done()) && d[0].all() == d[1].all());
+}
+
 fn who_is(n: usize) -> String { format!("ana{n}@example.com") }
 
 /// Bo deletes a note for good that Ana is writing in. What she wrote isn't lost: the note is in the Trash for both, with what was said

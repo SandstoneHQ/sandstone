@@ -103,9 +103,18 @@ fn a_number_in_the_menu_goes_there() {
         assert_eq!(p.rt.state.within, to);
         assert!(p.rt.state.menu.is_none());
     }
+    // With the mouse nobody needs the numbers, and they look like counts.
+    let numbers = |p: &Page| p.rt.elements().iter().any(|e| e.text.as_deref() == Some("0") && e.visible[2] > 0.0);
+    p.click("space");
+    p.frames(2);
+    assert!(p.rt.state.menu.is_some());
+    assert!(!numbers(&p));
+    p.key(Key::Escape);
+    p.frames(2);
     // One that isn't there does nothing.
     p.key(Key::Text("g".into())).key(Key::Text("s".into()));
     p.frames(2);
+    assert!(numbers(&p));
     p.key(Key::Text("7".into()));
     p.frames(2);
     assert!(p.rt.state.menu.is_some() && p.rt.state.within == Within::All);

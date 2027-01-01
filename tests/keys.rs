@@ -269,6 +269,38 @@ fn all_shortcuts_in_a_window() {
 }
 
 #[test]
+fn a_window_has_a_button_to_close_it() {
+    for scene in ["light-keys", "light-keys-find", "light-themes", "light-tags", "light-templates", "light-contacts"] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == scene).unwrap_or_else(|| panic!("{scene}")).1(&mut app);
+        let mut p = Page::new(app);
+        settle(&mut p);
+        assert!(p.rt.state.over.is_some(), "{scene} is open");
+        p.click("window-close");
+        p.wait(0.3);
+        assert!(p.rt.state.over.is_none(), "{scene} is closed by its button");
+    }
+}
+
+/// The button took the keyboard, so what somebody typed after “Give it a name first” went nowhere.
+#[test]
+fn what_is_missing_can_be_typed_at_once() {
+    for (scene, button, field) in [
+        ("light-key", "key-make", "key-name"), ("light-sign-in", "account-go", "account-field"), ("light-share", "share-go", "share-who"),
+        ("light-recovery-type", "safe-go", "safe-field"), ("light-dash-key", "dash-key-save", "dash-secret"), ("light-calendar-add", "calendar-add", "calendar-link"),
+    ] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == scene).unwrap_or_else(|| panic!("{scene}")).1(&mut app);
+        let mut p = Page::new(app);
+        settle(&mut p);
+        p.click(button);
+        p.wait(0.3);
+        let on: Vec<String> = p.rt.elements().iter().filter(|e| e.focused).filter_map(|e| e.key.clone()).collect();
+        assert_eq!(on, [field], "{scene}: the keyboard is in the field after the button said what is missing");
+    }
+}
+
+#[test]
 fn a_key_can_be_changed() {
     let mut p = five();
     p.ctrl('/');

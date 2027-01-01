@@ -1,7 +1,7 @@
 //! The windows about the keys of somebody: letting a new device in, the recovery key, the person they trust, and people whose key is
 //! another one than before. What is sealed with what is in [`crate::lock`], and who has which key in [`crate::sync::keys`].
 
-use rune::{Align, El, FileDialogOptions, Icon, Side, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Align, El, FileDialogOptions, Icon, Side, TextEdit, Tx, col, el, icon, row, text, text_input};
 use rune_json::{Value, json};
 
 use crate::app::App;
@@ -119,7 +119,14 @@ fn ask(s: &mut App, method: &'static str, path: &str, body: Option<Value>, then:
 }
 
 fn no(s: &mut App, words: impl Into<String>, tx: &mut Tx) {
-    match at(s) { Some(w) => w.wrong = Some(words.into()), None => s.say(words, None, tx) }
+    match at(s) {
+        Some(w) => {
+            w.wrong = Some(words.into());
+            // Not every step has a field. Without one the keyboard stays where it is.
+            over::again("safe-field", tx);
+        }
+        None => s.say(words, None, tx),
+    }
 }
 
 /// Looks at what the server said last. True when something else is on the screen now.
@@ -175,18 +182,19 @@ fn ask_helper(s: &mut App, _: &mut Tx) {
     ask(s, "POST", "/doors", Some(json!({ "public": rune_base64::STANDARD.encode(&public.0), "help": true })), |_, _, _| {});
 }
 
-fn typed(s: &mut App, _: &mut Tx) {
+fn typed(s: &mut App, tx: &mut Tx) {
     let Some(w) = at(s).filter(|w| !w.busy) else { return };
+    let empty = w.edit.text.trim().is_empty();
     match Recovery::read(&w.edit.text) {
         Ok(r) => recover(s, r),
-        Err(e) => w.wrong = Some(match e {
-            _ if w.edit.text.trim().is_empty() => "Type the recovery key first, or choose the file".into(),
+        Err(e) => no(s, match e {
+            _ if empty => "Type the recovery key first, or choose the file".into(),
             Typo::Missing(1) => "One character is missing".into(),
             Typo::Missing(n) if n > 0 => format!("{n} characters are missing"),
             Typo::Missing(-1) => "There is one character too many".into(),
             Typo::Missing(n) => format!("There are {} characters too many", -n),
             Typo::Wrong => "One of the characters is wrong. Check them again".into(),
-        }),
+        }, tx),
     }
 }
 
@@ -366,6 +374,11 @@ pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
     let wrong = || w.wrong.clone().map(|w| text(w).font(theme::UI).color(t.red).w_full().wrap().align(Align::Center).pt(10.0).role("alert"));
     let field = |hint: &'static str, go: fn(&mut App, &mut Tx)| row().w_full().h(46.0).mt(20.0).px(14.0).items_center().radius(10.0).border(1.5, if w.wrong.is_some() { t.red } else { t.soft })
         .child(ui::input(&w.edit, "safe-field", hint, t).on_edit_opt(|s: &mut App| at(s).map(|w| &mut w.edit)).on_input_change(|s: &mut App, _| if let Some(w) = at(s) { w.wrong = None }).on_submit(go));
+    // Two lines from the beginning, so that all of the key can be compared with the paper, on a phone too.
+    let paper = || el().w_full().min_h(70.0).mt(20.0).px(14.0).py(11.0).radius(10.0).border(1.5, if w.wrong.is_some() { t.red } else { t.soft })
+        .child(text_input(&w.edit, theme::UI_CODE).key("safe-field").w_full().min_h(44.0).color(t.ink).caret(t.accent, t.selection).wrap_anywhere()
+            .placeholder("8T30-WJA7-ABYE", t.soft).label("Recovery key")
+            .on_edit_opt(|s: &mut App| at(s).map(|w| &mut w.edit)).on_input_change(|s: &mut App, _| if let Some(w) = at(s) { w.wrong = None }).on_submit(typed));
     let top = |i: &'static Icon, title: &str, words: String| col().w_full().items_center()
         .child(el().size(48.0, 48.0).radius(14.0).center().fill(t.wash).child(icon(i, 24.0).color(t.ink)))
         .child(center(title, t).pt(18.0)).child(said(t, words).align(Align::Center).pt(8.0));
@@ -390,7 +403,7 @@ pub fn view(s: &App, w: &Safe, t: Theme, win: (f32, f32)) -> El {
                 .child(small("safe-again", "I have none of these").mt(8.0).on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Again, tx))))
         }
         Step::Typed => ("Recovery key", top(&icons::KEY, "Type the recovery key", "You saved it when you began to sync. It has 32 letters and numbers.".into())
-            .child(field("8T30-WJA7-ABYE", typed)).children(wrong()).child(main("safe-go", "Open my notes").on_press(typed))
+            .child(paper()).children(wrong()).child(main("safe-go", "Open my notes").on_press(typed))
             .child(small("safe-file", "Choose the file").mt(8.0).on_press(from_file)).child(small("safe-back", "Back").on_press(|s: &mut App, tx: &mut Tx| open(s, Step::Door, tx)))),
         Step::Again => {
             let words = "First look for an old computer or phone with Sandstone on it. It can approve this device, and then nothing is lost.\n\nWithout one, this makes new keys. The notes on this device stay and sync again. Notes that are not on this device are removed, because nobody can open them, and neither can we. Shared spaces come back when somebody in them approves you. Agents have to be connected again.";

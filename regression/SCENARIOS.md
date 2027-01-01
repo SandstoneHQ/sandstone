@@ -140,11 +140,11 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-18 | New note with something open | Ctrl N with a menu or search open | It closes and the note opens | `library::a_new_note_closes_what_is_open` |
 | LIB-19 | A narrow window | Make the window narrower than 900 | The sidebar becomes a drawer | `library::a_narrow_window_shows_the_sidebar_when_asked` |
 | LIB-20 | Any size of window | 700 x 560 and 1920 x 1080 | Nothing overlaps or is cut | `window::small_and_large` |
-| LIB-21 | Dates | Look at notes from different days | Today, Yesterday, then dates as people write them | `unit::when::tests::dates_read_as_people_write_them` |
+| LIB-21 | Dates | Look at notes from different days, also on 1 January | Today, Yesterday, then dates as people write them, with the year only when it is more than half a year ago in another one | `unit::when::tests::dates_read_as_people_write_them` |
 | LIB-22 | The three buttons of a Mac | On a Mac, hide and show the sidebar and the list, open every app and window, make it small, then full screen | Nothing is under the buttons, and in full screen their room is gone. The top of the window moves it, and what is there can still be pressed | `edges::nothing_is_under_the_buttons_of_a_mac` `edges::what_is_beside_the_buttons_of_a_mac_still_works` |
 | LIB-23 | Several notes | Ctrl or Cmd and a click, Shift and a click, then move, delete, put back, Undo, Esc | The right ones are chosen, nothing else opens, and all go together with one Undo | `library::several_notes_are_chosen_moved_and_deleted` |
 | LIB-24 | Notes and folders together | Choose two notes and a folder, and drag one of them onto another folder | All of them are there, and one Undo brings everything back | `library::notes_and_folders_move_together` |
-| LIB-25 | One by one | Choose several in the menu of a note, press others, then Done | Each press adds one or takes it out | `library::notes_are_chosen_one_by_one_from_the_menu` |
+| LIB-25 | One by one | Select several in the menu of a note, press others, then Done | Each press adds one or takes it out | `library::notes_are_chosen_one_by_one_from_the_menu` |
 | LIB-26 | Every note of the list | Press a note, Ctrl or Cmd and A, then Delete, then Undo. The same key while writing | All of the list is chosen and goes to the Trash with one Undo. While writing it chooses the words | `library::every_note_of_the_list_is_chosen_with_the_keyboard` |
 | LIB-27 | A thousand notes at once | Choose 1,300 notes and delete them | They are in the Trash at once, and written down | `library::a_thousand_notes_go_to_the_trash_at_once` |
 | LIB-28 | The top of a note | Scroll far down in a long note, open another long one, and go back | Each opens at its title | `library::a_note_opens_at_its_top_wherever_the_last_one_was` |
@@ -166,7 +166,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | FOLD-08 | Delete with what is in it | From the menu of a folder with folders in it, then Undo | Its folders are gone and its notes are in the Trash. Undo brings back every note and folder as it was | `shelf::a_folder_is_deleted_with_what_is_in_it` |
 | FOLD-09 | Several at once | Ctrl or Cmd and a click, Shift and a click, Esc, then delete, or remove and keep the notes | The right ones are chosen and all go together, with one Undo | `shelf::several_folders_are_chosen_and_deleted_together` |
 | FOLD-10 | Move several | Drag one of those that are chosen, or put them in a new folder | All of them go there in the same order, with one Undo | `shelf::several_folders_are_moved_together` |
-| FOLD-11 | One by one | Choose several in the menu of a folder, press others, then Done | Each press adds one or takes it out. After Done a press opens a folder again | `shelf::folders_are_chosen_one_by_one_from_the_menu` |
+| FOLD-11 | One by one | Select several in the menu of a folder, press others, then Done | Each press adds one or takes it out. After Done a press opens a folder again | `shelf::folders_are_chosen_one_by_one_from_the_menu` |
 | FOLD-12 | Delete a folder in the moment it is opened | On a slow disk, choose a folder and delete it with what is in it before its first note is on the page | The note doesn't come onto the page any more. The first one that is left does | `shelf::a_folder_goes_while_its_note_is_on_the_way` |
 
 ## Sections in the sidebar
@@ -238,6 +238,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | TPL-08 | Undo saving it | Save the first template, undo. Then the same with a folder called Templates that was there before | The folder that was made for it goes too. The one that was there is used, and it stays | `templates::saving_the_first_one_can_be_undone_and_a_folder_of_templates_is_kept` |
 | TPL-09 | On a phone | Open the templates, choose one, go back, Projects, choose one, Use | The list first, then the one that was chosen, and a way back. The new project opens | `templates::on_a_phone_the_list_leads_to_one_and_back` |
 | TPL-10 | On another device | Save a note and a project as templates on one device | They are templates on the other one too, and out of its tasks, boards and All notes | `syncing::a_template_is_one_on_every_device` |
+| TPL-11 | Long windows on a small phone | New project from one with eleven notes, add a plugin, its settings, the key of an agent | The button the window is for is at the bottom from the beginning, and the rest scrolls above it | `phone::the_button_a_window_is_for_is_always_there` |
 
 ## People
 
@@ -320,6 +321,8 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | KEY-12 | Other keyboards | Cyrillic, / with Shift, Caps Lock, a Mac | The same keys work and are written as that computer does | `unit::keys::tests::a_key_is_the_same_on_every_keyboard` `unit::keys::tests::keys_are_written_as_each_computer_does` `unit::keys::tests::letters_never_work_while_writing` |
 | KEY-13 | Older versions with a key | V, then other letters, V | They open and close, and nothing changes the note meanwhile | `past::one_key_opens_and_closes_them` |
 | KEY-14 | Which way is next | Things beside and below | Beside counts more than close | `unit::walk::tests::beside_counts_more_than_close` `unit::walk::tests::a_row_says_which_note_it_is` |
+| KEY-15 | Close a window with the mouse | Shortcuts, themes, tags, templates, people from a file: press the X in the corner | Each has one, and it closes the window | `keys::a_window_has_a_button_to_close_it` |
+| KEY-16 | Press the button before the field is filled in | Sign in, invite somebody, the recovery key, a key for an agent or a dashboard, a calendar link: press the button with nothing or something wrong in the field, then type | It says what is missing, and the letters go into the field without a click | `keys::what_is_missing_can_be_typed_at_once` |
 
 ## Vim keys
 
@@ -394,7 +397,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | SPACE-11 | Rename and remove | The menu at the top, Personal, Undo | What was in it is in Personal. Undo brings the space back with all of it | `spaces::renamed_and_removed` |
 | SPACE-12 | Trash and tags | Delete all and rename a tag in one space | The other space keeps its Trash and its tag | `spaces::trash_and_tags_stay_in_their_space` |
 | SPACE-13 | Close and open | Close the app in a space | It opens there, with the same notes | `spaces::they_are_there_the_next_time` `window::two_spaces` |
-| SPACE-14 | Numbers | G S and a number, one that is there and one that isn’t | It goes there. The other does nothing | `spaces::a_number_in_the_menu_goes_there` |
+| SPACE-14 | Numbers | G S and a number, one that is there and one that isn’t. Then open the menu with the mouse | It goes there. The other does nothing. The numbers show only after G S, with the mouse there are none | `spaces::a_number_in_the_menu_goes_there` |
 | SPACE-15 | A note left behind | A folder is in another space than a note in it, start the app | The note is in the space of its folder, on its board | `spaces::a_note_left_behind_joins_its_folder_the_next_time` |
 | SPACE-16 | Remove a space with everything in it | Remove space, Delete everything, Undo. One with a canvas too | It asks first. The notes are in Trash, folders and canvases are gone, nothing is in Personal. Undo brings all of it back | `spaces::removed_with_everything_in_it` `canvas::canvases_go_with_their_space` `syncing::removing_and_undo_reach_everybody` |
 | SPACE-17 | Remove a space, and keep what is in it in another | Remove space, another space, Undo. Then an empty one | All of it is there, and that space is open. The empty one goes without a question | `spaces::removed_into_another_space` |
@@ -717,7 +720,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CAL-23 | Move one time of an event that repeats | Drag it to another day and choose Only this one, All of them, and This and all after it, with Undo after each | Only the times that were chosen move. Undo brings back exactly what there was | `events::one_time_of_an_event_is_moved_and_the_others_stay` |
 | CAL-24 | Delete one time of an event that repeats | Right click it, Move to Trash, and choose each of the three, with Undo after each | One is gone, or that one and all after it, or the whole event is in the Trash | `events::one_time_of_an_event_is_deleted_and_the_others_stay` |
 | CAL-25 | An event over days | Write Ferry 3 days and drag it two days on | It is one bar over its days, moves with all of them, and Undo brings it back | `events::what_goes_on_for_days_is_one_bar_and_is_taken_along` |
-| CAL-26 | Repeats and Reminder | Open an event over the calendar, set how it repeats and when it reminds | It opens as a pop-up, and both are kept | `events::the_end_the_repeating_and_the_reminder_are_set_in_the_pop_up` |
+| CAL-26 | Repeats and Reminder | Open an event over the calendar, set how it repeats and when it reminds | It opens as a pop-up, and both are kept. Repeats says since when it does | `events::the_end_the_repeating_and_the_reminder_are_set_in_the_pop_up` |
 | CAL-27 | An event as a file | Export one with an end, a rule, a last day, days left out and a reminder, and import it again | It is the same | `events::an_event_is_the_same_after_the_file_it_leaves_in` |
 | CAL-28 | When an event is, in one line | Write its length, rule, last day, days left out and reminder, and read that | It is the same again | `unit::times::tests::it_is_kept_as_it_was` |
 | CAL-29 | Days on which an event is | Every week, every month on the 31st, until a day and with days left out | It is on those days and on no other | `unit::times::tests::it_comes_back_on_its_days` |
@@ -1150,6 +1153,7 @@ These start the real server from `../server`, which needs Go. Without it they sa
 | SY-94 | A new note in a folder that another device just moved | On two devices, move the same folder to different places at the same moment, and on the slower one write a new note in it | The note and its words are on both, without waiting for another connection | `syncing::a_new_note_in_a_folder_that_another_device_just_moved` |
 | SY-95 | An old value that comes late | Save something in Habits on one device. Then another device, which was offline, sends what it saved there long before | The later one stays on both, on the screen and on the disk | `plugins::an_old_value_that_comes_late_does_not_win` |
 | SY-96 | A canvas in a shared folder | Let somebody into a folder with a canvas, draw on it on both sides, take the canvas out of the folder and undo that, move the folder to Personal, delete it, undo | Every device has it in its folder. The guest sees that canvas and no other, can draw on it, and has it only as long as it is in the folder. When the folder is deleted the canvas stays | `syncing::a_canvas_goes_with_its_folder` |
+| SY-97 | A connection that is only half there | Sign in with notes while the open line gets through and every other request is lost. Then let requests through | It never says that all is synced. Everything is sent by itself within half a minute, without a restart | `collide::only_the_line_gets_through` |
 
 ## Account and sharing
 
@@ -1313,6 +1317,7 @@ With the real server, as Syncing. A stand-in says who has paid.
 | LOCK-85 | A canvas in a folder before the update | Put a canvas in a folder on a device that is updated, and update the other one after that | It is in its folder there right away, and still when it gets a new name | `later::a_canvas_is_in_its_folder_after_the_update` |
 | LOCK-86 | A key that comes too early | The server refuses a key because it doesn’t know yet who may have it. Then it says that something changed, before its answer or after it | The key is sent again at once and not after 20 seconds. A server that is too busy isn’t asked sooner | `unit::sync::line::tests::what_was_refused_is_tried_again_with_the_next_news` |
 | LOCK-87 | A page from somebody who is removed | A member makes one note a page on the web. Then their device is offline, they make another one a page, and Ana removes them. Their device is online again | The first stays a page until somebody ends it. The second never is one | `attack::a_page_made_before_and_after_they_are_removed` |
+| LOCK-88 | Type the recovery key on a phone | New device, type the recovery key, leave out the last character, Return | The key stands in two lines and all of it is seen. It says that one character is missing, and nothing moved | `phone::all_of_the_recovery_key_is_seen` |
 | LOCK-17 | A server that was broken into | Somebody who has the whole server, its database and one member’s keys looks for the words | They read what that member may read, and nothing else | `attack::the_thief_reads_what_they_may` |
 | LOCK-18 | A stranger is put into a space | The server says that somebody is a member whom nobody invited | They get no key. Somebody is asked first | `attack::somebody_is_put_into_a_space` |
 | LOCK-19 | Another space is called Personal | The server says that a shared space is the private one | Private notes stay where they are | `attack::another_space_is_called_personal` |

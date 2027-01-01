@@ -252,7 +252,7 @@ pub fn bar(s: &App, t: Theme, list: bool) -> Option<El> {
     let edge = if t.phone { 0.0 } else { 10.0 };
     Some(row().key("picks").w_full().h(t.tall(44.0)).pl(if t.phone && !list { 0.0 } else { 18.0 }).pr(edge).gap(if list { 2.0 } else { 4.0 }).items_center()
         .child(text(words).font(t.ui_small()).color(t.ink).grow(1.0).min_w(0.0).truncate())
-        .children(list.then(|| tool("picks-every", &icons::CHECK, "Choose all", t).on_press(every)))
+        .children(list.then(|| tool("picks-every", &icons::CHECK, "Select all", t).on_press(every)))
         .children((some && back).then(|| tool("picks-back", &icons::BACK, "Put back", t).on_press(put_back)))
         .children((some && !back && !p.notes.is_empty()).then(|| tool("picks-move", &icons::FOLDER, "Move to folder", t).on_press(|s: &mut App, tx: &mut Tx| move_menu(s, At::Key("picks-move".into()), tx))))
         .children((some && p.notes.is_empty()).then(|| tool("picks-new", &icons::NEWF, "Move to a new folder", t).on_press(gather)))

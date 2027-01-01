@@ -250,7 +250,7 @@ pub fn view(s: &App, w: &Tags, t: Theme, win: (f32, f32)) -> El {
         }));
     let n = s.tags.len();
     let body = col()
-        .child(row().w_full().h(t.row(52.0)).pl(16.0).pr(if t.phone { 52.0 } else { 16.0 }).gap(12.0).items_center().child(icon(&icons::SEARCH, 18.0).color(t.soft)).child(field))
+        .child(row().w_full().h(t.row(58.0)).pl(16.0).pr(52.0).gap(12.0).items_center().child(icon(&icons::SEARCH, 18.0).color(t.soft)).child(field))
         .child(ui::hair(t))
         .child(row().w_full().pl(18.0).pr(14.0).pt(12.0).pb(8.0).items_center()
             .child(text(if n == 1 { "1 tag".into() } else { format!("{} tags", thousands(n)) }).font(theme::UI_STRONG).color(t.ink).grow(1.0))

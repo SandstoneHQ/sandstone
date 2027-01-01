@@ -472,7 +472,7 @@ pub fn view(s: &App, w: &Win, t: Theme, win: (f32, f32)) -> El {
     let wide = 940.0f32.min(t.room.free(win).1.0 - 40.0);
     let left = col().w(side).h_full().border_sides([0.0, 1.0, 0.0, 0.0], t.hair).fill(t.bg.alpha(0.5))
         .child(ui::title(t, FOLDER).px(20.0).pt(20.0).pb(14.0)).child(el().w_full().px(14.0).pb(10.0).child(kinds(t, w.projects))).child(ui::hair(t)).child(list(s, w, t));
-    let right = col().grow(1.0).min_w(0.0).h_full().child(page(s, w, t, wide - side)).child(el().absolute(wide - side - 46.0, 14.0).child(close()));
+    let right = col().grow(1.0).min_w(0.0).h_full().child(page(s, w, t, wide - side));
     ui::window(t, win, (940.0, 660.0), true, FOLDER, row().child(left).child(right))
 }
 

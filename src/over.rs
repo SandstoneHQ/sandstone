@@ -73,6 +73,12 @@ pub fn open(s: &mut App, w: Over, field: Option<&'static str>, tx: &mut Tx) {
     }
 }
 
+/// Something typed in this field was wrong, or nothing was. Pressing the button took the keyboard away from it, and the next letters
+/// belong there again.
+pub fn again(field: &'static str, tx: &mut Tx) {
+    tx.focus(field, false);
+}
+
 pub fn close(s: &mut App, tx: &mut Tx) {
     if let Some(w) = s.over.take() {
         s.keep_prefs();

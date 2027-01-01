@@ -627,7 +627,7 @@ fn it_goes_out_and_comes_back_as_text() {
 #[test]
 fn a_mistake_is_said_with_its_line_and_only_there() {
     let (p, _) = with("dashboard \"M\" {\n from x { json { \"sent\": 41 } }\n number \"Good\" { show sent }\n number \"Bad\" { show snet }\n}");
-    assert!(says(&p, "41") && says(&p, "There is no snet") && says(&p, "sent"), "{:?}", words(&p));
+    assert!(says(&p, "41") && says(&p, "There is no \u{201c}snet\u{201d}") && says(&p, "sent"), "{:?}", words(&p));
     let (p, _) = with("dashboard \"M\" {\n number \"Good\" { show 1 }\n numbr \"Bad\" { show 2 }\n}");
     assert!(says(&p, "numbr"), "{:?}", words(&p));
     let (p, _) = with("dashboard \"M\" {\n number \"Good\" { show 1 ");

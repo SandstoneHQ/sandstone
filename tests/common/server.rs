@@ -357,6 +357,8 @@ pub fn slow(to: &str, takes: Duration) -> String {
 pub struct Way {
     pub url: String,
     shut: Arc<std::sync::atomic::AtomicBool>,
+    /// Only the line that stays open gets through, and every other request is lost.
+    only_line: Arc<std::sync::atomic::AtomicBool>,
     lines: Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
 }
 
@@ -368,13 +370,25 @@ impl Way {
         let door = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://127.0.0.1:{}", door.local_addr().unwrap().port());
         let shut = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let only_line = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (no, all) = (shut.clone(), lines.clone());
+        let (no, only, all) = (shut.clone(), only_line.clone(), lines.clone());
         std::thread::spawn(move || for a in door.incoming().flatten() {
-            if no.load(std::sync::atomic::Ordering::SeqCst) { continue }
+            if only.load(std::sync::atomic::Ordering::SeqCst) {
+                let mut b = [0; 2048];
+                let _ = a.set_read_timeout(Some(Duration::from_secs(2)));
+                let n = a.peek(&mut b).unwrap_or(0);
+                if !String::from_utf8_lossy(&b[..n]).to_lowercase().contains("upgrade: websocket") { continue }
+                let _ = a.set_read_timeout(None);
+            }
             let Ok(b) = TcpStream::connect(&to) else { continue };
             let _ = (a.set_nodelay(true), b.set_nodelay(true));
-            all.lock().unwrap().extend([a.try_clone().unwrap(), b.try_clone().unwrap()]);
+            {
+                // Looked at together with the list: one that was let in while it was shut stayed open, and nobody was ever away.
+                let mut all = all.lock().unwrap();
+                if no.load(std::sync::atomic::Ordering::SeqCst) { continue }
+                all.extend([a.try_clone().unwrap(), b.try_clone().unwrap()]);
+            }
             for (mut from, mut to) in [(a.try_clone().unwrap(), b.try_clone().unwrap()), (b, a)] {
                 std::thread::spawn(move || {
                     let _ = std::io::copy(&mut from, &mut to);
@@ -382,16 +396,20 @@ impl Way {
                 });
             }
         });
-        Way { url, shut, lines }
+        Way { url, shut, only_line, lines }
     }
 
     /// Breaks every line at once, in the middle of whatever is on it, and lets no new one through.
     pub fn shut(&self) {
+        let mut lines = self.lines.lock().unwrap();
         self.shut.store(true, std::sync::atomic::Ordering::SeqCst);
-        for l in self.lines.lock().unwrap().drain(..) { let _ = l.shutdown(std::net::Shutdown::Both); }
+        for l in lines.drain(..) { let _ = l.shutdown(std::net::Shutdown::Both); }
     }
 
+    pub fn only_line(&self) { self.only_line.store(true, std::sync::atomic::Ordering::SeqCst); }
+
     pub fn open(&self) {
+        self.only_line.store(false, std::sync::atomic::Ordering::SeqCst);
         self.shut.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 }

@@ -442,11 +442,11 @@ pub fn names(s: &mut App, all: Result<Vec<String>, String>) {
     }
 }
 
-fn save_key(s: &mut App, _: &mut Tx) {
+fn save_key(s: &mut App, tx: &mut Tx) {
     let Some(x) = at(s).and_then(|w| w.secret.as_mut()).filter(|x| !x.busy) else { return };
     let words = x.edit.expose_secret(|k| k.trim().to_owned());
-    if words.is_empty() { x.wrong = Some("Paste the key first".into()); return }
-    if words.contains(['\n', '\r']) || !words.is_ascii() { x.wrong = Some("That isn\u{2019}t a key. It is one word without spaces".into()); return }
+    if words.is_empty() { x.wrong = Some("Paste the key first".into()); return over::again("dash-secret", tx) }
+    if words.contains(['\n', '\r']) || !words.is_ascii() { x.wrong = Some("That isn\u{2019}t a key. It is one word without spaces".into()); return over::again("dash-secret", tx) }
     // People copy the word in front of it too.
     let words = words.strip_prefix("Bearer ").unwrap_or(&words).to_owned();
     (x.busy, x.wrong) = (true, None);

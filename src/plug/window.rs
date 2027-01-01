@@ -246,15 +246,16 @@ pub fn view(s: &App, w: &Win, t: Theme, win: (f32, f32)) -> El {
     let id2 = a.id.clone();
     let keeps = s.plugs.kept.get(&a.id).is_some_and(|k| !k.lock().unwrap().all.is_empty());
     let end = if live {
-        row().w_full().pt(20.0).gap(8.0).flex_wrap()
+        row().w_full().gap(8.0).flex_wrap()
             .child(ui::outline(t, "plug-remove", "Remove").on_press(move |s: &mut App, tx: &mut Tx| { over::close(s, tx); remove(s, &id, tx) }))
             .children(keeps.then(|| ui::outline(t, "plug-forget", "Delete what it saved").on_press(move |s: &mut App, tx: &mut Tx| { over::close(s, tx); forget(s, &id2, tx) })))
             .child(el().grow(1.0)).child(ui::primary(t, "plug-done", "Done").on_press(done))
     } else {
         let name = if w.had.is_some() { "Update".to_owned() } else if w.from == From::Nobody { "Add anyway".into() } else { format!("Add {}", a.name) };
-        row().w_full().pt(20.0).gap(6.0).justify_end().child(ui::plain(t, "not-now", "Not now").h(36.0).on_press(over::close)).child(ui::primary(t, "plug-add", &name).h(36.0).on_press(done))
+        row().w_full().gap(6.0).justify_end().child(ui::plain(t, "not-now", "Not now").h(36.0).on_press(over::close)).child(ui::primary(t, "plug-add", &name).h(36.0).on_press(done))
     };
-    let page = col().w_full().px(26.0).pt(26.0).pb(24.0).child(head).children(warn).children(checked).child(list)
-        .children(w.wrong.clone().map(|e| text(e).key("plug-wrong").font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert"))).child(facts).child(end);
-    ui::window_around(t, win, 500.0, &format!("{} {}", if live { "About" } else { "Add" }, a.name), page)
+    let page = col().w_full().px(26.0).pt(26.0).pb(8.0).child(head).children(warn).children(checked).child(list).child(facts);
+    let end = col().w_full().px(26.0).pt(12.0).pb(24.0).gap(12.0)
+        .children(w.wrong.clone().map(|e| text(e).key("plug-wrong").font(theme::UI_SMALL).color(t.red).w_full().wrap().role("alert"))).child(end);
+    ui::window_with(t, win, 500.0, &format!("{} {}", if live { "About" } else { "Add" }, a.name), page, Some(end))
 }

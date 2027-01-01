@@ -344,16 +344,16 @@ pub fn switcher(s: &App, t: Theme) -> El {
     row().key("space").w_full().h(34.0).pl(7.0).pr(9.0).gap(8.0).items_center().radius(8.0)
         .fill(if open { t.chosen } else { Color::TRANSPARENT }).hover_fill(if open { t.chosen } else { t.wash })
         .role("button").label(format!("Space: {name}")).expanded(open).focusable(true).focus_ring(2.0, -2.0, t.ink)
-        .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Spaces { at: At::Key("space".into()) }, tx))
+        .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Spaces { at: At::Key("space".into()), keys: false }, tx))
         .child(mark(s, t, now))
         .child(text(name).font(theme::UI_STRONG).color(t.ink).grow(1.0).min_w(0.0).truncate())
         .child(icon(&icons::UPDOWN, 14.0).color(t.soft))
 }
 
-fn line(s: &App, t: Theme, i: usize, w: Within, name: &str) -> El {
+fn line(s: &App, t: Theme, i: usize, w: Within, name: &str, keys: bool) -> El {
     let on = s.within == w || s.spaces.is_empty();
     // On a phone there are no keys, and there are only ten.
-    let key = (!t.phone && i < 10 && !s.spaces.is_empty()).then(|| ui::caps(t, &[i.to_string()]));
+    let key = (keys && !t.phone && i < 10 && !s.spaces.is_empty()).then(|| ui::caps(t, &[i.to_string()]));
     let n = if let Within::Only(Some(id)) = w { s.others_in(Some(id)) } else { 0 };
     let many = (n > 0).then(|| text(format!("{} people", n + 1)).font(theme::UI_SMALL).color(t.soft));
     row().key(format!("in{i}")).w_full().h(t.row(32.0)).pl(if t.phone { 9.0 } else { 7.0 }).pr(9.0).gap(if t.phone { 14.0 } else { 8.0 }).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
@@ -369,16 +369,16 @@ fn line(s: &App, t: Theme, i: usize, w: Within, name: &str) -> El {
         .children(on.then(|| icon(&icons::CHECK, 15.0).color(t.soft)))
 }
 
-pub fn menu(s: &App, t: Theme, at: &At) -> El {
+pub fn menu(s: &App, t: Theme, at: &At, keys: bool) -> El {
     let (a, b, c, d, e) = (at.clone(), at.clone(), at.clone(), at.clone(), at.clone());
-    let rows = s.all_spaces().enumerate().map(|(i, id)| line(s, t, i + 1, Within::Only(id), s.space_name(id)));
+    let rows = s.all_spaces().enumerate().map(|(i, id)| line(s, t, i + 1, Within::Only(id), s.space_name(id), keys));
     let own = if let Within::Only(Some(id)) = s.within { Some(id) } else { None };
     let ours = own.is_none_or(|id| s.shared(Some(id)).is_none_or(|x| x.role == Role::Owner));
     let alone = s.spaces.is_empty();
     let hint = alone.then(|| text("Keep work, a company or a family apart. Each space has its own folders, tags and people.").font(t.ui_small()).color(t.soft)
         .w_full().wrap().px(9.0).pt(2.0).pb(8.0));
     popup::list(t, "Spaces").w(264.0)
-        .children((!alone).then(|| line(s, t, 0, Within::All, "Everything")))
+        .children((!alone).then(|| line(s, t, 0, Within::All, "Everything", keys)))
         .children((!alone).then(|| menu::line(t)))
         .child(col().key("spaces").w_full().max_h(t.most(288.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
         .child(menu::line(t))

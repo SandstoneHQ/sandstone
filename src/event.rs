@@ -551,7 +551,9 @@ pub fn repeat_menu(s: &App, t: Theme, id: u64, o: &Often) -> Option<El> {
             .children(wrong.then(|| ui::small(t, "Try 26 Feb or in 3 months. It has to be after the first one").wrap()))
     });
     Some(details::small(t, 300.0, "Repeats")
-        .child(row().w_full().gap(6.0).items_center().child(back(t, id)).child(text("Repeats").font(theme::UI_STRONG).color(t.ink)))
+        .child(row().w_full().gap(6.0).items_center().child(back(t, id)).child(text("Repeats").font(theme::UI_STRONG).color(t.ink).grow(1.0))
+            // Somebody looks at one of them, and the days to choose from are counted from the first.
+            .children(h.times.again().then(|| { let today = when::today(s.offset); ui::small(t, format!("{} {}", if d.day >= today { "From" } else { "Since" }, when::day_words(d.day, today))) })))
         .child(col().w_full().mx(-6.0).role("radiogroup").label("How often").child(pick("every-no".into(), "Never".into(), h.times.every.is_none(), None))
             .children(often.into_iter().enumerate().map(|(i, e)| pick(format!("every{i}"), e.words(), h.times.every == Some(e), Some(e)))))
         .child(ui::boxed(t, Some(&icons::RENEW), o.every.focused, field))

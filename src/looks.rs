@@ -270,19 +270,22 @@ fn follow(s: &App, t: Theme) -> El {
 
 fn right(s: &App, w: &Looks, t: Theme, small: bool) -> El {
     let (sides, own, said) = own(s, w, t, small);
-    if small || s.window.get().1 < 620.0 {
+    // Which one the picture shows, beside the button that closes the window.
+    let head = row().w_full().h(58.0).pl(20.0).pr(56.0).items_center().child(ui::title(t, shown(s, w).name.clone()).truncate());
+    if small || s.window.get().1 < 660.0 {
         // All of it is there, and scrolls.
-        let page = col().w_full().px(20.0).py(20.0).gap(16.0).child(el().w_full().h(300.0).child(swatch(&shown(s, w), true)))
+        let page = col().w_full().px(20.0).pb(20.0).gap(16.0).child(el().w_full().h(300.0).child(swatch(&shown(s, w), true)))
             .child(sides).child(follow(s, t)).child(ui::hair(t)).child(own).child(said.mt(-8.0))
             .children(small.then(|| row().child(ui::outline_with(t, "theme-file", &icons::UPLOAD, "Add from a file").on_press(from_file))));
-        return col().grow(1.0).min_w(0.0).h_full().child(ui::scroll("theme-right", page));
+        return col().grow(1.0).min_w(0.0).h_full().child(head).child(ui::scroll("theme-right", page));
     }
-    col().grow(1.0).min_w(0.0).h_full().px(20.0).py(20.0).gap(16.0)
+    let rest = col().w_full().grow(1.0).min_h(0.0).px(20.0).pb(20.0).gap(16.0)
         .child(swatch(&shown(s, w), small))
         .child(sides.child(el().pl(8.0).child(follow(s, t))))
         .child(ui::hair(t))
         .child(own)
-        .child(said.mt(-8.0))
+        .child(said.mt(-8.0));
+    col().grow(1.0).min_w(0.0).h_full().child(head).child(rest)
 }
 
 /// The themes for day and for night, the three colours of an own one, and whether it can be read.

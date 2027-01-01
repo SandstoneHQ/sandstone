@@ -102,9 +102,6 @@ pub static ALL: &[Action] = &[
     new(Everywhere, "go_account", "Account", "", "", Some(&icons::USER), |s, tx| s.can_sync() && yes(account::open(s, tx))),
     new(Everywhere, "go_panels", "Show or hide sidebars", "mod+\\", "", Some(&icons::PANEL), |s, _| s.web.is_none() && yes(s.next_panels())),
     over(new(Everywhere, "go_keys", "Keyboard shortcuts", "mod+/", "?", Some(&icons::KEYS), shortcuts::toggle)),
-    new(Notes, "notes_larger", "Larger words", "mod+=", "mod++", None, |s, _| crate::sizes::step(s, 1)),
-    new(Notes, "notes_smaller", "Smaller words", "mod+-", "", None, |s, _| crate::sizes::step(s, -1)),
-    new(Notes, "notes_usual", "Usual size of words", "mod+0", "", None, |s, _| crate::sizes::usual(s)),
     new(Everywhere, "go_vim", "Vim keys in notes, on or off", "", "", Some(&icons::KEYS), |s, tx| yes(vim::toggle(s, tx))),
     new(Everywhere, "go_update", "Check for updates", "", "", Some(&icons::RENEW), |s, tx| yes(update::look(s, tx))),
     new(Everywhere, "go_count", "What we count", "", "", Some(&icons::SHIELD), |s, tx| yes(crate::count::open(s, tx))),
@@ -133,7 +130,7 @@ pub static ALL: &[Action] = &[
         let on = s.note(id).is_some_and(|h| h.pinned);
         yes(s.say(if on { "Pinned to the top" } else { "Unpinned" }, None, tx))
     }),
-    new(Notes, "notes_all", "Choose every note in the list", "mod+a", "", None, |s, _| crate::picks::choose_all(s)),
+    new(Notes, "notes_all", "Select all notes in the list", "mod+a", "", None, |s, _| crate::picks::choose_all(s)),
     new(Notes, "notes_trash", "Move to Trash", DELETE, DELETE_TOO, Some(&icons::TRASH), |s, tx| {
         if !s.picks.notes.is_empty() { return yes(crate::picks::delete(s, tx)); }
         let Some((id, _)) = about(s, "", tx) else { return false };
@@ -149,12 +146,15 @@ pub static ALL: &[Action] = &[
         (_, true) => yes(web::open(s, tx)),
         _ => false,
     }),
+    new(Notes, "notes_larger", "Larger text", "mod+=", "mod++", None, |s, _| crate::sizes::step(s, 1)),
+    new(Notes, "notes_smaller", "Smaller text", "mod+-", "", None, |s, _| crate::sizes::step(s, -1)),
+    new(Notes, "notes_usual", "Normal text size", "mod+0", "", None, |s, _| crate::sizes::usual(s)),
     new(Notes, "notes_copy", "Copy as text", "y", "", Some(&icons::COPY), |s, tx| s.open.is_some() && s.in_notes() && yes(copy(s, tx))),
     over(new(Notes, "notes_quick", "Quick note", QUICK, "q", Some(&icons::QUICK), |s, tx| yes(quick::open(s, tx)))),
     new(Notes, "undo", "Undo", "u", "mod+z", None, undo),
     new(Notes, "notes_share", "Share", "shift+s", "", Some(&icons::SHARE), share::open_here),
     new(Notes, "notes_comment", "Comment", "shift+c", "mod+alt+m", Some(&icons::COMMENT), remarks::start),
-    over(new(Notes, "notes_task", "Who, when and how often", "mod+shift+d", "", Some(&icons::CALENDAR), planned::open_here)),
+    over(new(Notes, "notes_task", "Who does a task, when and how often", "mod+shift+d", "", Some(&icons::CALENDAR), planned::open_here)),
     new(Notes, "notes_import", "Import notes", "", "", Some(&icons::DOWNLOAD), |s, tx| yes(bring::open(s, tx))),
     new(Notes, "notes_export", "Export all notes", "", "", Some(&icons::UPLOAD), |s, tx| yes(export::open(s, tx))),
     new(Folders, "folders_create", "New folder", "shift+f", "", Some(&icons::NEWF), |s, tx| {
@@ -167,7 +167,7 @@ pub static ALL: &[Action] = &[
     }),
     new(Folders, "spaces_switch", "Switch space", "g s", "", None, |s, tx| {
         let at = At::Key(if s.side_shown.get() { "space" } else { button(s) }.into());
-        yes(popup::open(s, Menu::Spaces { at }, tx))
+        yes(popup::open(s, Menu::Spaces { at, keys: true }, tx))
     }),
     new(Folders, "sections_create", "New section in the sidebar", "", "", Some(&icons::SECTION), |s, tx| {
         let (at, space) = (At::Key(button(s).into()), s.home());
@@ -194,7 +194,7 @@ pub static ALL: &[Action] = &[
     new(Tasks, "tasks_read", "Open Tasks", "g t", "", Some(&icons::TASKS), |s, tx| yes(s.open_app(Id::Tasks, tx))),
     new(Tasks, "tasks_add", "Add a task", "n", "", None, |_, tx| yes(tx.focus_when_shown(plug::view::Ear::new("tasks.sandstone".into(), None, false).field_key("new"), false))),
     new(Tasks, "tasks_tick", "Tick or untick", "x", "", None, tasks::tick_here),
-    new(Tasks, "tasks_plan", "Who, when and how often", "d", "", None, tasks::plan_here),
+    new(Tasks, "tasks_plan", "Who does it, when and how often", "d", "", None, tasks::plan_here),
     new(Tasks, "tasks_mine", "Only mine, or everybody\u{2019}s", "shift+m", "", None, |s, tx| plug::does(s, "mine", tx)),
     new(Tasks, "tasks_done", "Show or hide done", "shift+d", "", None, |s, tx| plug::does(s, "done", tx)),
     new(Table, "table_read", "Open Table", "g b", "", Some(&icons::TABLE), |s, tx| yes(s.open_app(Id::Table, tx))),

@@ -90,21 +90,24 @@ pub fn hire(s: &mut App, name: &str, item: Option<i64>, then: impl FnOnce(&mut A
     });
 }
 
-fn done(s: &mut App, name: String, r: Result<(i64, String), Fail>) {
+fn done(s: &mut App, name: String, r: Result<(i64, String), Fail>, tx: &mut Tx) {
     let Some(k) = at(s) else { return };
     k.busy = false;
     match r {
         Ok((_, key)) => k.step = Step::Made { name, key },
-        Err(e) => k.wrong = Some(e.words),
+        Err(e) => {
+            k.wrong = Some(e.words);
+            over::again("key-name", tx);
+        }
     }
 }
 
-fn make(s: &mut App, _: &mut Tx) {
+fn make(s: &mut App, tx: &mut Tx) {
     let Some(k) = at(s).filter(|k| !k.busy) else { return };
     let name = k.edit.text.trim().to_owned();
     if name.is_empty() {
         k.wrong = Some("Give it a name first, such as Build machine".into());
-        return;
+        return over::again("key-name", tx);
     }
     if s.me().is_none_or(|m| m.public.is_none()) || s.sync.held.dark {
         if let Some(k) = at(s) { k.wrong = Some("This device has no key for your notes yet".into()) }
@@ -112,7 +115,7 @@ fn make(s: &mut App, _: &mut Tx) {
     }
     let Some(k) = at(s) else { return };
     (k.busy, k.wrong) = (true, None);
-    hire(s, &name.clone(), None, move |s, r, _| done(s, name, r));
+    hire(s, &name.clone(), None, move |s, r, tx| done(s, name, r, tx));
 }
 
 /// Another key for one that has one. What signs in with the old one is out at once.
@@ -121,7 +124,7 @@ pub fn renew(s: &mut App, who: &str, tx: &mut Tx) {
     hire(s, "", Some(item), move |s, r, tx| match r {
         Ok(_) => {
             open(s, Step::Name, tx);
-            done(s, name, r);
+            done(s, name, r, tx);
         }
         Err(e) => s.say(format!("There is no new key. {}", e.words), None, tx),
     });
@@ -161,7 +164,7 @@ fn code(t: Theme, key: &'static str, copy: String, shown: Option<String>) -> El 
 pub fn window(s: &App, k: &Key, t: Theme, win: (f32, f32)) -> El {
     let said = |words: &str| text(words.to_owned()).font(theme::UI).color(t.soft).w_full().wrap();
     let part = |words: &str| ui::label(t, words.to_owned()).pt(18.0).pb(7.0);
-    let end = |b: El| row().w_full().pt(22.0).justify_end().child(b.h(36.0));
+    let end = |b: El| row().w_full().px(26.0).pt(14.0).pb(24.0).justify_end().child(b.h(36.0));
     let web = k.step == Step::Web;
     let kind = match &k.step { Step::Made { name, .. } => known(name).0, _ => "mcp".into() };
     let title = match &k.step {
@@ -170,37 +173,37 @@ pub fn window(s: &App, k: &Key, t: Theme, win: (f32, f32)) -> El {
         Step::Web => "Claude and ChatGPT on the web".into(),
     };
     let top = row().gap(12.0).items_center().pb(18.0).child(view::badge(&kind, true, t)).child(row().gap(5.0).children((0..5).map(|_| crate::apps::dot(t.line, 4.0)))).child(icon(&logos::SANDSTONE, 44.0));
-    let page = col().w_full().px(26.0).pt(26.0).pb(24.0).child(top).child(text(title.clone()).font(theme::UI_PAGE).color(t.ink).w_full().wrap().pb(6.0));
+    let page = col().w_full().px(26.0).pt(26.0).pb(8.0).child(top).child(text(title.clone()).font(theme::UI_PAGE).color(t.ink).w_full().wrap().pb(6.0));
     let plus = s.me().is_some_and(|m| m.covered());
-    let page = match &k.step {
+    let (page, go) = match &k.step {
         // It goes through the server, so it is part of what pays for that.
         Step::Name | Step::Web if !plus => {
             let words = if web { "They can read and change what you choose, also when your computer is off. " } else { "It can read and change what you choose, from any machine, also when your computer is off. " };
             let (words, go) = if s.me().is_some() { (format!("{words}This is part of Plus, {}.", account::PRICE), "Get Plus") } else { (format!("{words}This is part of Plus, {}. Sign in first.", account::PRICE), "Sign in") };
-            page.child(said(&words)).child(end(ui::primary(t, "key-plus", go).on_press(|s: &mut App, tx: &mut Tx| account::open(s, tx))))
+            (page.child(said(&words)), end(ui::primary(t, "key-plus", go).on_press(|s: &mut App, tx: &mut Tx| account::open(s, tx))))
         }
-        Step::Name => page.child(said("One that works on a server, a build machine or another computer. It gets a key, and sees nothing until you choose a space."))
+        Step::Name => (page.child(said("One that works on a server, a build machine or another computer. It gets a key, and sees nothing until you choose a space."))
             .child(part("What is it called?"))
             .child(row().w_full().h(t.tall(40.0)).px(12.0).items_center().radius(8.0).border(1.0, if k.wrong.is_some() { t.red } else if k.edit.focused { t.soft } else { t.line })
                 .child(ui::input(&k.edit, "key-name", "Build machine", t).on_edit_opt(|s: &mut App| at(s).map(|k| &mut k.edit)).on_input_change(|s: &mut App, _| if let Some(k) = at(s) { k.wrong = None }).on_submit(make)))
-            .children(k.wrong.clone().map(|w| text(w).font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert")))
-            .child(end(ui::primary(t, "key-make", "Make a key").opacity(if k.busy { 0.6 } else { 1.0 }).on_press(make))),
-        Step::Made { key, .. } => page.child(said("Copy it now, it isn\u{2019}t shown again. Whoever has it can do what you let this agent do, so keep it like a password."))
+            .children(k.wrong.clone().map(|w| text(w).font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert"))),
+            end(ui::primary(t, "key-make", "Make a key").opacity(if k.busy { 0.6 } else { 1.0 }).on_press(make))),
+        Step::Made { key, .. } => (page.child(said("Copy it now, it isn\u{2019}t shown again. Whoever has it can do what you let this agent do, so keep it like a password."))
             .child(el().h(14.0)).child(code(t, "key-copy", key.clone(), None))
             .child(part("Put Sandstone on that machine")).child(code(t, "key-install", INSTALL.into(), None))
             .child(part("For Claude Code there")).child(code(t, "key-claude", command(key), Some(command(&format!("{}\u{2026}", key.chars().take(9).collect::<String>())))))
-            .child(said("Any other agent starts \u{201c}sandstone mcp\u{201d} with SANDSTONE_KEY set. A script can use \u{201c}sandstone call\u{201d}.").pt(12.0))
-            .child(end(ui::primary(t, "key-done", "Choose what it may do").on_press(|s: &mut App, tx: &mut Tx| {
+            .child(said("Any other agent starts \u{201c}sandstone mcp\u{201d} with SANDSTONE_KEY set. A script can use \u{201c}sandstone call\u{201d}.").pt(12.0)),
+            end(ui::primary(t, "key-done", "Choose what it may do").on_press(|s: &mut App, tx: &mut Tx| {
                 over::close(s, tx);
                 super::open(s, Tab::Who, tx);
             }))),
-        Step::Web => page.child(said("Give them this address, and they ask you to sign in to Sandstone. They show up here, and see nothing until you choose a space."))
+        Step::Web => (page.child(said("Give them this address, and they ask you to sign in to Sandstone. They show up here, and see nothing until you choose a space."))
             .child(el().h(14.0)).child(code(t, "key-web", format!("{}/mcp", s.sync.place.clone().unwrap_or_default()), None))
             .child(part("In Claude")).child(said("Settings, Connectors, Add custom connector"))
-            .child(part("In ChatGPT")).child(said("Settings, Apps, Create, with developer mode on"))
-            .child(end(ui::primary(t, "key-done", "Done").on_press(over::close))),
+            .child(part("In ChatGPT")).child(said("Settings, Apps, Create, with developer mode on")),
+            end(ui::primary(t, "key-done", "Done").on_press(over::close))),
     };
-    ui::window_around(t, win, 540.0, &title, page)
+    ui::window_with(t, win, 540.0, &title, page, Some(go))
 }
 
 /// A phone or a tablet, where no other program could use Sandstone.

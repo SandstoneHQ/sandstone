@@ -198,6 +198,10 @@ fn the_end_the_repeating_and_the_reminder_are_set_in_the_pop_up() {
     p.click("every2");
     p.frames(3);
     assert_eq!(p.rt.state.note(id).unwrap().times.every_words(m).as_deref(), Some("Every Monday"));
+    // It says which day the first one is on, since any of them can be the one that was opened.
+    let now = when::today(p.rt.state.offset);
+    let since = format!("{} {}", if m >= now { "From" } else { "Since" }, when::day_words(m, now));
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some(since.as_str())), "{since}");
     // Something that isn't in the list is written.
     p.click("every");
     p.typed("every 3 weeks");

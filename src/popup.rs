@@ -55,7 +55,8 @@ pub enum Menu {
     Forget { id: u64, at: At, going: Box<crate::who::Going> },
     Name { what: Naming, at: At, edit: TextEdit },
     /// The spaces, from the top of the sidebar.
-    Spaces { at: At },
+    /// `keys`: opened from the keyboard, so each says the number that chooses it. To somebody with a mouse they look like counts.
+    Spaces { at: At, keys: bool },
     /// The folder that an app shows.
     Which { of: apps::Page, at: At },
     /// What an app is and may do.
@@ -224,7 +225,7 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
         Menu::Picked { at } => (at, Align::End, crate::picks::all(s, t, at)),
         Menu::Move { id, at, edit, pick } => (at, Align::End, mover(s, t, *id, edit, *pick)),
         Menu::Name { what, at, edit } => (at, Align::Start, naming(s, t, *what, at, edit)),
-        Menu::Spaces { at } => (at, Align::Start, spaces::menu(s, t, at)),
+        Menu::Spaces { at, keys } => (at, Align::Start, spaces::menu(s, t, at, *keys)),
         Menu::Which { of, at } => (at, Align::Start, apps::which_menu(s, t, *of)),
         Menu::About { app, at } => (at, Align::End, apps::shop::about_menu(s, t, *app)),
         Menu::Day { day, whose, at } => (at, Align::Start, apps::calendar::day_menu(s, t, *day, *whose)?),
@@ -323,7 +324,7 @@ fn note(s: &App, t: Theme, id: u64, at: &At, from_list: bool) -> El {
         crate::way::to_note(s, id, list, tx);
         crate::way::as_one(s, |s| s.read_note(id, tx));
     }));
-    let several = (from_list && s.with_list()).then(|| act("m-several", &icons::CHECK, "Choose several", t, move |s, _| {
+    let several = (from_list && s.with_list()).then(|| act("m-several", &icons::CHECK, "Select several", t, move |s, _| {
         s.picks = crate::picks::Picks { notes: vec![id], each: true, list: true, from_note: Some(id), ..Default::default() };
     }));
     let m = list(t, title(h)).children(open).children(several);
@@ -393,7 +394,7 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         .child(line(t))
         .child(dots(t, f.color.as_deref(), true, move |s, c| s.change_folder(id, |f| f.color = c.map(str::to_owned))))))
         .children((may && removes).then(|| col().w_full().child(line(t))
-            .child(act("m-several", &icons::CHECK, "Choose several", t, move |s, _| s.picks = crate::picks::Picks { ids: vec![id], each: true, ..Default::default() }))
+            .child(act("m-several", &icons::CHECK, "Select several", t, move |s, _| s.picks = crate::picks::Picks { ids: vec![id], each: true, ..Default::default() }))
             .children((full && !private).then(|| act("m-remove", &icons::MINUS, "Remove, keep notes", t, move |s, tx| s.remove_folder(id, tx))))
             .child(act("m-delete", &icons::TRASH, crate::picks::with(s, &[id]), t, move |s, tx| s.remove_folders(&[id], true, tx))))))
 }
