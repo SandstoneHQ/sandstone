@@ -139,10 +139,12 @@ fn tag_list(s: &App, t: Theme) -> El {
     let shown = some.len();
     let tags = some.into_iter().map(|tag| {
         let to = Scope::Tag(tags::fixed(tag));
+        let name = tag.to_owned();
         let on = s.scope == to && s.notes_page() && !t.phone;
         el().key(format!("side-tag-{tag}")).h(if t.phone { 40.0 } else { 26.0 }).px(if t.phone { 9.0 } else { 7.0 }).radius(6.0).center().max_w(200.0).role("button").label(format!("#{tag}"))
             .fill(if on { t.chosen } else { Color::TRANSPARENT }).hover_fill(if on { t.chosen } else { t.wash })
             .focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App| s.go(to)).child(tags::hash(t, tag, on))
+            .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, popup::Menu::Tag { id: 0, tag: name.clone(), at: At::Point([p.x, p.y]) }, tx))
     });
     let n = s.tags.len();
     // Where every tag is already there, the window is for their names, and for what is pinned.

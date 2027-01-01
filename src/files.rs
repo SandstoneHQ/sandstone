@@ -142,6 +142,7 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, a: Att, field: El) -> El {
     let mut hold = col().key(pictures::key(id)).w_full().h(height(s, t, b)).px(16.0).radius(10.0).fill(fill).border(1.0, t.line)
         .cursor(Cursor::Pointer).focusable(true).role("button").label(format!("{}, {about}", named(b)))
         .on_press(move |s: &mut App, tx: &mut Tx| open(s, id, tx))
+        .on_secondary_press(move |s: &mut App, _, tx| pictures::pick(s, id, tx))
         .on_key(move |s: &mut App, ev, tx| on_key(s, id, ev, tx));
     if !s.reads() {
         hold = carry::source(t, hold, id);

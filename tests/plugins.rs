@@ -701,9 +701,18 @@ fn a_card_is_dragged_and_added() {
         p.frames(2);
     }
     assert!(matches!(p.rt.state.apps.drop, Some(apps::Drop::Lane(l, None)) if l == i), "it shows where it would go");
+    // The plugin is at work meanwhile. What it draws then doesn't know yet that the card was let go.
+    p.rt.update(|s, tx| for _ in 0..30 { sandstone::plug::tell(s, BOARD_ID, None, "changed", &[], tx.clock()) });
     p.rt.pointer_up(at.0, at.1);
     p.frames(1);
-    assert!(rect(&p, &format!("n{n:x}"))[0] < lane[0] + lane[2] && rect(&p, &format!("n{n:x}"))[0] >= lane[0], "it lies there at once");
+    let lies = |p: &Page| (lane[0]..lane[0] + lane[2]).contains(&rect(p, &format!("n{n:x}"))[0]);
+    assert!(lies(&p), "it lies there at once");
+    for _ in 0..2000 {
+        if !p.rt.state.plugs.busy() { break }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.frames(1);
+        assert!(lies(&p), "it went back for a moment");
+    }
     rest(&mut p);
     until(&mut p, "the note moved", |p| p.rt.state.note(n).unwrap().status.as_deref() == Some(&to));
     p.click(&format!("new{i}"));

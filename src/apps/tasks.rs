@@ -11,7 +11,7 @@ use crate::library::title;
 use crate::mention::Mention;
 use crate::stage::Stage;
 use crate::plan::{self, Now, Plan, Stands, Who};
-use crate::popup::At;
+use crate::popup::{self, At, Menu};
 use crate::store::{Head, Save, Write};
 use crate::theme::{self, Theme};
 use crate::{icons, planned, plug, ui, when};
@@ -686,6 +686,7 @@ pub(crate) fn one(s: &App, t: Theme, i: usize, level: u8, named: bool, live: boo
     } else { r };
     let r = if live && s.note(note).is_some_and(|h| s.may_edit(h)) {
         let words = k.data.text.clone();
+        let r = r.on_secondary_press(move |s: &mut App, p, tx| planned::open(s, note, id, At::Point([p.x, p.y]), tx));
         crate::drag::source(t, r, crate::drag::What::Task(id), move |_| words.clone())
     } else { r };
     let pad = f32::from(level) * 24.0;
@@ -717,6 +718,7 @@ pub(crate) fn card(s: &App, t: Theme, h: &Head, named: bool, live: bool) -> El {
     let r = if live {
         r.radius(4.0).cursor(rune::Cursor::Pointer).hover_fill(t.wash).role("button").label(format!("Open {words}")).focusable(true).focus_ring(2.0, -1.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| s.look_into(id, tx))
+            .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
     } else { r };
     let r = if live && s.may_edit(h) { crate::drag::source(t, r, crate::drag::What::Note(id), move |_| words.clone()) } else { r };
     let place = named.then(|| text(s.folder_name(h.folder).to_owned()).font(theme::UI_SMALL).color(t.soft).max_w(160.0).truncate());

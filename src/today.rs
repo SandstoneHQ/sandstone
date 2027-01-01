@@ -192,6 +192,14 @@ fn event(s: &App, t: Theme, x: Item, day: i64, now: u16) -> El {
     let dot = el().size(9.0, 9.0).radius(4.5).shrink_by(0.0).fill(x.color(s, t)).opacity(if gone { 0.45 } else { 1.0 });
     let r = row().key(key.clone()).w_full().min_h(t.tall(38.0)).items_center().radius(4.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer)
         .role("button").label(format!("{name}, {hours}")).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(x.open(At::Key(key)));
+    // What is from another calendar says all it has with a press.
+    let r = if let Item::Note(h, start) = x {
+        let id = h.id;
+        r.on_secondary_press(move |s: &mut App, p, tx| {
+            s.time = Some((id, start));
+            popup::open(s, popup::Menu::Note { id, at: At::Point([p.x, p.y]) }, tx);
+        })
+    } else { r };
     let r = if t.phone {
         r.py(8.0).gap(11.0).child(el().w(17.0).center().child(dot)).child(col().grow(1.0).min_w(0.0).gap(1.0).child(words.w_full().wrap_anywhere()).child(row().w_full().gap(8.0).child(when).children((!place.is_empty()).then(|| text(place).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate()))))
     } else {

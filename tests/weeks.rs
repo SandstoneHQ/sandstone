@@ -77,6 +77,31 @@ fn drag(p: &mut Page, a: (f32, f32), b: (f32, f32)) {
     p.frames(3);
 }
 
+/// What the calendar drew before it heard of the new day came after, and put it back for a moment.
+#[test]
+fn what_is_moved_never_goes_back_to_its_old_day() {
+    let mut p = with(&[("Dentist", 1, Some(600), 0)]);
+    let (id, first) = (head(&p, "Dentist").id, monday(&p));
+    // No frame waits for the calendar here, as on a computer.
+    p.calm = false;
+    // One with a length looks at its own day. Again and again, so that it happens at every moment of the work.
+    for turn in 0..80u64 {
+        let to = first + if turn % 2 == 0 { 3 } else { 1 };
+        let day = rect(&p, &format!("hours{to}"));
+        let lies = |p: &Page| (day[0]..day[0] + day[2]).contains(&rect(p, &format!("n{id:x}"))[0]);
+        p.rt.update(|s, tx| for _ in 0..3 { sandstone::plug::tell(s, "calendar.sandstone", None, "changed", &[], tx.clock()) });
+        // What it asks for is answered between two frames.
+        for _ in 0..1 + turn % 4 { p.frames(1); std::thread::sleep(std::time::Duration::from_micros(turn * 20)) }
+        p.rt.update(move |s, _| { s.set_date(id, Some(Date { day: to, minute: Some(600) })); });
+        for i in 0..2000 {
+            p.frames(1);
+            assert!(lies(&p), "on its old day again in turn {turn}, after {i}");
+            if i > 2 && !p.rt.state.plugs.busy() { break }
+            std::thread::sleep(std::time::Duration::from_micros(300));
+        }
+    }
+}
+
 #[test]
 fn it_opens_at_the_hours_that_count() {
     let mut p = with(&[("Swim", 1, Some(360), 45), ("Party", 2, Some(1260), 300)]);

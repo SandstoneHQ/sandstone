@@ -95,8 +95,10 @@ pub fn view(s: &App, t: Theme, h: &Head, about: String) -> El {
     });
     let tags = h.tags.iter().map(|tag| {
         let (key, name) = (format!("tag:{tag}"), tag.clone());
-        open(matches!(&s.menu, Some(Menu::Tag { tag: x, .. }) if x == tag), button(key.clone(), format!("#{tag}"))).max_w(240.0)
+            let (at, same) = (At::Key(key.clone()), tag.clone());
+        open(matches!(&s.menu, Some(Menu::Tag { tag: x, id: n, .. }) if x == tag && *n == id), button(key.clone(), format!("#{tag}"))).max_w(240.0)
             .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Tag { id, tag: name.clone(), at: At::Key(key.clone()) }, tx))
+                .on_secondary_press(move |s: &mut App, _, tx| popup::open(s, Menu::Tag { id, tag: same.clone(), at: at.clone() }, tx))
             .child(tags::hash(t, tag, false))
     });
     let given = crate::given::on(s, h);
@@ -203,8 +205,10 @@ pub fn rows(s: &App, t: Theme, h: &Head) -> El {
         let tag_w = (s.paper_w() - 48.0 - names).clamp(80.0, 240.0);
         let tags = h.tags.iter().map(|tag| {
             let (key, name) = (format!("tag:{tag}"), tag.clone());
+            let (at, same) = (At::Key(key.clone()), tag.clone());
             row().key(key.clone()).h(t.tall(30.0)).min_w(t.tap(30.0)).px(8.0).items_center().radius(7.0).max_w(tag_w).hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("button").label(format!("#{tag}")).focusable(true).focus_ring(2.0, 0.0, t.ink)
-                .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Tag { id, tag: name.clone(), at: At::Key(key.clone()) }, tx)).child(tags::hash(t, tag, false))
+                .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::Tag { id, tag: name.clone(), at: At::Key(key.clone()) }, tx))
+                .on_secondary_press(move |s: &mut App, _, tx| popup::open(s, Menu::Tag { id, tag: same.clone(), at: at.clone() }, tx)).child(tags::hash(t, tag, false))
         });
         let on = matches!(&s.menu, Some(Menu::Add { at: At::Key(k), .. }) if k == "add-detail");
         let add = edits.then(|| {
@@ -364,11 +368,12 @@ pub fn calendar(s: &App, t: Theme, d: &Dating, now: Option<(i64, i64)>, hours: b
         .child(grid)
 }
 
+/// The menu of a tag, on a note or, with 0 for the note, in the sidebar.
 pub fn tag_menu(t: Theme, id: u64, tag: &str) -> El {
     let (a, b, c) = (tag.to_owned(), tag.to_owned(), tag.to_owned());
     list(t, &format!("#{tag}")).min_w(250.0)
         .child(act("t-all", &icons::TAG, format!("See all #{tag}"), t, move |s, _| s.go(Scope::Tag(tags::fixed(&a)))))
-        .child(act("t-drop", &icons::X, "Remove from this note", t, move |s, tx| s.drop_tag(id, &b, tx)))
+        .children((id != 0).then(|| act("t-drop", &icons::X, "Remove from this note", t, move |s, tx| s.drop_tag(id, &b, tx))))
         .child(act("t-every", &icons::PEN, "Rename or remove everywhere", t, move |s, tx| tags::open_at(s, &c, tx)))
 }
 

@@ -393,6 +393,7 @@ pub(crate) fn event(s: &App, t: Theme, id: u64, day: Option<i32>, of: Option<i64
     let given: Vec<i64> = crate::given::on(s, h).into_iter().filter(|p| Some(*p) != of).collect();
     let r = row().key(format!("event{id:x}")).w_full().min_h(t.tall(38.0)).gap(11.0).items_center().radius(4.0).hover_fill(t.wash).cursor(rune::Cursor::Pointer)
         .role("button").label(name.clone()).focusable(true).focus_ring(2.0, -1.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| crate::event::look(s, id, start, tx))
+        .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, popup::Menu::Note { id, at: At::Point([p.x, p.y]) }, tx))
         .child(el().size(17.0, 17.0).center().child(icon(if card { &icons::KANBAN } else { &icons::CALENDAR }, 16.0).color(t.soft)))
         .child(text(name).font(theme::UI_LINE).color(t.ink).grow(1.0).min_w(0.0).truncate())
         .children((!given.is_empty()).then(|| crate::given::faces(s, t, t.paper, &given, 20.0, 3).shrink_by(0.0)))
@@ -526,7 +527,8 @@ pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
                 .child(col().w(UNTIL).gap(2.0).child(end).children(day)).child(row().w(GOES).children(said))
         };
         let r = r.key(format!("project{id:x}")).w_full().radius(8.0).cursor(rune::Cursor::Pointer).role("button").label(f.name.clone()).focusable(true).focus_ring(2.0, -2.0, t.ink)
-            .on_press(move |s: &mut App, tx: &mut Tx| if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), tx) } else { s.go(Scope::Folder(id)) });
+            .on_press(move |s: &mut App, tx: &mut Tx| if s.phone.get() { s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), tx) } else { s.go(Scope::Folder(id)) })
+            .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, popup::Menu::Folder { id, at: At::Point([p.x, p.y]) }, tx));
         col().w_full().child(if t.phone { r.press_fill(t.wash) } else { r.hover_fill(t.wash) }).child(ui::hair(t))
     }).collect::<Vec<_>>();
     let none = all.is_empty().then(|| text("A project is a folder with a page of its own. The page shows what is late, what comes next, the tasks, files and people.\n\nPress New project to start one. To turn a folder you have into a project, open its menu and choose Turn into a project.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(20.0));

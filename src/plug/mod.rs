@@ -128,6 +128,74 @@ pub struct Drawn {
     pub cut: bool,
 }
 
+/// What somebody moved by hand. It is drawn there at once, before the plugin heard of it.
+#[derive(Clone)]
+enum Moved {
+    Card { at: At, what: String, lane: usize, before: Option<String> },
+    Day { what: pieces::Mark, was: i32, now: i32 },
+    New { what: pieces::Mark, day: i32 },
+    Own { at: At, what: String, day: i32 },
+}
+
+impl Moved {
+    fn draw(&self, at: At, d: &mut Drawn) {
+        use pieces::{Is, Mark};
+        fn has(p: &Piece, what: (i32, Mark)) -> bool {
+            matches!(&p.is, Is::Dates(all) if all.contains(&what)) || p.kids.iter().any(|k| has(k, what))
+        }
+        fn redate(p: &mut Piece, what: (i32, Mark), now: i32) {
+            if let Is::Dates(all) = &mut p.is && all.contains(&what) {
+                for x in Arc::make_mut(all).iter_mut().filter(|x| **x == what) { x.0 = now }
+            }
+            p.kids.iter_mut().for_each(|k| redate(k, what, now));
+        }
+        fn add(p: &mut Piece, new: (i32, Mark)) -> bool {
+            if let Is::Dates(all) = &mut p.is && all.first().is_some_and(|a| a.0 <= new.0) && all.last().is_some_and(|b| new.0 <= b.0) {
+                Arc::make_mut(all).push(new);
+                return true;
+            }
+            p.kids.iter_mut().any(|k| add(k, new))
+        }
+        fn own(p: &mut Piece, what: &str, day: i32) {
+            if let Is::Dates(all) = &mut p.is && let Some(i) = p.kids.iter().position(|k| k.drag == what) {
+                for x in Arc::make_mut(all).iter_mut().filter(|x| x.1 == Mark::Own(i)) { x.0 = day }
+            }
+            p.kids.iter_mut().for_each(|k| own(k, what, day));
+        }
+        match self {
+            Moved::Card { at: a, what, lane, before } => if *a == at { card(Arc::make_mut(&mut d.piece), what, *lane, before.as_deref()) },
+            Moved::Day { what, was, now } => if has(&d.piece, (*was, *what)) { redate(Arc::make_mut(&mut d.piece), (*was, *what), *now) },
+            Moved::New { what, day } => if !has(&d.piece, (*day, *what)) { add(Arc::make_mut(&mut d.piece), (*day, *what)); },
+            Moved::Own { at: a, what, day } => if *a == at { own(Arc::make_mut(&mut d.piece), what, *day) },
+        }
+    }
+}
+
+/// Puts a card into another column of the board in this, or elsewhere in its own.
+fn card(p: &mut Piece, what: &str, lane: usize, before: Option<&str>) {
+    use pieces::{Is, Slot};
+    fn find(p: &mut Piece) -> Option<&mut Piece> {
+        if matches!(p.is, Is::Board { .. }) { Some(p) } else { p.kids.iter_mut().find_map(find) }
+    }
+    let Some(b) = find(p) else { return };
+    let mut all: Vec<&mut Piece> = b.kids.iter_mut().filter(|k| matches!(k.is, Is::Lane { .. })).collect();
+    let is = |l: &Piece, c: &Slot, what: &str| match c { Slot::Note(n) => format!("{n:x}") == what, Slot::Own(i) => l.kids.get(*i).is_some_and(|k| k.drag == what) };
+    let Some((from, i)) = all.iter().enumerate().find_map(|(n, l)| if let Is::Lane { cards, .. } = &l.is { Some((n, cards.iter().position(|c| is(l, c, what))?)) } else { None }) else { return };
+    if lane >= all.len() { return }
+    let l = &mut *all[from];
+    let Is::Lane { cards, .. } = &mut l.is else { return };
+    let mut card = cards.remove(i);
+    if let Slot::Own(n) = card && from != lane {
+        // Another column has its own things.
+        let own = l.kids[n].clone();
+        all[lane].kids.push(own);
+        card = Slot::Own(all[lane].kids.len() - 1);
+    }
+    let l = &mut *all[lane];
+    let to = if let (Is::Lane { cards, .. }, Some(b)) = (&l.is, before) { cards.iter().position(|c| is(l, c, b)) } else { None };
+    if let Is::Lane { cards, .. } = &mut l.is { let to = to.unwrap_or(cards.len()); cards.insert(to, card) }
+}
+
 enum Job {
     /// Something happened. Then it is drawn again in these places.
     Tell(Value, Vec<(At, Value)>),
@@ -177,6 +245,8 @@ pub struct Plug {
     pub stop: Option<String>,
     run: Option<Run>,
     drawn: HashMap<At, Drawn>,
+    /// What was moved by hand, and how many jobs it had to do before that. What it draws in those doesn't know of it yet.
+    moved: Vec<(usize, Moved)>,
     asked: HashMap<At, Place>,
     pub fields: HashMap<(At, String), TextEdit>,
     /// Where people look on its stages, and what they have in their hand.
@@ -207,7 +277,12 @@ pub struct Plug {
 
 impl Plug {
     fn new(about: About, from: From, allowed: Vec<Want>, spots: Vec<Spot>, file: Arc<[u8]>, makes: Option<(PathBuf, Option<SystemTime>)>) -> Plug {
-        Plug { about, from, allowed, spots, file, makes, stop: None, run: None, drawn: HashMap::new(), asked: HashMap::new(), fields: HashMap::new(), stages: HashMap::new(), rows: HashMap::new(), met: HashMap::new(), sets: HashMap::new(), wrote: HashMap::new(), folder: None, opens: None, tasks: false, events: false, knows: (0, 0), read: 0 }
+        Plug { about, from, allowed, spots, file, makes, stop: None, run: None, drawn: HashMap::new(), moved: Vec::new(), asked: HashMap::new(), fields: HashMap::new(), stages: HashMap::new(), rows: HashMap::new(), met: HashMap::new(), sets: HashMap::new(), wrote: HashMap::new(), folder: None, opens: None, tasks: false, events: false, knows: (0, 0), read: 0 }
+    }
+
+    fn by_hand(&mut self, m: Moved) {
+        for (at, d) in &mut self.drawn { m.draw(*at, d) }
+        if let Some(n) = self.run.as_ref().map(|r| r.waits).filter(|n| *n > 0) { self.moved.push((n, m)) }
     }
 
     pub fn num(&self) -> u64 {
@@ -382,72 +457,24 @@ impl Plugs {
 
     /// A card on a board of this plugin was let go somewhere else. It is drawn there until the plugin says where it stays.
     pub fn moved(&mut self, id: &str, at: At, what: &str, lane: usize, before: Option<&str>) {
-        use pieces::{Is, Slot};
-        fn find(p: &mut Piece) -> Option<&mut Piece> {
-            if matches!(p.is, Is::Board { .. }) { Some(p) } else { p.kids.iter_mut().find_map(find) }
-        }
-        let Some(b) = self.of(id).and_then(|p| p.drawn.get_mut(&at)).and_then(|d| find(Arc::make_mut(&mut d.piece))) else { return };
-        let mut all: Vec<&mut Piece> = b.kids.iter_mut().filter(|k| matches!(k.is, Is::Lane { .. })).collect();
-        let is = |l: &Piece, c: &Slot, what: &str| match c { Slot::Note(n) => format!("{n:x}") == what, Slot::Own(i) => l.kids.get(*i).is_some_and(|k| k.drag == what) };
-        let Some((from, i)) = all.iter().enumerate().find_map(|(n, l)| if let Is::Lane { cards, .. } = &l.is { Some((n, cards.iter().position(|c| is(l, c, what))?)) } else { None }) else { return };
-        if lane >= all.len() { return }
-        let l = &mut *all[from];
-        let Is::Lane { cards, .. } = &mut l.is else { return };
-        let mut card = cards.remove(i);
-        if let Slot::Own(n) = card && from != lane {
-            // Another column has its own things.
-            let own = l.kids[n].clone();
-            all[lane].kids.push(own);
-            card = Slot::Own(all[lane].kids.len() - 1);
-        }
-        let l = &mut *all[lane];
-        let to = if let (Is::Lane { cards, .. }, Some(b)) = (&l.is, before) { cards.iter().position(|c| is(l, c, b)) } else { None };
-        if let Is::Lane { cards, .. } = &mut l.is { let to = to.unwrap_or(cards.len()); cards.insert(to, card) }
+        if let Some(p) = self.of(id) { p.by_hand(Moved::Card { at, what: what.to_owned(), lane, before: before.map(str::to_owned) }) }
     }
 
     /// Something has another day. Where it is on the old one it is drawn on the new one, until the plugin says what is where.
     pub fn redated(&mut self, what: pieces::Mark, was: Option<i32>, now: Option<i32>) {
-        use pieces::Is;
-        fn has(p: &Piece, what: (i32, pieces::Mark)) -> bool {
-            matches!(&p.is, Is::Dates(all) if all.contains(&what)) || p.kids.iter().any(|k| has(k, what))
-        }
-        fn put(p: &mut Piece, what: (i32, pieces::Mark), now: i32) {
-            if let Is::Dates(all) = &mut p.is && all.contains(&what) {
-                for x in Arc::make_mut(all).iter_mut().filter(|x| **x == what) { x.0 = now }
-            }
-            p.kids.iter_mut().for_each(|k| put(k, what, now));
-        }
         let (Some(was), Some(now)) = (was, now) else { return };
         if was == now { return }
-        for d in self.all.iter_mut().flat_map(|p| p.drawn.values_mut()) {
-            if has(&d.piece, (was, what)) { put(Arc::make_mut(&mut d.piece), (was, what), now) }
-        }
+        for p in &mut self.all { p.by_hand(Moved::Day { what, was, now }) }
     }
 
     /// Something new has this day. It is drawn where that day is, until the plugin says so too.
     pub fn put_date(&mut self, what: pieces::Mark, day: i32) {
-        use pieces::Is;
-        fn put(p: &mut Piece, new: (i32, pieces::Mark)) -> bool {
-            if let Is::Dates(all) = &mut p.is && all.first().is_some_and(|a| a.0 <= new.0) && all.last().is_some_and(|b| new.0 <= b.0) {
-                Arc::make_mut(all).push(new);
-                return true;
-            }
-            p.kids.iter_mut().any(|k| put(k, new))
-        }
-        for d in self.all.iter_mut().filter(|p| p.app() == Some(crate::apps::Id::Calendar)).flat_map(|p| p.drawn.values_mut()) { put(Arc::make_mut(&mut d.piece), (day, what)); }
+        for p in self.all.iter_mut().filter(|p| p.app() == Some(crate::apps::Id::Calendar)) { p.by_hand(Moved::New { what, day }) }
     }
 
     /// Something of its own was let go on a day, and lies there until the plugin draws it.
     pub fn put_on(&mut self, id: &str, at: At, what: &str, day: i32) {
-        use pieces::{Is, Mark};
-        fn put(p: &mut Piece, what: &str, day: i32) {
-            if let Is::Dates(all) = &mut p.is && let Some(i) = p.kids.iter().position(|k| k.drag == what) {
-                for x in Arc::make_mut(all).iter_mut().filter(|x| x.1 == Mark::Own(i)) { x.0 = day }
-            }
-            p.kids.iter_mut().for_each(|k| put(k, what, day));
-        }
-        let Some(d) = self.all.iter_mut().find(|p| p.about.id == id).and_then(|p| p.drawn.get_mut(&at)) else { return };
-        put(Arc::make_mut(&mut d.piece), what, day);
+        if let Some(p) = self.of(id) { p.by_hand(Moved::Own { at, what: what.to_owned(), day }) }
     }
 
     pub fn kept(&mut self, id: &str) -> SharedKept {
@@ -798,6 +825,7 @@ fn give(s: &mut App, id: &str, job: Job, clock: f64) {
             }
         });
         if made.is_err() { return p.stop = Some("There isn\u{2019}t enough free memory to run it.".into()) }
+        p.moved.clear();
         p.run = Some(Run { n, jobs, ended, pressed, waits: 0, since: clock, again: None });
     }
     if let Some(r) = &mut p.run {
@@ -1021,7 +1049,9 @@ fn heard(s: &mut App, n: News, clock: f64, tx: &mut Tx) {
     }
     match n {
         News::Drawn { id, run, at, piece, cut, width } => if let Some(p) = runs(s, &id, run) {
-            p.drawn.insert(at, Drawn { piece: Arc::new(piece), width, cut });
+            let mut d = Drawn { piece: Arc::new(piece), width, cut };
+            for (_, m) in &p.moved { m.draw(at, &mut d) }
+            p.drawn.insert(at, d);
             view::fields(p, at, tx);
             view::stages(p, at);
             p.sets.clear();
@@ -1035,6 +1065,7 @@ fn heard(s: &mut App, n: News, clock: f64, tx: &mut Tx) {
         News::Done { id, run } => if let Some(p) = runs(s, &id, run) && let Some(r) = p.run.as_mut() {
             r.waits = r.waits.saturating_sub(1);
             r.since = clock;
+            p.moved.retain_mut(|m| { m.0 -= 1; m.0 > 0 });
             if r.waits == 0 { for g in p.stages.values_mut() { g.answered() } }
         },
         News::Stopped { id, run, why } => if let Some(p) = runs(s, &id, run) {

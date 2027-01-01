@@ -323,6 +323,7 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, p: Pic, caption: El) -> El {
         .child(pic);
     if s.web.is_none() {
         hold = hold.cursor(Cursor::Pointer).focusable(true).on_press(move |s: &mut App, tx: &mut Tx| pick(s, id, tx))
+            .on_secondary_press(move |s: &mut App, _, tx| pick(s, id, tx))
             .on_key(move |s: &mut App, ev, tx| on_key(s, id, ev, tx));
     }
     if !s.reads() {

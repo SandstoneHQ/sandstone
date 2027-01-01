@@ -261,6 +261,8 @@ pub fn view(s: &App, t: Theme) -> Option<El> {
     // In a low window a long one scrolls.
     let body = body.max_h(s.window.get().1 - 16.0).scroll(rune::ScrollSpec { stick_bottom: false });
     let body = match at {
+        // Beside the pointer it leaves the start of the task to be seen.
+        At::Point(_) if post.is_some() => body.anchored_fit("post", Side::Right, Align::Start, 2.0),
         _ if post.is_some() => body.anchored_fit("post", Side::Left, Align::Start, -1.0),
         At::Point([x, y]) => body.anchored_rect_fit([*x, *y, 1.0, 1.0], Side::Bottom, Align::Start, 2.0),
         At::Key(k) => body.anchored_fit(k.clone(), Side::Bottom, side, 6.0),
