@@ -718,6 +718,7 @@ fn a_card_is_dragged_and_added() {
     p.click(&format!("new{i}"));
     rest(&mut p);
     p.typed("Order the lamps");
+    p.key(rune::Key::Enter);
     until(&mut p, "there is a note for it", |p| p.rt.state.notes.iter().any(|h| h.title == "Order the lamps" && h.status.as_deref() == Some(&to) && h.folder.is_some()));
 }
 

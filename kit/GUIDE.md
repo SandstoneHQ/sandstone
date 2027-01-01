@@ -310,7 +310,7 @@ With `"notes"` in `wants` the boards of the person are yours too, those that Boa
 
     let b = app.board(app.folder())?;                          // lanes with cards, their tags, people, may_change
     app.put_card(&b.folder, note, lane, before)?;              // what came with Event::Drop
-    app.new_card(&b.folder, lane)?;                            // makes a note there and opens it, after a press
+    app.new_card(&b.folder, lane)?;                            // after a press. Names are written in the lane, one after another
     app.set_columns(&b.folder, &columns)?;                     // after a press. One without an id is new
 
 `person(id)` is the face of somebody in `b.people`, and `{}` in its `.tip` and `.label` is what they are called. Your plugin isn't told.

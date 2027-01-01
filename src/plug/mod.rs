@@ -880,7 +880,8 @@ pub(crate) fn tell_all(s: &mut App, id: &str, at: At, is: &str, more: Vec<(Strin
     if BY_HAND.contains(&is) && let Some(r) = s.plugs.get(id).and_then(|p| p.run.as_ref()) { r.pressed.store(when::now() as u64 + 5, Ordering::Relaxed) }
 }
 
-fn changed(s: &mut App, id: &str) {
+/// The page of this one shows at once what was just done on it, and doesn't wait for its turn.
+pub(crate) fn changed(s: &mut App, id: &str) {
     if s.plugs.get(id).is_some_and(|p| p.run.is_some()) { tell(s, id, None, "changed", &[], 0.0) }
 }
 

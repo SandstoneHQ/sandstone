@@ -224,28 +224,64 @@ fn a_link_in_it_opens_in_the_same_place() {
     shut(&p, Id::Kanban);
 }
 
+/// Every new card used to open a window of its own, so five of them were ten presses.
 #[test]
-fn a_new_card_is_written_there_and_an_empty_one_goes_again() {
+fn new_cards_are_written_one_after_another() {
     let mut p = open(Id::Kanban);
     p.click("app-folder");
     p.click("wh2");
     settle(&mut p);
+    let last = |p: &Page, n: usize| { let b = kanban::board(&p.rt.state, Some(2)); let c = &b.lanes[2].cards; c[c.len() - n..].iter().map(|h| h.title.clone()).collect::<Vec<_>>() };
     let n = p.rt.state.notes.len();
+    // Nothing written, nothing made.
+    for key in [Key::Escape, Key::Enter] {
+        p.click("new2");
+        settle(&mut p);
+        assert!(has(&p, "card-name") && !has(&p, "new2") && p.rt.state.peek.is_none());
+        p.key(key);
+        settle(&mut p);
+        assert!(!has(&p, "card-name") && has(&p, "new2"));
+        assert_eq!(p.rt.state.notes.len(), n);
+    }
     p.click("new2");
     settle(&mut p);
-    assert!(p.rt.state.peek.is_some() && p.rt.state.notes.len() == n + 1);
+    for name in ["Lift  shaft", "Stairs", "Roof"] {
+        p.typed(name);
+        p.key(Key::Enter);
+        p.frames(3);
+    }
+    settle(&mut p);
+    assert_eq!(last(&p, 3), ["Lift shaft", "Stairs", "Roof"]);
+    assert!(has(&p, &card(&p, "Roof")) && focused(&p) == "card-name", "and it goes on, {} {}", has(&p, &card(&p, "Roof")), focused(&p));
+    // A list is a card for each line, and the first goes on with what was typed.
+    p.typed("Ask");
+    p.rt.paste("- the baker\n- the owner\n");
+    settle(&mut p);
+    assert_eq!(last(&p, 2), ["Ask the baker", "the owner"]);
+    assert_eq!(p.rt.state.toast.as_ref().unwrap().words, "2 cards added");
+    // Escape keeps what was written, and so does a press elsewhere.
+    p.typed("Cellar");
     p.key(Key::Escape);
     settle(&mut p);
     shut(&p, Id::Kanban);
-    assert_eq!(p.rt.state.notes.len(), n, "nothing was written, so nothing is left");
+    assert!(!has(&p, "card-name"));
     p.click("new2");
     settle(&mut p);
-    p.typed("Lift shaft");
+    p.typed("Garden");
+    p.click("new0");
+    settle(&mut p);
+    assert_eq!(last(&p, 2), ["Cellar", "Garden"]);
+    assert!(has(&p, "card-name") && has(&p, "new2"), "the next ones go to the first column");
+    assert_eq!(p.rt.state.notes.len(), n + 7);
+    // Each is a note like any other, also on the disk.
+    let id = p.rt.state.notes.iter().find(|h| h.title == "Stairs").unwrap().id;
+    assert_eq!(p.rt.state.saver.hand().load(id).unwrap()[0].0.text, "Stairs");
+    // One press opens it.
     p.key(Key::Escape);
     settle(&mut p);
-    shut(&p, Id::Kanban);
-    let b = kanban::board(&p.rt.state, Some(2));
-    assert_eq!(b.lanes[2].cards.last().unwrap().title, "Lift shaft");
+    p.click(&format!("n{id:x}"));
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some());
 }
 
 #[test]
@@ -412,7 +448,6 @@ fn a_tag_shows_only_its_cards() {
     assert_eq!(e.label.as_deref(), Some("Only notes with #lease"));
     p.click("new0");
     settle(&mut p);
-    assert!(p.rt.state.peek.is_some(), "{:?} {:?}", p.rt.state.toast.as_ref().map(|t| &t.words), p.rt.state.menu.is_some());
     p.typed("Ask the baker");
     p.key(Key::Escape);
     p.wait(1.0);

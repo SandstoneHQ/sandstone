@@ -23,7 +23,12 @@ use crate::spaces;
 use crate::store::Write;
 use crate::walk::Way;
 
-pub use thing::{Canvas, Hue, P, Thing, What, file_of, wide, words_tall};
+/// The same file that the kit has.
+#[path = "../../../kit/src/tall.rs"]
+mod tall;
+
+pub use tall::{wide, words_tall};
+pub use thing::{Canvas, Hue, P, Thing, What, file_of};
 
 /// Something that can be put on a canvas: an icon, or the logo of a product.
 pub struct Shape {

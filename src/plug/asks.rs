@@ -640,7 +640,7 @@ impl Asks {
             "new_card" => {
                 self.needs(&Want::Notes { change: true }, "changing notes")?;
                 self.was_pressed()?;
-                let (lane, folder) = (str(m, "lane").to_owned(), str(m, "folder").to_owned());
+                let (id, lane, folder) = (self.id.clone(), str(m, "lane").to_owned(), str(m, "folder").to_owned());
                 self.app(move |s, who, tx| {
                     let f = board_of(s, who, &folder)?;
                     let b = kanban::board(s, f);
@@ -652,7 +652,7 @@ impl Asks {
                         None => Some((s.home(), None)).filter(|a| may(a.0, None)).or_else(|| s.folders.iter().find(|f| may(f.space, Some(f.id))).map(|f| (f.space, Some(f.id)))),
                     }.filter(|a| may(a.0, a.1)).ok_or("Notes can\u{2019}t be added there.")?;
                     let (column, place) = (l.column.clone(), kanban::under(l));
-                    kanban::add_to(s, &column, place, at, tx);
+                    if !crate::apps::lanes::begin(s, &id, f, &column, at, tx) { kanban::add_to(s, &column, place, at, tx) }
                     Ok(Value::Null)
                 })?
             }

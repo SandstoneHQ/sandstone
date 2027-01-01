@@ -339,11 +339,12 @@ fn h_j_k_l_go_from_card_to_card_and_on_to_the_sidebar() {
 fn a_new_card_starts_in_its_column_and_folder() {
     let mut p = board();
     p.click("new2");
+    p.wait(1.0);
     p.typed("Lift shaft");
-    p.frames(3);
+    p.key(Key::Enter);
+    p.wait(1.0);
     let h = p.rt.state.note(id(&p, "Lift shaft")).unwrap().clone();
-    assert!(p.rt.state.in_notes() && h.folder == Some(2) && h.status.as_deref() == Some("review"));
-    p.click("side-kanban");
+    assert!(!p.rt.state.in_notes() && h.folder == Some(2) && h.status.as_deref() == Some("review"));
     assert_eq!(lanes(&p, Some(2))[2].last().unwrap(), "Lift shaft");
 }
 
@@ -1324,6 +1325,7 @@ fn an_empty_folder_starts_with_its_board() {
     p.typed("n");
     p.frames(3);
     p.typed("Sand the hull");
+    p.key(Key::Enter);
     settle(&mut p);
     let h = p.rt.state.notes.iter().find(|h| h.title == "Sand the hull").unwrap();
     assert!(h.folder == Some(f) && h.status.is_some(), "a card is a note in the folder");

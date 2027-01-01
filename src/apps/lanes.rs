@@ -16,7 +16,7 @@ use crate::pieces::{Is, Piece, Slot};
 use crate::plug;
 use crate::plug::view::Ear;
 use crate::popup::{self, At, Menu};
-use crate::stage::{Stage, ring};
+use crate::stage::{Column, Stage, ring};
 use crate::store::Head;
 use crate::theme::{self, Theme};
 use crate::{icons, pictures, ui, when};
@@ -202,6 +202,98 @@ pub fn add_from(s: &mut App, of: Option<u64>, tx: &mut Tx) {
     s.note_at(place, |h| h.status = Some(first), tx);
 }
 
+// New cards, one after another.
+
+/// The field at the end of a column, on the page of a board.
+pub struct Adds {
+    /// The plugin whose page that is.
+    id: String,
+    column: Column,
+    at: super::Place,
+    folder: Option<u64>,
+    name: rune::TextEdit,
+}
+
+const NAME: &str = "card-name";
+
+/// Puts a field for the name of a new card in this column, when this plugin's page is a board that shows it. A phone has no
+/// room for both that and the keys, so there a card opens as before.
+pub(crate) fn begin(s: &mut App, id: &str, folder: Option<u64>, column: &Column, at: super::Place, tx: &mut Tx) -> bool {
+    let shown = |p: &plug::Plug| p.board(None).is_some_and(|b| b.kids.iter().any(|k| matches!(k.is, Is::Lane { .. }) && k.key == column.id));
+    if s.phone.get() || from(s, None).is_none_or(|e| e.id != id) || !s.plugs.get(id).is_some_and(shown) { return false }
+    // The new ones are at the end, so all of them have to be there.
+    s.apps.long.insert(column.id.clone());
+    s.apps.adds = Some(Box::new(Adds { id: id.to_owned(), column: column.clone(), at, folder, name: ui::typing("") }));
+    tx.focus_when_shown(NAME, false);
+    tx.scroll_into_view(NAME);
+    true
+}
+
+/// As if somebody was writing in this column. Only for the scenes.
+pub(crate) fn pretend(s: &mut App, folder: Option<u64>, lane: usize, words: &str) {
+    let Some(column) = kanban::board(s, folder).lanes.get(lane).map(|l| l.column.clone()) else { return };
+    let id = plug::of_app(super::Id::Kanban).unwrap_or_default().to_owned();
+    let mut name = ui::typing(words);
+    name.anchor = name.focus;
+    s.apps.adds = Some(Box::new(Adds { id, column, at: (None, folder), folder, name }));
+}
+
+/// Makes a card of each of these names.
+fn make(s: &mut App, names: &[String]) {
+    let Some((id, column, at, folder)) = s.apps.adds.as_ref().map(|a| (a.id.clone(), a.column.clone(), a.at, a.folder)) else { return };
+    for name in names {
+        let Some(l) = kanban::board(s, folder).lanes.into_iter().find(|l| l.column.id == column.id) else { return };
+        let place = kanban::under(&l);
+        kanban::named(s, name, &column, place, at);
+    }
+    s.relist();
+    plug::changed(s, &id);
+}
+
+/// What is in the field becomes a card, and the field is empty again. It says whether there was anything.
+fn next(s: &mut App) -> bool {
+    let Some(a) = &mut s.apps.adds else { return false };
+    let name = a.name.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    a.name = ui::typing("");
+    if !name.is_empty() { make(s, std::slice::from_ref(&name)) }
+    !name.is_empty()
+}
+
+/// Nobody loses a name that was written: it becomes a card as well.
+fn end(s: &mut App) {
+    next(s);
+    s.apps.adds = None;
+}
+
+fn writes(s: &App, t: Theme, l: &Lane, ear: Option<&Ear>, on: On) -> Option<El> {
+    let a = s.apps.adds.as_ref().filter(|a| !t.phone && on.block.is_none() && a.column.id == l.id && ear.is_some_and(|e| e.id == a.id))?;
+    let field = rune::text_input(&a.name, theme::UI_STRONG).key(NAME).single_line().w_full().min_w(0.0).color(t.ink).caret(t.accent, t.selection)
+        .placeholder("Card name", t.soft).label(format!("Name of the new card in {}", l.name))
+        .on_edit_opt(|s: &mut App| s.apps.adds.as_mut().map(|a| &mut a.name))
+        .on_submit(|s: &mut App, tx: &mut Tx| if next(s) { tx.focus_when_shown(NAME, false); tx.scroll_into_view(NAME) } else { end(s); tx.blur() })
+        .on_input_key(|s: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| {
+            if ev.key != rune::Key::Escape { return false }
+            end(s);
+            tx.blur();
+            true
+        })
+        .on_input_paste(|s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| {
+            let mut all = plug::view::lines_of(c.text());
+            let Some(a) = s.apps.adds.as_mut().filter(|_| all.len() > 1) else { return false };
+            // What was typed already is the beginning of the first.
+            let had = a.name.text.trim().to_owned();
+            a.name = ui::typing("");
+            if !had.is_empty() { all[0] = format!("{had} {}", all[0]) }
+            make(s, &all);
+            s.say(format!("{} cards added", all.len()), None, tx);
+            tx.scroll_into_view(NAME);
+            true
+        })
+        .on_focus_change(|s: &mut App, has, _: &mut Tx| if !has { end(s) });
+    Some(col().key("card-new").w_full().px(12.0).pt(10.0).pb(10.0).gap(4.0).radius(10.0).fill(t.lift).border(1.0, t.line)
+        .child(field).child(text("Return adds it and starts the next").font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2)))
+}
+
 // Dragging.
 
 /// The place under the pointer, from the cards on the screen.
@@ -303,11 +395,13 @@ fn lane(s: &App, t: Theme, b: &Lanes, i: usize, l: &Lane, w: f32, on: On) -> El 
         // Somebody who only reads can't add one.
         _ => (on.live || on.block.is_none()).then(|| new().on_press(move |s: &mut App, tx: &mut Tx| { let f = super::inset::folder_of(s, on.block, super::Id::Kanban); kanban::add(s, f, i, tx) })),
     };
+    let writes = writes(s, t, l, b.ear, on);
+    let new = new.filter(|_| writes.is_none());
     let new = match new { Some(e) => Some(e.children(last.then(mark))), None => last.then(|| el().w_full().h(2.0).child(mark())) };
     let fill = if here { t.chosen } else if t.dark { t.bg } else { t.wash };
     col().key(on.key(format_args!("lane{i}"))).w(w).min_w(w).pt(6.0).px(8.0).pb(8.0).gap(8.0).radius(12.0).fill(fill).hover_group_pointer().scroll_snap_align_xy(rune::ScrollSnapAlign::Start, rune::ScrollSnapAlign::None).scroll_snap_stop(rune::ScrollSnapStop::Always)
         .role("group").label(format!("{}, {}", l.name, l.cards.len()))
-        .child(head).children(cards).children(more).children(new)
+        .child(head).children(cards).children(more).children(writes).children(new)
 }
 
 /// A card by itself, among other things that a plugin drew.

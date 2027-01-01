@@ -42,12 +42,14 @@ pub mod day;
 pub mod json;
 pub mod keep;
 pub mod piece;
+mod tall;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing;
 
 pub use day::Day;
 pub use json::Json;
 pub use keep::keep;
+pub use tall::words_tall;
 pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, picture, dates, dot, entry, field, float, icon,
     ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape,
     sign, small, space, stage, table, tag_menu, task, text, title, todo, tool, undated, week, wire};
@@ -961,7 +963,8 @@ impl App {
         self.act("put", Json::map().with("folder", folder).with("note", note).with("lane", lane).with("before", before))
     }
 
-    /// Makes a note in that lane and opens it, so that somebody can write its title. Only after they pressed something.
+    /// Lets somebody write the names of new cards at the end of that lane, each of which is a note. On a phone, and where no such
+    /// lane is on the page, it makes one and opens it. Only after they pressed something.
     pub fn new_card(&mut self, folder: &str, lane: &str) -> Answer<()> {
         self.act("new_card", Json::map().with("folder", folder).with("lane", lane))
     }

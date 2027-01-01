@@ -1158,6 +1158,13 @@ fn canvas_does(s: &mut App, id: u64, does: &str) {
     });
 }
 
+/// A new card that somebody is writing the name of, in the second column.
+fn adds(s: &mut App, words: &str) {
+    page(s, Page::One(Id::Kanban));
+    s.show_folder(Id::Kanban, Some(2));
+    crate::apps::lanes::pretend(s, Some(2), 1, words);
+}
+
 /// Pictures on the first canvas, with arrows and a card about them, and the first one chosen. One of them isn't on this device.
 fn photos(s: &mut App) {
     canvas(s, 900, |_| {});
@@ -1662,6 +1669,8 @@ pub const SCENES: &[Scene] = &[
     ("dark-canvas-tower", |s| { dark(s); canvas_does(s, 900, "choose 9") }),
     ("light-canvas-shapes", |s| { light(s); canvas_does(s, 901, "shape") }),
     ("dark-canvas-shapes", |s| { dark(s); canvas_does(s, 901, "shape") }),
+    ("light-kanban-adds", |s| { light(s); adds(s, "Ask about the lift shaft") }),
+    ("dark-kanban-adds", |s| { dark(s); adds(s, "") }),
     ("light-canvas-pictures", |s| { light(s); photos(s) }),
     ("dark-canvas-pictures", |s| { dark(s); photos(s) }),
     ("light-canvas-sizes", |s| { light(s); sized(s, "28") }),

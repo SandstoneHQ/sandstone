@@ -174,7 +174,7 @@ fn the_list_of_news() {
     let at = if b.p.rt.elements().iter().any(|e| e.key.as_deref() == Some("news0") && e.label.as_deref().is_some_and(|l| l.contains("gave"))) { "news1" } else { "news0" };
     b.p.click(at);
     until(&mut [&mut b], "the thread is open", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().remarks.open.is_some());
-    assert!(b.says("Is it two?") && !is_new(&b, ours));
+    until(&mut [&mut b], "it shows, and the note isn\u{2019}t new any more", |d| d[0].says("Is it two?") && !is_new(d[0], ours));
     // The other notes are marked as seen without opening them.
     let plan = named(&a, "Plan");
     write(&mut a, plan, 1, "?");

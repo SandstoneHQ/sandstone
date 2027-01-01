@@ -46,7 +46,7 @@ pub fn tile(a: &About, size: f32) -> El {
 }
 
 /// The words of every line that says something, without the signs of a list before them.
-fn lines_of(text: &str) -> Vec<String> {
+pub(crate) fn lines_of(text: &str) -> Vec<String> {
     if text.lines().take(2).count() < 2 { return Vec::new() }
     crate::clip::from_text(text).into_iter().map(|d| d.text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).take(MOST_LINES).collect()
 }

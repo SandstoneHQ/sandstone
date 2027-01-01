@@ -131,6 +131,8 @@ pub struct Apps {
     pub week: calendar::week::Week,
     /// Columns that show all of their cards.
     pub long: HashSet<String>,
+    /// New cards that somebody is writing the names of, in their column.
+    pub adds: Option<Box<lanes::Adds>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

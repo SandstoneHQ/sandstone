@@ -457,7 +457,8 @@ pub fn filled(mut s: Sqlite, store: Vec<Vec<Data>>) -> Sqlite {
 
 /// The app on one device.
 pub struct Device {
-    pub p: Page,
+    /// Not on the stack: a window takes 150 KB of it, and a test with five of them had none left.
+    pub p: Box<Page>,
     pub secret: String,
     pub url: String,
     /// The person at it lets their other devices in as soon as they ask, without a look at the letters.
@@ -485,7 +486,7 @@ impl Device {
 
     pub fn at(url: &str, mut app: App) -> Device {
         app.sync.place = Some(url.to_owned());
-        let mut p = Page::new(app);
+        let mut p = Box::new(Page::new(app));
         sync::start(&mut p.rt.state, Arc::new(|| {}));
         Device { p, secret: String::new(), url: url.to_owned(), kind: true, let_in: Vec::new() }
     }

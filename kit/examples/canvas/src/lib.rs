@@ -688,9 +688,8 @@ impl Plugin for Page {
                 if name == "more" { t.more = said } else { t.words = said }
                 if *t == was { return }
                 if t.is == Kind::Card {
-                    // As tall as its words need, until Sandstone says it exactly.
-                    let across = ((t.w - 28.0) / 8.2).max(6.0) as usize;
-                    t.h = (t.words.lines().map(|l| l.chars().count() / across + 1).sum::<usize>().max(1) as f32 * 22.4 + 24.0).max(t.own.map_or(84.0, |o| o.1));
+                    // As tall as it is when it was kept, so it doesn't jump when the last word is written.
+                    t.h = words_tall(&t.words, t.w).max(t.own.map_or(84.0, |o| o.1));
                 }
                 self.unsaved.get_or_insert(was);
                 app.again_in(0.2);

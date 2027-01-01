@@ -618,7 +618,7 @@ def drag_to_folder(w):
 
 def a_board(w):
     # A card in the first column, then dragged to the third.
-    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "wait .9")
+    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "key enter", "wait .9")
     w.until(lambda: w.ask("SELECT title, status FROM notes WHERE title = 'Harbour'") == [("Harbour", "ideas")], "the note in the first column")
     w.do("key esc", "wait .3", "type gk", "wait .6")
     w.picture("board")
@@ -635,7 +635,7 @@ def a_board(w):
 
 def a_board_in_a_note(w):
     # A card from the board of Kanban, moved on the board inside another note, and both there after a restart.
-    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "wait .9")
+    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "key enter", "wait .9")
     w.do("key ctrl n", "wait .4", "type Plan", "key enter", "type /board", "wait .3", "key enter", "wait .3", "type goes on", "wait .9")
     w.picture("in")
     w.until(lambda: w.ask("SELECT kind, text FROM blocks WHERE kind LIKE 'app%' OR text = 'goes on' ORDER BY pos") == [("app kanban 0", ""), ("text", "goes on")], "the board and the words under it")

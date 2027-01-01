@@ -9,9 +9,11 @@ use rune::Tx;
 use super::inset::folder_of;
 use super::Id;
 use crate::app::App;
+use crate::doc::{Data, Doc, Kind, new_id};
 use crate::library::Undo;
 use crate::stage::{self, Column, Stage};
-use crate::store::Head;
+use crate::store::{Head, Save};
+use crate::when;
 
 pub struct Lane<'a> {
     pub column: Column,
@@ -144,6 +146,17 @@ pub fn add_to(s: &mut App, column: &Column, place: f64, at: (crate::spaces::Id, 
     let blank = Head { folder: at.1, ..Head::default() };
     let Some(status) = stands_for(s, &blank, column).map(|c| c.id) else { return };
     s.note_at(at, |h| (h.status, h.place) = (Some(status), place), tx);
+}
+
+/// A card with this name, which isn't opened.
+pub(crate) fn named(s: &mut App, name: &str, column: &Column, place: f64, at: super::Place) {
+    let blank = Head { folder: at.1, ..Head::default() };
+    let Some(status) = stands_for(s, &blank, column).map(|c| c.id) else { return };
+    let now = when::now();
+    let head = Head { id: new_id(), title: name.to_owned(), created: now, edited: now, folder: at.1, space: at.0, status: Some(status), place, ..Head::default() };
+    let changes = Doc::new(vec![Data::new(Kind::Title, name), Data::new(Kind::Text, "")]).take_changes();
+    s.saver.save(Save { head: head.clone(), changes });
+    s.notes.insert(0, head);
 }
 
 // Changing the columns.

@@ -290,8 +290,14 @@ fn a_card_grows_with_its_words() {
     let was = place(&p, id);
     p.typed("The first line").key(Key::Enter);
     writes(&mut p, "and a second that is long enough to need more than one line of its own");
-    assert!(place(&p, id)[3] > was[3], "{was:?} {:?}", place(&p, id));
+    let tall = place(&p, id);
+    assert!(tall[3] > was[3], "{was:?} {tall:?}");
     key_of(&mut p, Key::Escape);
+    // It is as tall as it was while somebody wrote, also when everything has come to rest.
+    assert_eq!(place(&p, id), tall);
+    for _ in 0..10 { p.wait(0.2) }
+    rest(&mut p);
+    assert_eq!(place(&p, id), tall);
     assert!(matches!(what(&p, id), What::Card { words, .. } if words.starts_with("The first line\nand a second")));
     // Wider, by its corner.
     let r = place(&p, id);

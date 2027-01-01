@@ -6,7 +6,7 @@ use super::route::{self, Rect};
 /// How far the pointer goes before a press is a drag.
 pub(crate) const FAR: f32 = 4.0;
 pub fn label_width(words: &str) -> f32 {
-    super::thing::wide(words) * 13.0 + 16.0
+    super::wide(words) * 13.0 + 16.0
 }
 
 /// Where arrows are pulled from: beside the middle of each side, `out` away from it. The side itself is for the size.
