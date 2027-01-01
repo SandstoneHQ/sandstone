@@ -192,13 +192,18 @@ fn ticked(mut d: Data) -> Data {
     d
 }
 
-/// Blocks from plain text: a line is a block, and the usual Markdown line starts are understood.
-pub fn from_text(text: &str) -> Vec<Data> {
+/// Blocks from plain text: a line is a block, and the usual Markdown is understood, as `**bold**` from an agent.
+pub fn from_text(text: &str) -> Vec<Data> { read(text, Data::read_signs) }
+
+/// The same, with every sign inside of a line as it is.
+pub fn from_plain(text: &str) -> Vec<Data> { read(text, |d| d) }
+
+fn read(text: &str, signs: fn(Data) -> Data) -> Vec<Data> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     if !text.trim_end_matches('\n').contains('\n') {
         // One line goes into the sentence it is pasted in.
         let one = text.trim_end_matches('\n');
-        return if one.is_empty() { Vec::new() } else { vec![Data::new(Kind::Text, one)] };
+        return if one.is_empty() { Vec::new() } else { vec![signs(Data::new(Kind::Text, one))] };
     }
     let mut out = Vec::new();
     let mut code: Option<Vec<&str>> = None;
@@ -212,7 +217,7 @@ pub fn from_text(text: &str) -> Vec<Data> {
                 rows.push(r);
                 lines.next();
             }
-            out.extend(tables::table(rows.into_iter().map(|r| r.into_iter().map(|c| Data::new(Kind::Text, c)).collect()).collect()));
+            out.extend(tables::table(rows.into_iter().map(|r| r.into_iter().map(|c| signs(Data::new(Kind::Text, c))).collect()).collect()));
             continue;
         }
         if line.trim_start().starts_with("```") {
@@ -229,7 +234,7 @@ pub fn from_text(text: &str) -> Vec<Data> {
         if line.trim().is_empty() {
             continue;
         }
-        let mut d = markdown_line(line);
+        let mut d = signs(markdown_line(line));
         crate::plan::from_signs(&mut d);
         out.push(d);
     }

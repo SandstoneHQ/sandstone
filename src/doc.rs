@@ -140,6 +140,47 @@ pub struct Ticker {
 /// How highlighted words are kept: as a colour, the one inline mark Rune has to spare.
 pub const HIGHLIGHT: &str = "#ffe99a";
 
+/// Words between two signs, as Markdown has them.
+pub struct Signed {
+    from: usize,
+    /// How long the sign before them is.
+    open: usize,
+    end: usize,
+    /// Where the sign after them ends.
+    at: usize,
+    mark: Mark,
+}
+
+/// `**bold**`, `*italic*`, `_italic_`, `~~crossed out~~`, `==marked==`, code between two backticks and `[words](address)`, when they
+/// end at `at`. What is only a star or a line between words, a name like `one_two_` or a part of a web address stays as it is.
+pub fn signed(words: &str, marks: &[MarkRange], at: usize) -> Option<Signed> {
+    let own = |s: &Signed| {
+        let sign = |r: &Range<usize>| r.start < s.from + s.open && r.end > s.from || r.start < s.at && r.end > s.end;
+        let web = || if matches!(s.mark, Mark::Link(_)) { Vec::new() } else { crate::links::bare(words, marks) };
+        !marks.iter().any(|m| matches!(m.mark, Mark::Link(_) | Mark::Code) && sign(&m.range())) && !web().iter().any(sign)
+    };
+    let inner_is = |s: &str| !s.is_empty() && !s.starts_with(char::is_whitespace) && !s.ends_with(char::is_whitespace) && !s.contains('\n');
+    if words[..at].ends_with(')') {
+        let end = words[..at].rfind("](")?;
+        let from = words[..end].rfind('[')?;
+        let (inner, to) = (&words[from + 1..end], &words[end + 2..at - 1]);
+        let whole = ["https://", "http://", "mailto:"].iter().any(|p| to.starts_with(p));
+        // An address can have brackets of its own, and then this one isn't the last.
+        let open = to.matches('(').count() != to.matches(')').count();
+        if !inner_is(inner) || inner.contains(']') || words[..from].ends_with(['!', '[']) || !whole || open { return None }
+        return Some(Signed { from, open: 1, end, at, mark: Mark::Link(crate::editor::address(to)?) }).filter(own);
+    }
+    let (sign, mark) = [("**", Mark::Bold), ("~~", Mark::Strike), ("==", highlight()), ("`", Mark::Code), ("*", Mark::Italic), ("_", Mark::Italic)]
+        .into_iter().find(|(s, _)| words[..at].ends_with(s))?;
+    let (open, end) = (sign.len(), at - sign.len());
+    let from = words[..end].rfind(sign)?;
+    let inner = &words[from + open..end];
+    let c = sign.chars().next()?;
+    let beside = |x: Option<char>| x.is_some_and(|x| x.is_alphanumeric() || x == c);
+    if !inner_is(inner) || inner.starts_with(c) || inner.ends_with(c) || beside(words[..from].chars().next_back()) || beside(words[at..].chars().next()) { return None }
+    Some(Signed { from, open, end, at, mark }).filter(own)
+}
+
 pub fn highlight() -> Mark {
     Mark::Color(HIGHLIGHT.into())
 }
@@ -247,6 +288,29 @@ impl Data {
             }
         }
         at >= r.end
+    }
+
+    fn without(&self, s: &Signed) -> Data {
+        let mut new = Data { id: self.id, ..self.slice(0..s.from) };
+        new.push(&self.slice(s.from + s.open..s.end));
+        new.push(&self.slice(s.at..self.text.len()));
+        new.set_mark(&(s.from..s.end - s.open), &s.mark, true);
+        new
+    }
+
+    /// The same with every sign in it read, for words that come from elsewhere.
+    pub fn read_signs(mut self) -> Data {
+        // A line this long is data, and nobody put stars around its words.
+        if !self.kind.takes_marks() || self.text.len() > 20_000 { return self }
+        let mut at = 0;
+        while let Some(i) = self.text[at..].find(['*', '_', '~', '=', '`', ')']) {
+            at += i + 1;
+            if let Some(s) = signed(&self.text, &self.marks, at) {
+                self = self.without(&s);
+                at = s.end - s.open;
+            }
+        }
+        self
     }
 
     fn set_mark(&mut self, r: &Range<usize>, mark: &Mark, on: bool) {
@@ -961,6 +1025,7 @@ impl Doc {
         self.note_shadow();
         if cause == Cause::Typed {
             self.shorthand(id, now);
+            self.signs(id, now);
         }
     }
 
@@ -1014,6 +1079,22 @@ impl Doc {
             self.step(i, 1, vec![rest], Sel::caret(id, 0), now);
         }
         self.seal();
+    }
+
+    /// Makes what `signed` found of it, once the last sign is typed.
+    fn signs(&mut self, id: u64, now: f64) {
+        let Some(i) = self.find(id) else { return };
+        let b = &self.blocks[i];
+        let at = b.edit.focus;
+        if b.edit.anchor != at || !b.kind.takes_marks() { return }
+        let Some(s) = signed(&b.edit.text, b.edit.marks(), at) else { return };
+        let (new, mark) = (b.data().without(&s), s.mark);
+        self.seal();
+        self.step(i, 1, vec![new], Sel::caret(id, s.end - s.open), now);
+        self.seal();
+        // What comes after it is as it was before.
+        let e = &mut self.blocks[i].edit;
+        if e.active_marks().contains(&mark) { e.toggle_mark(mark) }
     }
 
     /// Removes what is selected. False when nothing is.

@@ -704,7 +704,9 @@ fn an_import_shows_how_far_it_is() {
         if let Some(e) = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("bringing")).and_then(|e| e.label) { if seen.last() != Some(&e) { seen.push(e) } }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    assert!(seen.iter().filter(|x| x.contains("of 2,500 notes")).count() > 3, "{seen:?}");
+    // How often it is seen is up to how busy the computer is. It has to go on, and never back.
+    let far: Vec<u32> = seen.iter().filter_map(|x| x.split_once(" of 2,500 notes")?.0.rsplit(' ').next()?.replace(',', "").parse().ok()).collect();
+    assert!(far.len() > 1 && far.is_sorted(), "{seen:?}");
     p.frames(3);
     assert!(p.rt.find("bringing").is_none());
     assert!(p.rt.state.toast.as_ref().unwrap().words.starts_with("2,500 notes are in"));

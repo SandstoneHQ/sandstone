@@ -687,7 +687,7 @@ pub fn paste(s: &mut App, c: &ClipboardContent, plain: bool, tx: &mut Tx) {
         new = clip::from_html(html);
     }
     if new.is_empty() {
-        new = if in_code { vec![Data::new(Kind::Code, words.replace("\r\n", "\n"))] } else { clip::from_text(words) };
+        new = if in_code { vec![Data::new(Kind::Code, words.replace("\r\n", "\n"))] } else if plain { clip::from_plain(words) } else { clip::from_text(words) };
     }
     s.doc.paste(new, now);
     after(s, was, tx);

@@ -2587,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "sandstone"
-version = "1.1.25"
+version = "1.1.26"
 dependencies = [
  "aws-lc-rs",
  "futures-util",
