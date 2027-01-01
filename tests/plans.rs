@@ -362,6 +362,31 @@ fn studio() -> Page {
     p
 }
 
+/// A list from an email was one long task.
+#[test]
+fn a_pasted_list_is_a_task_for_each_line() {
+    let mut p = list();
+    let key = &tk("field:new");
+    p.click(key);
+    p.paste("- Order the lamps tomorrow\n- [ ] Call the printer\r\n\n  \u{2022} Pay   the rent again\n");
+    settle(&mut p);
+    settle(&mut p);
+    let all = |p: &Page| p.rt.state.apps.tasks.all.iter().map(|t| t.data.text.clone()).collect::<Vec<_>>();
+    let new = all(&p);
+    for x in ["Order the lamps", "Call the printer", "Pay the rent again"] { assert_eq!(new.iter().filter(|t| *t == x).count(), 1, "{x}: {new:?}") }
+    assert_eq!(of(&p, "Order the lamps").day, Some(today(&p) + 1), "what it says about the day counts");
+    assert_eq!(toast(&p), "3 tasks added");
+    // One line goes into the field and waits there for Return.
+    let n = new.len();
+    p.click(key);
+    p.paste("Sweep the yard\n");
+    settle(&mut p);
+    assert_eq!(all(&p).len(), n);
+    p.key(Key::Enter);
+    settle(&mut p);
+    assert_eq!(all(&p).iter().filter(|t| *t == "Sweep the yard").count(), 1);
+}
+
 /// Čeda was after Zoran.
 #[test]
 fn people_are_in_order_of_the_alphabet_with_their_accents() {

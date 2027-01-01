@@ -29,6 +29,8 @@ pub struct Share {
     pub edit: TextEdit,
     pub level: Level,
     pub busy: bool,
+    /// How many were invited so far of several addresses that were typed together.
+    pub went: usize,
     pub wrong: Option<String>,
     /// Invitations that nobody has answered.
     pub sent: Vec<Sent>,
@@ -57,7 +59,7 @@ struct Thing {
 
 impl Share {
     pub fn of(what: What) -> Share {
-        Share { what, edit: ui::typing(""), level: Level::Edit, busy: false, wrong: None, sent: Vec::new(), open: None, paying: false }
+        Share { what, edit: ui::typing(""), level: Level::Edit, busy: false, went: 0, wrong: None, sent: Vec::new(), open: None, paying: false }
     }
 }
 
@@ -201,7 +203,12 @@ fn send(s: &mut App, tx: &mut Tx) {
         return;
     }
     let typed = x.edit.text.trim().to_owned();
-    let email = if typed.contains('@') { Some(typed.clone()) } else { found(s, x, &of).0.first().map(|p| p.email.clone()) };
+    let all = emails(&typed);
+    if all.len() > 1 {
+        if let Some(x) = at(s) { x.went = 0 }
+        return invite_next(s, all, tx);
+    }
+    let email = if typed.contains('@') { Some(all.into_iter().next().unwrap_or(typed.clone())) } else { found(s, x, &of).0.first().map(|p| p.email.clone()) };
     match email {
         Some(e) => invite(s, &e, tx),
         None => {
@@ -209,6 +216,49 @@ fn send(s: &mut App, tx: &mut Tx) {
             crate::over::again("share-who", tx);
         }
     }
+}
+
+/// The addresses in this, as they come from an email or a list: with commas, in lines, or after a name.
+fn emails(typed: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in typed.split(|c: char| c.is_whitespace() || ",;<>()\"".contains(c)) {
+        let w = w.strip_prefix("mailto:").unwrap_or(w).trim_matches(['.', ':', '\'']).to_lowercase();
+        let whole = w.split_once('@').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty());
+        if whole && !out.contains(&w) { out.push(w) }
+    }
+    out
+}
+
+/// Invites the first of them and then the others. Those still to go are in the field, so that what went wrong can be seen there.
+fn invite_next(s: &mut App, all: Vec<String>, tx: &mut Tx) {
+    let Some((what, level)) = at(s).map(|x| (x.what, x.level)) else { return };
+    let Some((first, rest)) = all.split_first().map(|(f, r)| (f.clone(), r.to_vec())) else {
+        let n = at(s).map_or(0, |x| x.went);
+        tx.focus("share-who", false);
+        s.say(format!("{n} people are invited"), None, tx);
+        return look(s);
+    };
+    if let Some(x) = at(s) { (x.busy, x.wrong, x.edit) = (true, None, ui::typing(&all.join(", "))) }
+    ask_in(s, what, level, &first.clone(), move |s, r, tx| {
+        // The window was closed, or is about something else by now.
+        let Some(x) = at(s).filter(|x| x.what == what) else {
+            if r.is_err() || !rest.is_empty() {
+                let left = if r.is_err() { all.join(", ") } else { rest.join(", ") };
+                s.say(format!("Not invited yet: {left}"), None, tx);
+            }
+            return;
+        };
+        x.busy = false;
+        if let Err(f) = r {
+            let words = format!("{first}: {}", f.words);
+            fail(s, f, tx);
+            if let Some(x) = at(s).filter(|x| x.wrong.is_some()) { x.wrong = Some(words) }
+            return look(s);
+        }
+        x.went += 1;
+        x.edit = ui::typing(&rest.join(", "));
+        invite_next(s, rest, tx);
+    });
 }
 
 fn invite(s: &mut App, email: &str, _: &mut Tx) {
@@ -449,7 +499,15 @@ fn levels(t: Theme, key: &str, now: Level, pick: impl Fn(&mut App, Level) + Clon
 fn field(s: &App, x: &Share, of: &Thing, t: Theme) -> El {
     let hint = if of.id == 0 { "Email address" } else { "Name or email address" };
     let input = ui::input(&x.edit, "share-who", hint, t).on_edit_opt(|s: &mut App| at(s).map(|x| &mut x.edit))
-        .on_input_change(|s: &mut App, _| if let Some(x) = at(s) { x.wrong = None }).on_submit(send);
+        .on_input_change(|s: &mut App, _| if let Some(x) = at(s) { x.wrong = None }).on_submit(send)
+        // In one line the last address of a line and the first of the next would be one word.
+        .on_input_paste(|s: &mut App, c: &rune::ClipboardContent, _| {
+            let new = emails(c.text());
+            let Some(x) = at(s).filter(|_| new.len() > 1) else { return false };
+            let all = emails(&format!("{} {}", x.edit.text.as_str(), new.join(" ")));
+            (x.edit, x.wrong) = (ui::typing(&all.join(", ")), None);
+            true
+        });
     let (some, has) = found(s, x, of);
     let rows = some.into_iter().map(|p| {
         let email = p.email.clone();

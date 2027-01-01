@@ -255,6 +255,29 @@ fn inviting_into_a_space_and_out_again() {
     assert!(b.app().notes.iter().any(|h| h.title == "Ours"));
 }
 
+/// Everybody of a list at once. Two addresses in the field were one that doesn't exist.
+#[test]
+fn several_are_invited_at_once() {
+    let Some(s) = Server::start("several") else { return };
+    let (mut a, _b, studio) = two(&s);
+    a.p.rt.update(move |s, tx| sandstone::share::open_people(s, studio as u64, tx));
+    a.p.wait(0.2);
+    a.p.rt.update(|_, tx| tx.focus("share-who", false));
+    a.p.wait(0.1);
+    a.p.paste("Bo <bo@example.com>,\ncy@example.com; DI@example.com\ncy@example.com");
+    a.p.key(rune::Key::Enter);
+    let sent = |d: &Device| if let Some(Over::People(x)) = &d.app().over { let mut all: Vec<String> = x.sent.iter().map(|i| i.email.clone()).collect(); all.sort(); all } else { panic!("the window is gone") };
+    until(&mut [&mut a], "all three are invited", |d| sent(d[0]) == ["bo@example.com", "cy@example.com", "di@example.com"]);
+    assert!(a.says("3 people are invited"));
+    // One that can't be: it says which, and that one and those after it are still in the field.
+    a.p.typed("eve@example.com ana@example.com fay@example.com\n");
+    until(&mut [&mut a], "it says what is wrong", |d| wrong(d[0]).is_some());
+    let Some(Over::People(x)) = &a.app().over else { panic!() };
+    assert!(wrong(&a).unwrap().starts_with("ana@example.com: "), "{:?}", wrong(&a));
+    assert_eq!(x.edit.text.as_str(), "ana@example.com, fay@example.com");
+    until(&mut [&mut a], "the first of them is", |d| sent(d[0]).contains(&"eve@example.com".into()));
+}
+
 #[test]
 fn leaving_a_space() {
     let Some(s) = Server::start("leave") else { return };

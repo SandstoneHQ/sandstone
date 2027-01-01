@@ -45,6 +45,15 @@ pub fn tile(a: &About, size: f32) -> El {
         .child(icon(i, size * 0.56).color(if light { Color::srgb_u8(0x16, 0x16, 0x16) } else { Color::WHITE }))
 }
 
+/// The words of every line that says something, without the signs of a list before them.
+fn lines_of(text: &str) -> Vec<String> {
+    if text.lines().take(2).count() < 2 { return Vec::new() }
+    crate::clip::from_text(text).into_iter().map(|d| d.text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).take(MOST_LINES).collect()
+}
+
+/// So many things can be made with one paste.
+const MOST_LINES: usize = 200;
+
 /// Empties the fields that Return sends, once the plugin has what was in them.
 fn cleared(s: &mut App, e: &Ear, what: &str) {
     let Some(p) = s.plugs.of(&e.id) else { return };
@@ -146,6 +155,25 @@ impl Ears for Ear {
             _ => false,
         });
         if many { f = f.return_inserts_newline(true) }
+        // A list that somebody copied is one thing for each line of it, where a field makes one and is empty again.
+        if p.clears && !many && !p.press.is_empty() && !self.deaf {
+            let (me, key, what) = (self.clone(), p.key.clone(), p.press.clone());
+            f = f.on_input_paste(move |s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| {
+                let mut all = lines_of(c.text());
+                if all.len() < 2 { return false }
+                // What was typed already is the beginning of the first.
+                let had = s.plugs.get(&me.id).and_then(|p| p.fields.get(&(me.at, key.clone()))).map(|x| x.text.trim().to_owned()).unwrap_or_default();
+                if !had.is_empty() { all[0] = format!("{had} {}", all[0]) }
+                for line in &all {
+                    let Some(x) = s.plugs.of(&me.id).and_then(|p| p.fields.get_mut(&(me.at, key.clone()))) else { break };
+                    *x = ui::typing(line);
+                    me.pressed(s, &what, tx);
+                }
+                let what = if super::app_of(&me.id) == Some(crate::apps::Id::Tasks) { " tasks" } else { "" };
+                s.say(format!("{}{what} added", all.len()), None, tx);
+                true
+            });
+        }
         if p.plain {
             if !many { f = f.single_line() }
             if !many && !p.press.is_empty() && !self.deaf { let (me, what) = (self.clone(), p.press.clone()); f = f.on_submit(move |s: &mut App, tx: &mut Tx| me.pressed(s, &what, tx)) }
