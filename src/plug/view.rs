@@ -282,6 +282,10 @@ impl Ears for Ear {
         Some(pictures::filling(s, t, n.picture?, w, h))
     }
 
+    fn lying(&self, s: &App, t: Theme, file: u64, w: f32, h: f32) -> Option<El> {
+        s.plugs.get(&self.id)?.given.contains(&file).then(|| pictures::lying(s, t, file, w, h))
+    }
+
     fn keys(&self, s: &App, what: &str) -> Vec<String> {
         if self.at.is_some() || s.phone.get() { return Vec::new() }
         // Those of our apps are in the list of all keys, where people can change them.

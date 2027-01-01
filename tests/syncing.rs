@@ -235,6 +235,41 @@ fn a_file_too_large_for_the_server_stays_where_it_is() {
     until(&mut [&mut b], "it says where the film is", |d| d[0].p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Files over 100 MB stay on the device where they were added")));
 }
 
+/// A picture on a canvas comes to the other device, sealed like those in notes, and the server forgets it when it is taken off.
+#[test]
+fn a_picture_on_a_canvas_is_on_both_devices() {
+    use sandstone::apps::canvas::{Thing, What};
+    use sandstone::store::Write;
+    let Some(s) = Server::start("drawnfile") else { return };
+    let ana = s.pays("ana@example.com");
+    let mut a = Device::of(&s, with(vec![note("One", &["1"])]));
+    let mut b = Device::new(&s);
+    a.sign_in(&ana);
+    b.sign_in(&s.again("ana@example.com"));
+    same(&mut [&mut a, &mut b]);
+    let bytes = sandstone::sample::photo("coffee").to_vec();
+    let space = a.app().note(named(&a, "One")).unwrap().space;
+    let id = a.p.rt.state.add_canvas("Plan", space, None).unwrap();
+    let thing = Thing { id: 7, pos: 1.0, what: What::Picture { at: [10.0, 20.0], size: [320.0, 200.0], file: 77, name: "Coffee.jpg".into() } };
+    a.app().saver.write(Write::File(77, bytes.clone().into()));
+    a.app().saver.write(Write::Things { canvas: id, put: vec![thing.clone()], gone: Vec::new() });
+    let uses = || s.sql("SELECT count(*) FROM uses u JOIN files f ON f.id = u.file_id WHERE f.stored AND u.box IS NOT NULL");
+    until(&mut [&mut a, &mut b], "it is there", |d| d[1].app().saver.hand().file(77).is_ok());
+    assert_eq!(b.app().saver.hand().file(77).unwrap(), bytes);
+    assert_eq!(b.app().saver.hand().things(id).unwrap(), [thing]);
+    assert_eq!(uses(), "1");
+    // Into another space and back out of the canvas.
+    let x = a.p.rt.state.add_space("Studio");
+    a.p.rt.update(move |s, tx| s.move_canvas_to(id, Some(x), None, tx));
+    until(&mut [&mut a, &mut b], "it is in the other space", |d| d[1].app().canvas(id).is_some_and(|c| c.space == Some(x)) && d[0].done() && uses() == "1");
+    let mut c = Device::new(&s);
+    c.sign_in(&s.again("ana@example.com"));
+    until(&mut [&mut a, &mut b, &mut c], "a new device has it too", |d| d[2].app().saver.hand().file(77).is_ok());
+    assert_eq!(c.app().saver.hand().file(77).unwrap(), bytes);
+    b.app().saver.write(Write::Things { canvas: id, put: Vec::new(), gone: vec![7] });
+    until(&mut [&mut a, &mut b, &mut c], "nothing shows it any more", |_| uses() == "0");
+}
+
 /// Opens a note and waits until it is there.
 fn open(d: &mut Device, id: u64) {
     d.p.rt.state.open_note(id);

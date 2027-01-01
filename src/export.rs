@@ -12,7 +12,7 @@ use rune::{FileDialogOptions, Mark, Tx};
 
 use crate::app::App;
 use crate::apps::Id;
-use crate::apps::canvas::{Canvas, open as drawn_file, words};
+use crate::apps::canvas::{Canvas, Thing, What, open as drawn_file, words};
 use crate::apps::inset::Inset;
 use crate::doc::{Data, HIGHLIGHT, Kind};
 use crate::stage::{self, Column};
@@ -214,9 +214,26 @@ fn write(all: &All, hand: &Hand, at: &Path) -> Result<Told, String> {
         }
         told.notes += 1;
     }
+    let things: Vec<(&Canvas, Vec<Thing>)> = all.canvases.iter().filter_map(|c| Some((c, hand.things(c.id).ok().filter(|t| !t.is_empty())?))).collect();
+    // Pictures that are only on a canvas are beside those of notes.
+    for (c, t) in &things {
+        for (file, name) in t.iter().filter_map(|t| if let What::Picture { file, name, .. } = &t.what { Some((*file, name)) } else { None }) {
+            if held.contains_key(&file) { continue }
+            let Ok(bytes) = hand.file(file) else {
+                told.missing += 1;
+                continue;
+            };
+            let stem = name.rsplit_once('.').map_or(name.as_str(), |n| n.0).trim();
+            let one = file_names.take(if stem.is_empty() { &c.name } else { stem }, &format!(".{}", kind_of(&bytes)));
+            if held.is_empty() { fs::create_dir_all(to.join(&files_in)).map_err(|e| say(&e))?; }
+            fs::write(to.join(&files_in).join(&one), bytes).map_err(|e| say(&e))?;
+            held.insert(file, one);
+        }
+    }
     let file = |id: u64| places.get(&id).map(|p| p.join("/"));
+    let picture = |id: u64| held.get(&id).map(|f| format!("{files_in}/{f}"));
     let pictured = |id: u64| all.notes.iter().any(|h| h.id == id && h.picture.is_some());
-    let drawn: Vec<(&Canvas, String)> = all.canvases.iter().filter_map(|c| Some((c, hand.things(c.id).ok().filter(|t| !t.is_empty())?))).map(|(c, t)| (c, drawn_file::write(&t, &file, &pictured))).collect();
+    let drawn: Vec<(&Canvas, String)> = things.iter().map(|(c, t)| (*c, drawn_file::write(t, &file, &picture, &pictured))).collect();
     if !drawn.is_empty() {
         // Those in a folder are beside its notes. The others are together.
         let mut own: Option<String> = None;

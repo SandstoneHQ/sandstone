@@ -269,6 +269,9 @@ pub struct Plug {
     pub folder: Option<u64>,
     /// A menu of its own that it wants to open.
     opens: Option<String>,
+    /// The pictures it was given, by their files: those on canvases it read, and those that somebody put on its stage. It can
+    /// show no others.
+    pub given: std::collections::HashSet<u64>,
     /// It asked for tasks, so it hears at once when one changes.
     pub tasks: bool,
     /// The same for what is on in calendars from elsewhere.
@@ -277,7 +280,7 @@ pub struct Plug {
 
 impl Plug {
     fn new(about: About, from: From, allowed: Vec<Want>, spots: Vec<Spot>, file: Arc<[u8]>, makes: Option<(PathBuf, Option<SystemTime>)>) -> Plug {
-        Plug { about, from, allowed, spots, file, makes, stop: None, run: None, drawn: HashMap::new(), moved: Vec::new(), asked: HashMap::new(), fields: HashMap::new(), stages: HashMap::new(), rows: HashMap::new(), met: HashMap::new(), sets: HashMap::new(), wrote: HashMap::new(), folder: None, opens: None, tasks: false, events: false, knows: (0, 0), read: 0 }
+        Plug { about, from, allowed, spots, file, makes, stop: None, run: None, drawn: HashMap::new(), moved: Vec::new(), asked: HashMap::new(), fields: HashMap::new(), stages: HashMap::new(), rows: HashMap::new(), met: HashMap::new(), sets: HashMap::new(), wrote: HashMap::new(), folder: None, opens: None, given: std::collections::HashSet::new(), tasks: false, events: false, knows: (0, 0), read: 0 }
     }
 
     fn by_hand(&mut self, m: Moved) {
@@ -853,7 +856,7 @@ pub fn tell(s: &mut App, id: &str, at: At, is: &str, more: &[(&str, &str)], cloc
 }
 
 /// Things that somebody did by hand, after which it may do what needs a press.
-const BY_HAND: [&str; 21] = ["again", "pulled", "next", "done", "press", "command", "drop", "moved", "joined", "place", "remove", "chosen", "sized", "drawn", "enter", "copy", "cut", "paste", "double", "undo", "redo"];
+const BY_HAND: [&str; 22] = ["pictures", "again", "pulled", "next", "done", "press", "command", "drop", "moved", "joined", "place", "remove", "chosen", "sized", "drawn", "enter", "copy", "cut", "paste", "double", "undo", "redo"];
 
 pub(crate) fn tell_all(s: &mut App, id: &str, at: At, is: &str, more: Vec<(String, Value)>, clock: f64) {
     // Whoever presses Return right after a letter has written that letter first, also while the plugin is busy.

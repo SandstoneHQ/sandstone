@@ -1363,3 +1363,74 @@ fn icons_stand_in_columns_also_in_the_last_line() {
     assert!(last[1] > of[7][1] + 10.0, "the last one is alone in its line: {of:?}");
     assert!((first[0] - last[0]).abs() < 1.0 && (first[2] - last[2]).abs() < 1.0, "it is under the first one: {first:?} {last:?}");
 }
+
+fn png(w: u32, h: u32) -> rune::ClipboardImage {
+    let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, 90, 160, 255]).collect();
+    rune::ClipboardImage::from_rgba(w, h, &px).unwrap()
+}
+
+/// The pictures on the open canvas: which file, what it is called, and where it is.
+fn pictured(p: &Page) -> Vec<(u64, u64, String, [f32; 4])> {
+    things(p).iter().filter_map(|t| if let What::Picture { file, name, at, size } = &t.what { Some((t.id, *file, name.clone(), [at[0], at[1], size[0], size[1]])) } else { None }).collect()
+}
+
+/// A picture that was pasted on a canvas did nothing, and nobody said why.
+#[test]
+fn a_picture_is_pasted_moved_and_undone() {
+    use rune::ClipboardContent;
+    let mut p = open(TOWER);
+    let had = things(&p).len();
+    p.rt.paste_content(ClipboardContent::new("").with_image(png(300, 200)));
+    rest(&mut p);
+    let [(id, file, name, r)] = &pictured(&p)[..] else { panic!("{:?}", pictured(&p)) };
+    let (id, file, r) = (*id, *file, *r);
+    assert_eq!((name.as_str(), r[2], r[3]), ("Picture", 300.0, 200.0), "as large as it is");
+    assert_eq!(p.rt.state.saver.hand().file(file).unwrap(), png(300, 200).png(), "the file is on the disk");
+    assert_eq!(sel(&p), [id], "it is chosen, so it can be moved at once");
+    assert!(p.rt.elements().iter().any(|e| e.key.as_deref() == Some(&key(id)) && e.accessible_name.as_deref().or(e.label.as_deref()) == Some("Picture")));
+    // In the middle of what is in sight.
+    let (cam, there) = (looks(&p).cam, rect(&p, &key(id)));
+    assert!(cam.z > 0.0 && there[0] > 300.0 && there[1] > 50.0 && there[0] + there[2] < p.rt.state.window.get().0, "{there:?}");
+    // It is always as wide for its height, at every side and corner, and with others too.
+    for s in SIDES {
+        pulls(&mut p, id, s, [60.0 * f32::from(s[0]), 40.0 * f32::from(s[1])]);
+        let now = place(&p, id);
+        assert!(now[2] > r[2] + 30.0 && (now[2] / now[3] - 1.5).abs() < 0.02, "at {s:?}: {now:?}");
+        undo(&mut p);
+        assert!(near(place(&p, id), r), "at {s:?} after undo");
+    }
+    // Words that come with a picture of themselves are words.
+    p.rt.paste_content(ClipboardContent::new("a cell").with_image(png(30, 20)));
+    rest(&mut p);
+    assert_eq!((pictured(&p).len(), things(&p).len()), (1, had + 2));
+    undo(&mut p);
+    undo(&mut p);
+    assert_eq!(things(&p).len(), had);
+    press(&mut p, "redo");
+    assert_eq!(pictured(&p).len(), 1, "and it is there again");
+}
+
+/// From the files of a computer: where it was let go, and with a word about what is no picture.
+#[test]
+fn pictures_are_dropped_where_they_should_lie() {
+    let dir = Dir::new("drop");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let put = |n: &str, b: &[u8]| { let f = dir.0.join(n); std::fs::write(&f, b).unwrap(); f };
+    let (a, b, c) = (put("Yard.png", png(80, 60).png()), put("Coffee.jpg", &sample::photo("coffee")), put("Plan.pdf", b"%PDF"));
+    let mut p = blank();
+    let page = rect(&p, "plug-canvas.sandstone-page:stage page page");
+    let at = (page[0] + 500.0, page[1] + 300.0);
+    p.rt.drag_files(vec![a.clone(), b.clone()], Some(at));
+    p.frames(1);
+    p.rt.drag_files_to(Some(at));
+    p.frames(3);
+    p.rt.drop_files(vec![a, b, c], Some(at));
+    rest(&mut p);
+    let all = pictured(&p);
+    assert_eq!(all.iter().map(|x| x.2.as_str()).collect::<Vec<_>>(), ["Yard.png", "Coffee.jpg"]);
+    assert_eq!(toast(&p), "\u{201c}Plan.pdf\u{201d} can\u{2019}t be shown as a picture");
+    assert!(all[1].3[2].max(all[1].3[3]) <= 480.0, "a large one fits in sight: {all:?}");
+    let b = [all[0].3[0], all[1].3[0] + all[1].3[2]];
+    let mid = looks(&p).cam.over([(b[0] + b[1]) / 2.0, all[1].3[1] + all[1].3[3] / 2.0]);
+    assert!((mid[0] - 500.0).abs() < 3.0 && (mid[1] - 300.0).abs() < 3.0, "{mid:?}");
+}

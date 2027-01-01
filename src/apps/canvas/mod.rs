@@ -23,7 +23,7 @@ use crate::spaces;
 use crate::store::Write;
 use crate::walk::Way;
 
-pub use thing::{Canvas, Hue, P, Thing, What, wide, words_tall};
+pub use thing::{Canvas, Hue, P, Thing, What, file_of, wide, words_tall};
 
 /// Something that can be put on a canvas: an icon, or the logo of a product.
 pub struct Shape {

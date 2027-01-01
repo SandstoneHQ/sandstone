@@ -48,7 +48,7 @@ pub mod testing;
 pub use day::Day;
 pub use json::Json;
 pub use keep::keep;
-pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, dates, dot, entry, field, float, icon,
+pub use piece::{Piece, bar, board, button, calendars, card, chart, check, column, coming, cover, picture, dates, dot, entry, field, float, icon,
     ink, lane, layer, line, list, menu, month, name, notes, notes_in, people, people_in, person, pick, place, ring, row, rule, shape,
     sign, small, space, stage, table, tag_menu, task, text, title, todo, tool, undated, week, wire};
 
@@ -99,6 +99,8 @@ pub enum Event<'a> {
     Double(&'a [String]),
     /// These words were pasted on a stage.
     Paste(&'a str),
+    /// Pictures were pasted, dropped or chosen for a stage with [`Piece::pictures`], and their middle should be here.
+    Pictures { all: &'a [Photo], x: f32, y: f32 },
     Undo,
     Redo,
     /// These are chosen on a stage now, by their keys. None when it is empty.
@@ -424,6 +426,17 @@ pub struct Canvas {
     pub reads: bool,
 }
 
+/// A picture that somebody put on a stage. It is kept as soon as it is on a canvas, as a [`Kind::Picture`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Photo {
+    /// For [`picture`].
+    pub file: String,
+    pub name: String,
+    /// In pixels, the right way up.
+    pub w: u32,
+    pub h: u32,
+}
+
 /// Something on a canvas.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thing {
@@ -459,6 +472,8 @@ pub enum Kind {
     Area,
     /// The id of the note, when it may be read.
     Note(String),
+    /// The id of its file, for [`picture`]. `words` is what it is called. New ones come from people, see [`Event::Pictures`].
+    Picture(String),
     Pen(Vec<(f32, f32)>),
     Arrow { from: String, to: String, dash: bool, both: bool },
 }
@@ -479,6 +494,7 @@ impl Thing {
             Kind::Shape(s) => j.with("is", "shape").with("sign", s),
             Kind::Area => j.with("is", "area"),
             Kind::Note(n) => j.with("is", "note").with("note", n),
+            Kind::Picture(f) => j.with("is", "picture").with("file", f),
             Kind::Pen(l) => j.with("is", "pen").with("line", Json::List(l.iter().map(|p| Json::from(vec![p.0, p.1])).collect())),
             Kind::Arrow { from, to, dash, both } => j.with("is", "arrow").with("from", from).with("to", to).with("dash", *dash).with("both", *both),
         }
@@ -490,6 +506,7 @@ impl Thing {
             "shape" => Kind::Shape(s("sign")),
             "area" => Kind::Area,
             "note" => Kind::Note(s("note")),
+            "picture" => Kind::Picture(s("file")),
             "pen" => Kind::Pen(pairs(j.get("line"))),
             "arrow" => Kind::Arrow { from: s("from"), to: s("to"), dash: j.get("dash").is(), both: j.get("both").is() },
             _ => Kind::Card,
@@ -583,6 +600,12 @@ impl App {
     /// Shows the folders it can go to, and the person chooses one. Only after somebody pressed something.
     pub fn move_canvas(&mut self, canvas: &str) -> Answer<()> {
         self.act("move_canvas", Json::map().with("canvas", canvas))
+    }
+
+    /// Asks the person for pictures on their device. [`Event::Pictures`] comes with those they chose, on a page that is one
+    /// stage. Only after somebody pressed something.
+    pub fn choose_pictures(&mut self) -> Answer<()> {
+        self.act("choose_pictures", Json::map())
     }
 
     /// Only after somebody pressed something. Sandstone says that it is gone and offers to bring it back.
@@ -1020,6 +1043,7 @@ pub fn heard<P: Plugin>(it: &mut Option<P>, m: &Json) -> Json {
     let line = if m.get("is").str() == "drawn" { pairs(m.get("list")) } else { Vec::new() };
     let moved: Vec<Moved> = m.get("list").list().iter().map(|x| Moved { key: x.get("key").str().into(), x: x.get("x").num() as f32, y: x.get("y").num() as f32 }).collect();
     let sized: Vec<Sized> = if m.get("is").str() == "sized" { m.get("list").list().iter().map(|x| { let n = |k: &str| x.get(k).num() as f32; Sized { key: x.get("key").str().into(), x: n("x"), y: n("y"), w: n("w"), h: n("h") } }).collect() } else { Vec::new() };
+    let photos: Vec<Photo> = if m.get("is").str() == "pictures" { m.get("list").list().iter().map(|x| Photo { file: x.get("file").str().into(), name: x.get("name").str().into(), w: x.get("w").num() as u32, h: x.get("h").num() as u32 }).collect() } else { Vec::new() };
     let e = match m.get("is").str() {
         "draw" => {
             keep::begins(&app.place, app.now.get("day"), m.get("again").is());
@@ -1048,6 +1072,7 @@ pub fn heard<P: Plugin>(it: &mut Option<P>, m: &Json) -> Json {
         "cut" => Event::Cut(&keys),
         "double" => Event::Double(&keys),
         "paste" => Event::Paste(m.get("text").str()),
+        "pictures" => Event::Pictures { all: &photos, x: m.get("x").num() as f32, y: m.get("y").num() as f32 },
         "undo" => Event::Undo,
         "redo" => Event::Redo,
         "write" => Event::Write(what),

@@ -1158,6 +1158,28 @@ fn canvas_does(s: &mut App, id: u64, does: &str) {
     });
 }
 
+/// Pictures on the first canvas, with arrows and a card about them, and the first one chosen. One of them isn't on this device.
+fn photos(s: &mut App) {
+    canvas(s, 900, |_| {});
+    use crate::apps::canvas::{Hue, Thing, What};
+    for (file, name) in [(77, "harbour"), (78, "stockholm"), (79, "coffee")] { s.saver.write(Write::File(file, photo(name).into())) }
+    let picture = |x, y, w, h, file, name: &str| What::Picture { at: [x, y], size: [w, h], file, name: name.into() };
+    let all = [
+        What::Area { at: [40.0, 40.0], size: [940.0, 520.0], name: "Entrance".into(), hue: Hue::Blue },
+        picture(70.0, 90.0, 440.0, 244.0, 77, "Harbour.jpg"),
+        picture(690.0, 90.0, 260.0, 137.0, 78, "Front.jpg"),
+        picture(1040.0, 90.0, 240.0, 160.0, 1, "Yard.jpg"),
+        picture(1040.0, 300.0, 240.0, 127.0, 79, "Bakery.jpg"),
+        What::Card { at: [710.0, 330.0], wide: 220.0, tall: None, words: "The same bronze as the frames on the left".into(), hue: Hue::Yellow },
+        What::Arrow { from: 41, to: 42, words: "same frame".into(), dash: false, both: false },
+        What::Arrow { from: 42, to: 45, words: String::new(), dash: false, both: false },
+    ].into_iter().enumerate().map(|(i, what)| Thing { id: 40 + i as u64, pos: i as f64, what }).collect::<Vec<_>>();
+    s.saver.settle(std::time::Duration::from_secs(5));
+    let was = s.saver.hand().things(900).expect("the canvas of the building");
+    crate::apps::canvas::from_agent(s, 900, &was, &all);
+    plug::tell_all(s, plug::of_app(Id::Canvas).unwrap_or_default(), None, "chosen", vec![("list".into(), rune_json::Value::from(vec![rune_json::Value::from("29")]))], 0.0);
+}
+
 /// Things that somebody made larger and smaller, on the first canvas instead of what is there, with one of them chosen.
 fn sized(s: &mut App, one: &str) {
     canvas(s, 900, |_| {});
@@ -1640,6 +1662,8 @@ pub const SCENES: &[Scene] = &[
     ("dark-canvas-tower", |s| { dark(s); canvas_does(s, 900, "choose 9") }),
     ("light-canvas-shapes", |s| { light(s); canvas_does(s, 901, "shape") }),
     ("dark-canvas-shapes", |s| { dark(s); canvas_does(s, 901, "shape") }),
+    ("light-canvas-pictures", |s| { light(s); photos(s) }),
+    ("dark-canvas-pictures", |s| { dark(s); photos(s) }),
     ("light-canvas-sizes", |s| { light(s); sized(s, "28") }),
     ("dark-canvas-sizes", |s| { dark(s); sized(s, "28") }),
     ("light-canvas-sizes-small", |s| { light(s); sized(s, "2c") }),

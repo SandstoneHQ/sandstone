@@ -531,6 +531,14 @@ impl<P: Plugin> Test<P> {
         self.tell(Json::map().with("is", "paste").with("text", words));
     }
 
+    /// Puts these pictures on a stage, with their middle here.
+    pub fn pictures(&mut self, all: &[crate::Photo], x: f32, y: f32) {
+        let d = self.draw();
+        assert!(super::testing::all(&d).iter().any(|p| p.get("pictures").is()), "no stage has .pictures()");
+        let list = all.iter().map(|p| Json::map().with("file", &p.file).with("name", &p.name).with("w", f64::from(p.w)).with("h", f64::from(p.h))).collect();
+        self.tell(Json::map().with("is", "pictures").with("list", Json::List(list)).with("x", x).with("y", y));
+    }
+
     /// Presses Delete with these chosen.
     pub fn removes(&mut self, keys: &[&str]) {
         self.tell(Json::map().with("is", "remove").with("list", keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()));

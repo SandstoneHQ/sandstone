@@ -31,6 +31,7 @@ pub fn out(s: &App, who: &str, all: &[Thing]) -> Value {
                 let h = s.note(*note).filter(|h| s.note_level(who, h) >= Level::Read);
                 ("note", h.map(|h| title(h).to_owned()).unwrap_or_default(), h.map(|h| h.preview.clone()).unwrap_or_default(), String::new(), h.map(|h| vec![("note", Value::from(id(*note))), ("gone", Value::from(h.trashed.is_some())), ("picture", Value::from(h.picture.is_some()))]).unwrap_or_default())
             }
+            What::Picture { file, name, .. } => ("picture", name.clone(), String::new(), String::new(), vec![("file", Value::from(id(*file)))]),
             What::Pen { line } => ("pen", String::new(), String::new(), String::new(), vec![("line", Value::from(line.iter().map(|p| Value::from(vec![Value::from(f64::from(p[0])), Value::from(f64::from(p[1]))])).collect::<Vec<_>>()))]),
             What::Arrow { from, to, words, dash, both } => ("arrow", words.clone(), String::new(), String::new(), vec![("from", Value::from(id(*from))), ("to", Value::from(id(*to))), ("dash", Value::from(*dash)), ("both", Value::from(*both))]),
         };
@@ -40,6 +41,11 @@ pub fn out(s: &App, who: &str, all: &[Thing]) -> Value {
         if let Value::Object(o) = &mut v { o.extend(rest.into_iter().map(|(k, x)| (k.to_owned(), x))) }
         Some(v)
     }).collect::<Vec<_>>())
+}
+
+/// The files of the pictures among these.
+pub fn files(all: &[Thing]) -> impl Iterator<Item = u64> + '_ {
+    all.iter().filter_map(|t| if let What::Picture { file, .. } = t.what { Some(file) } else { None })
 }
 
 /// Every arrow leads from something to something.
@@ -65,7 +71,14 @@ pub fn read(all: &[Value], there: &[Thing]) -> Result<Vec<Thing>, String> {
             Some(o) => o.as_array().and_then(|o| Some([0, 1].map(|i| o.get(i).and_then(Value::as_f64).map(|n| (n as f32).clamp(8.0, 4000.0)))).and_then(|[w, h]| Some([w?, h?]))),
             None => old.and_then(Thing::own).filter(|_| s("is") != "card"),
         };
+        // One that was made before there were pictures sees a card, and the picture stays one.
+        let pictured = old.and_then(|t| if let What::Picture { file, name, .. } = &t.what { Some((*file, name.clone())) } else { None });
         let what = match s("is").as_str() {
+            "picture" | "card" if s("is") == "picture" || pictured.is_some() => {
+                let side = |k: &str| n(k).unwrap_or(240.0).clamp(24.0, 4000.0);
+                let (file, name) = id("file").map(|f| (f, s("words"))).or(pictured).ok_or("A picture has a file.")?;
+                What::Picture { at, size: [side("w"), side("h")], file, name }
+            }
             "shape" => What::Shape { at, key: s("sign"), name: s("words"), sub: s("more"), room },
             "card" => What::Card { at, wide: room.map_or_else(|| n("w").filter(|w| *w > 0.0).unwrap_or(220.0).max(140.0), |r| r[0]).clamp(80.0, 4000.0), tall: room.map(|r| r[1]).filter(|h| (h - crate::apps::canvas::words_tall(&s("words"), room.map_or(220.0, |r| r[0])).max(84.0)).abs() > 1.0), words: s("words"), hue: h },
             "area" => What::Area { at, size: [n("w").unwrap_or(420.0).max(160.0), n("h").unwrap_or(280.0).max(110.0)], name: s("words"), hue: h },

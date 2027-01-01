@@ -2975,6 +2975,14 @@ pub fn files(db: &Connection, me: &Me) -> Result<Vec<Todo>> {
             };
             shown.entry(r.get(0).map_err(why)?).or_default().push(file as i64);
         }
+        // Pictures on canvases, one of them perhaps twice.
+        let mut q = db.prepare_cached("SELECT canvas, data FROM things WHERE data LIKE '%\"file\"%'").map_err(why)?;
+        let mut rows = q.query([]).map_err(why)?;
+        while let Some(r) = rows.next().map_err(why)? {
+            let Some(file) = crate::apps::canvas::file_of(r.get_ref(1).and_then(|k| Ok(k.as_str()?)).map_err(why)?) else { continue };
+            let of = shown.entry(r.get(0).map_err(why)?).or_default();
+            if !of.contains(&(file as i64)) { of.push(file as i64) }
+        }
     }
     let mut stored: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
     let mut q = db.prepare_cached("SELECT item, file FROM stored").map_err(why)?;

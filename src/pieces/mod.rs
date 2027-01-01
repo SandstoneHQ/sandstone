@@ -159,7 +159,7 @@ pub enum Is {
     /// Things at places of their own, on a sheet of this size that grows or shrinks to the room there is.
     Layer([f32; 2]),
     /// A page without edges, where things are moved by hand and joined by arrows. With `joins`, people can join them.
-    Stage { joins: bool, pen: bool, chosen: Vec<String>, canvas: String, link: String },
+    Stage { joins: bool, pen: bool, pictures: bool, chosen: Vec<String>, canvas: String, link: String },
     /// Columns with cards. What else is in it lies above them. Cards of notes in another folder than this one say where they are.
     Board { folder: Option<u64> },
     /// One column. Its key is what the plugin hears when a card is dropped on it, and a press on New is its press.
@@ -192,6 +192,8 @@ pub enum Is {
     Icon(String),
     /// The first picture of a note, by the id of the note.
     Cover(String),
+    /// A picture on a canvas, by the id of its file.
+    Picture(u64),
     /// The logo or the sign of something, as Canvas has them.
     Sign(String),
     Line { points: Vec<[f32; 2]>, thick: f32, dash: bool },
@@ -389,6 +391,8 @@ pub struct Piece {
     /// On a stage: it can be made larger and smaller at its corner.
     /// It can be made larger and smaller, and this is the least.
     pub sizes: Option<[f32; 2]>,
+    /// It is always as wide for its height as it was.
+    pub keeps: bool,
     /// On a stage: it lies under everything, arrows don't go around it, and what is in it moves with it.
     pub behind: bool,
     pub kids: Vec<Piece>,
@@ -435,9 +439,9 @@ impl Piece {
 }
 
 /// The icons that a drawing can name.
-static ICONS: [&rune::Icon; 101] = {
+static ICONS: [&rune::Icon; 102] = {
     use crate::icons::*;
-    [&H2, &H3, &TASKS, &LIST, &OLIST, &QUOTE, &CODE, &HR, &LINK, &HEAD, &PLUS, &MINUS, &SEARCH, &NEW, &INBOX, &NOTES, &FOLDER, &NEWF, &PEN, &TRASH, &BACK, &PIN, &UNPIN, &COPY, &MORE, &PANEL, &CHEV, &CHECK, &UNDO, &TAG, &CLOCK, &PLUG, &SHAPES, &AREA, &ARROWTO, &SUN, &MOON, &UPLOAD, &STOP, &SHIELD, &EYE, &SWAP, &DASH, &NET, &FILES, &LAYERS, &PHONE, &MAIL, &USER, &PEOPLE, &INVITE, &LEFT, &FILTER, &PALETTE, &KANBAN, &CALENDAR, &TABLE, &CANVAS, &APPS, &SHARE, &X, &PIC, &GLOBE, &UPDOWN, &DOWN, &RIGHT, &HAND, &STICKY, &QUICK, &COMMENT, &MENU, &FIT, &KEYS, &RENEW, &ROW_ABOVE, &ROW_BELOW, &COL_BEFORE, &COL_AFTER, &UP, &FILE, &GRIP, &BELL, &REDO, &DEEPER, &SHALLOWER, &RAISE, &LOWER, &KEY, &SERVER, &TIME, &PLACE, &DOWNLOAD, &OUTSIDE, &LESS, &SOUND, &PLAY, &PAUSE, &SECTION, &FLAG, &CHART, &NOTICE]
+    [&PIC, &H2, &H3, &TASKS, &LIST, &OLIST, &QUOTE, &CODE, &HR, &LINK, &HEAD, &PLUS, &MINUS, &SEARCH, &NEW, &INBOX, &NOTES, &FOLDER, &NEWF, &PEN, &TRASH, &BACK, &PIN, &UNPIN, &COPY, &MORE, &PANEL, &CHEV, &CHECK, &UNDO, &TAG, &CLOCK, &PLUG, &SHAPES, &AREA, &ARROWTO, &SUN, &MOON, &UPLOAD, &STOP, &SHIELD, &EYE, &SWAP, &DASH, &NET, &FILES, &LAYERS, &PHONE, &MAIL, &USER, &PEOPLE, &INVITE, &LEFT, &FILTER, &PALETTE, &KANBAN, &CALENDAR, &TABLE, &CANVAS, &APPS, &SHARE, &X, &PIC, &GLOBE, &UPDOWN, &DOWN, &RIGHT, &HAND, &STICKY, &QUICK, &COMMENT, &MENU, &FIT, &KEYS, &RENEW, &ROW_ABOVE, &ROW_BELOW, &COL_BEFORE, &COL_AFTER, &UP, &FILE, &GRIP, &BELL, &REDO, &DEEPER, &SHALLOWER, &RAISE, &LOWER, &KEY, &SERVER, &TIME, &PLACE, &DOWNLOAD, &OUTSIDE, &LESS, &SOUND, &PLAY, &PAUSE, &SECTION, &FLAG, &CHART, &NOTICE]
 };
 
 pub fn icon(name: &str) -> Option<&'static rune::Icon> {

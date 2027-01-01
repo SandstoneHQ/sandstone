@@ -284,6 +284,11 @@ pub fn menu(key: &str, words: impl Into<String>, kids: impl IntoIterator<Item = 
     holding("menu", kids).set("key", key).set("text", words.into())
 }
 
+/// A picture on a canvas, by the id of its file, see [`Kind::Picture`](crate::Kind::Picture).
+pub fn picture(file: &str) -> Piece {
+    new("picture").set("file", file)
+}
+
 /// The first picture of a note that your plugin may read.
 pub fn cover(note: &str) -> Piece {
     new("cover").set("note", note)
@@ -645,6 +650,16 @@ impl Piece {
     /// The same, but never smaller than this.
     pub fn sizes_from(self, w: f32, h: f32) -> Piece {
         self.set("sizes", vec![w, h])
+    }
+
+    /// With [`Piece::sizes_from`]: it is always as wide for its height as it was.
+    pub fn keeps(self) -> Piece {
+        self.set("keeps", true)
+    }
+
+    /// For a stage: people can paste pictures and drop them on it, see [`Event::Pictures`](crate::Event::Pictures).
+    pub fn pictures(self) -> Piece {
+        self.set("pictures", true)
     }
 
     /// For a stage: a drag on an empty place draws a line, see [`Event::Drawn`](crate::Event::Drawn).

@@ -206,6 +206,7 @@ pub static ALL: &[Action] = &[
     new(Canvas, "canvas_shape", "Add a shape", "s", "", Some(&icons::SHAPES), |s, tx| plug::does(s, "shape", tx)),
     new(Canvas, "canvas_card", "Add a card", "c", "", Some(&icons::STICKY), |s, tx| plug::does(s, "card", tx)),
     new(Canvas, "canvas_note", "Add a note", "n", "", Some(&icons::NOTES), |s, tx| plug::does(s, "note", tx)),
+    new(Canvas, "canvas_picture", "Add a picture", "p", "", Some(&icons::PIC), |s, tx| plug::does(s, "picture", tx)),
     new(Canvas, "canvas_area", "Add an area", "z", "", Some(&icons::AREA), |s, tx| plug::does(s, "area", tx)),
     new(Canvas, "canvas_text", "Add from text", "t", "", Some(&icons::SHAPES), |s, tx| plug::does(s, "text", tx)),
     new(Canvas, "canvas_connect", "Draw an arrow", "a", "", None, |s, tx| plug::does(s, "link", tx)),

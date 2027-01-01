@@ -92,6 +92,7 @@ pub fn draw(s: &App, t: Theme, things: &[Thing], rects: &HashMap<u64, Rect>, rou
             What::Shape { key, name, sub, .. } => out.child(solid(shape(t, super::shape(key), name, sub, r))),
             What::Card { words, hue, .. } => out.child(solid(card(t, words, *hue, r))),
             What::Note { note, .. } => out.child(solid(note_card(s, t, *note, r))),
+            What::Picture { file, .. } => out.child(solid(pictures::lying(s, t, *file, r[2], r[3]))),
             _ => out,
         };
     }

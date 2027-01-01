@@ -611,9 +611,9 @@ fn a_canvas_with_fingers() {
     // The tools are all there, none of them cut off, and a finger can hit them.
     let tools = rect(&p, "plug-tools");
     assert!(tools[0] >= 0.0 && tools[0] + tools[2] <= 390.0, "{tools:?}");
-    for k in ["tool pen", "tool shape", "tool card", "tool note", "tool area", "undo", "stage page fit"] {
+    for k in ["tool pen", "tool shape", "tool card", "tool note", "tool picture", "tool area", "undo", "stage page fit"] {
         let r = rect(&p, &part(k));
-        assert!(r[2] >= 38.0 && r[3] >= 44.0 && r[0] >= tools[0] && r[0] + r[2] <= tools[0] + tools[2], "{k} {r:?} in {tools:?}");
+        assert!(r[2] >= 43.5 && r[3] >= 44.0 && r[0] >= tools[0] && r[0] + r[2] <= tools[0] + tools[2], "{k} {r:?} in {tools:?}");
     }
     // A finger takes it along.
     let was = drawn::place(&p, id);

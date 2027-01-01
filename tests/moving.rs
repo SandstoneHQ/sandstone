@@ -1034,14 +1034,17 @@ fn canvases_of_a_vault_come_too() {
     at.put("Vault/Broken.canvas", "{");
     let mut p = empty();
     bring(&mut p, OBSIDIAN, &[&at.0.join("Vault")]);
-    for l in ["Broken.canvas, which isn\u{2019}t a canvas", "An arrow on the canvas Garden, because it leads to a whole group", "2 notes are in \u{201c}From Obsidian\u{201d}, and 1 canvas in Canvas"] {
+    for l in ["Broken.canvas, which isn\u{2019}t a canvas", "An arrow on the canvas Garden, because it leads to a whole group", "1 note is in \u{201c}From Obsidian\u{201d}, and 1 canvas in Canvas"] {
         assert!(left(&p).iter().any(|x| x == l), "{l}");
     }
     let all = things(&p, "Garden");
     let shed = head(&p, "Shed").id;
     assert!(all.iter().any(|t| matches!(t.what, What::Note { note, .. } if note == shed)));
     let cards: Vec<&str> = all.iter().filter_map(|t| if let What::Card { words, .. } = &t.what { Some(words.as_str()) } else { None }).collect();
-    assert_eq!(cards, ["Buy\n- seeds\n- soil (https://example.com/soil)\nsee Shed", "rose.png"]);
+    assert_eq!(cards, ["Buy\n- seeds\n- soil (https://example.com/soil)\nsee Shed"]);
+    // A picture is one here too, as large as it was there.
+    let pictured = |p: &Page| things(p, "Garden").iter().filter_map(|t| if let What::Picture { at, size, file, name } = &t.what { Some((*at, *size, name.clone(), p.rt.state.saver.hand().file(*file).unwrap())) } else { None }).collect::<Vec<_>>();
+    assert_eq!(pictured(&p), [([0.0, 300.0], [200.0, 200.0], "rose.png".to_owned(), png(1).to_vec())]);
     assert!(p.rt.state.has_app(sandstone::apps::Id::Canvas), "there is somewhere to see it");
     // It is in the folder that its file was in, and written into the same one again.
     let c = p.rt.state.apps.canvas.all[0].clone();
@@ -1060,6 +1063,11 @@ fn canvases_of_a_vault_come_too() {
     std::fs::create_dir_all(&out.0).unwrap();
     let to = export(&mut p, &out.0);
     assert!(to.join("From Obsidian/Plans/Garden.canvas").exists(), "{to:?}");
+    // With the picture, and it all comes back.
+    assert!(to.join("Files/rose.png").exists());
+    let mut p = empty();
+    bring(&mut p, MARKDOWN, &[&to]);
+    assert_eq!(pictured(&p), [([0.0, 300.0], [200.0, 200.0], "rose.png".to_owned(), png(1).to_vec())]);
 }
 
 /// Obsidian's own list of vaults is read, and the one that is open is the first.

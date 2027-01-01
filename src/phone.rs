@@ -320,7 +320,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // Search and New note stay where they are while lists come and go, and a note comes over them.
     let note = |i: &usize| matches!(stops[*i], Stop::Note(_));
     let root = root.children((0..=top).filter(|i| !note(i)).map(screen)).children((!crate::plug::stage::is_page(s) || matches!(stops[top], Stop::Note(_))).then(|| dock(t, win, room))).children((0..=top).filter(note).map(screen));
-    let root = if crate::plug::stage::is_page(s) { root.on_paste(|s: &mut App, text, tx| { crate::plug::stage::paste(s, text, tx); }) } else { root };
+    let root = if crate::plug::stage::is_page(s) { root.on_paste_content(|s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| crate::plug::stage::paste(s, c, tx)) } else { root };
     let root = root.children(crate::peek::view(s, win));
     let root = match &s.link {
         Some(bar) => root.child(editor::link_bar(s, bar, t)),

@@ -174,6 +174,7 @@ pub fn write(things: &[Thing], title: impl Fn(u64) -> Option<String>) -> String 
             What::Shape { name, key, .. } => if name.trim().is_empty() { shape(key).name.to_owned() } else { one(name) },
             What::Card { words, .. } => one(words),
             What::Note { note, .. } => title(*note).unwrap_or_default(),
+            What::Picture { name, .. } => if name.trim().is_empty() { "Picture".to_owned() } else { one(name) },
             _ => continue,
         };
         // Two that are called the same would be one when it is read again.

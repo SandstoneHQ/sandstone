@@ -546,10 +546,18 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
             into.leave(format!("{}, which could not be read", p.name()));
             continue;
         };
-        // A picture on it isn't shown here. It comes as a note of its own when no other shows it, and its name says which it is.
-        let mut file = |f: &str| match all.find("", f).or_else(|| all.find(&dir, f)).and_then(|i| all.ids.get(&i)) {
-            Some(id) => drawn::Shows::Note(*id),
-            None => drawn::Shows::Words(f.rsplit('/').next().unwrap_or(f).to_owned()),
+        // Anything that is neither a note nor a picture comes as a note of its own when no other shows it, and its name says
+        // which it is.
+        let mut file = |f: &str| {
+            let name = f.rsplit('/').next().unwrap_or(f).to_owned();
+            let Some(i) = all.find("", f).or_else(|| all.find(&dir, f)) else { return drawn::Shows::Words(name) };
+            if let Some(id) = all.ids.get(&i) { return drawn::Shows::Note(*id) }
+            let pictured = name.rsplit_once('.').is_some_and(|(_, e)| crate::pictures::ENDS.contains(&e.to_lowercase().as_str()));
+            if !pictured { return drawn::Shows::Words(name) }
+            match (Here { into: &mut *into, all: &mut all, dir: String::new() }).file(i, "").map(|d| d.kind) {
+                Some(Kind::Picture(p)) => drawn::Shows::Picture(p.file, name),
+                _ => drawn::Shows::Words(name),
+            }
         };
         match drawn::read(&text_of(b), &mut file, &plain) {
             Some((things, lost)) => {

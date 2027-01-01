@@ -1008,8 +1008,12 @@ impl Store for Sqlite {
                 Kind::File(a) => Some(a.file as i64),
                 _ => None,
             }).collect::<Option<_>>();
-            let Some(files) = files else { return Ok(()) };
-            files
+            let Some(mut files) = files else { return Ok(()) };
+            let files: &mut std::collections::HashSet<i64> = &mut files;
+            let mut q = self.db.prepare("SELECT data FROM things WHERE data LIKE '%\"file\"%'").map_err(why)?;
+            let drawn = q.query_map([], |r| r.get::<_, String>(0)).and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>).map_err(why)?;
+            files.extend(drawn.iter().filter_map(|d| crate::apps::canvas::file_of(d)).map(|f| f as i64));
+            std::mem::take(files)
         };
         for id in have.iter().filter(|id| !shown.contains(id)) {
             self.db.execute("DELETE FROM files WHERE id = ?1", [id]).map_err(why)?;

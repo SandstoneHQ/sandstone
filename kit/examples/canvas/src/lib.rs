@@ -7,6 +7,8 @@ const HUES: [&str; 6] = ["yellow", "green", "red", "violet", "grey", "blue"];
 /// A card, and an area, when they are new.
 const CARD: [f32; 2] = [220.0, 84.0];
 const AREA: [f32; 2] = [420.0, 280.0];
+/// Between pictures that came together.
+const GAP: f32 = 20.0;
 
 /// What one step changed: each thing as it was and as it is.
 type Step = Vec<(String, Option<Thing>, Option<Thing>)>;
@@ -54,6 +56,11 @@ struct Page {
     no: String,
 }
 
+/// An arrow can go from it and to it.
+fn joins(k: &Kind) -> bool {
+    matches!(k, Kind::Shape(_) | Kind::Card | Kind::Note(_) | Kind::Picture(_))
+}
+
 fn hue(name: &str) -> &str {
     if name == "grey" || name.is_empty() { "soft" } else { name }
 }
@@ -64,7 +71,7 @@ fn words(t: &Thing, hint: &str) -> Piece {
 
 /// The thing with the size that a hand gave it. A line drawn by hand is drawn as much larger.
 fn sized(t: &Thing, s: &sandstone::Sized) -> Thing {
-    let mut t = Thing { w: s.w, h: s.h, own: (!matches!(t.is, Kind::Area | Kind::Pen(_))).then_some((s.w, s.h)), ..t.clone() };
+    let mut t = Thing { w: s.w, h: s.h, own: (!matches!(t.is, Kind::Area | Kind::Picture(_) | Kind::Pen(_))).then_some((s.w, s.h)), ..t.clone() };
     if let Kind::Pen(l) = &mut t.is {
         let end = |f: fn(f32, f32) -> f32, k: fn(&(f32, f32)) -> f32, of: &[(f32, f32)]| of.iter().map(k).reduce(f).unwrap_or_default();
         let (x, y, x2, y2) = (end(f32::min, |p| p.0, l), end(f32::min, |p| p.1, l), end(f32::max, |p| p.0, l), end(f32::max, |p| p.1, l));
@@ -102,6 +109,7 @@ fn draw(t: &Thing, writes: Option<bool>, alone: bool) -> Piece {
             let words = column([text(title).weight(600).lines(1), small(under).lines(lines)]).gap(2.0).pads(12.0, 14.0).when(id.is_empty() || t.gone, |p| p.faint(0.6));
             column(pictured.then(|| cover(id).height(cover_h)).into_iter().chain([words])).radius(8.0).fill("paper").border("line").lifted().sizes_from(140.0, 56.0)
         }
+        Kind::Picture(file) => picture(file).label(if t.words.is_empty() { "Picture" } else { &t.words }).radius(8.0).sizes_from(24.0, 24.0).keeps(),
         Kind::Pen(l) => return ink(l).key(&t.id).moves().sizes_from(8.0, 8.0),
         Kind::Arrow { from, to, dash, both } => return wire(&t.id, from, to).says(&t.words).when(*dash, Piece::dash).when(*both, Piece::both),
     };
@@ -237,9 +245,9 @@ impl Page {
         let left = self.things.iter().filter(|t| !matches!(t.is, Kind::Arrow { .. })).map(|t| t.x).fold(f32::INFINITY, f32::min);
         if let Some((_, x, y)) = &self.wait { return (*x, *y) }
         // Beside the one that is chosen, as somebody goes on from there.
-        if let Some(t) = self.one().filter(|t| matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_))) {
+        if let Some(t) = self.one().filter(|t| joins(&t.is)) {
             let mut at = (t.x + t.w + 90.0, t.y);
-            let taken = |x: f32, y: f32| self.things.iter().any(|t| matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_)) && x < t.x + t.w + 10.0 && x + 190.0 > t.x && y < t.y + t.h + 10.0 && y + 64.0 > t.y);
+            let taken = |x: f32, y: f32| self.things.iter().any(|t| joins(&t.is) && x < t.x + t.w + 10.0 && x + 190.0 > t.x && y < t.y + t.h + 10.0 && y + 64.0 > t.y);
             while taken(at.0, at.1) { at.1 += 88.0 }
             return at;
         }
@@ -260,6 +268,28 @@ impl Page {
             self.chosen = new.clone();
             if write { self.write(&id.clone(), false, app) }
         }
+    }
+
+    /// Pictures beside each other, with the middle of all of them here. None is larger than it is, or than fits in sight.
+    fn lay(&mut self, all: &[Photo], (x, y): (f32, f32), app: &mut App) {
+        self.begin(app);
+        let most = if app.phone() { 280.0 } else { 480.0 };
+        let sizes: Vec<(f32, f32)> = all.iter().map(|p| {
+            let (w, h) = (p.w.max(1) as f32, p.h.max(1) as f32);
+            let k = (most / w.max(h)).min(1.0);
+            ((w * k).round().max(24.0), (h * k).round().max(24.0))
+        }).collect();
+        let wide = sizes.iter().map(|s| s.0 + GAP).sum::<f32>() - GAP;
+        let (mut x, mut y) = ((x - wide / 2.0).round(), y);
+        // Pasted twice, the second doesn't hide the first.
+        while self.things.iter().any(|t| matches!(t.is, Kind::Picture(_)) && (t.x - x).abs() < 4.0 && (t.y + t.h / 2.0 - y).abs() < 4.0) { (x, y) = (x + 24.0, y + 24.0) }
+        let new = all.iter().zip(sizes).map(|(p, (w, h))| {
+            let t = Thing { is: Kind::Picture(p.file.clone()), words: p.name.clone(), x, y: (y - h / 2.0).round(), w, h, ..Thing::default() };
+            x += w + GAP;
+            (String::new(), Some(t))
+        }).collect();
+        self.chosen = self.change(new, app);
+        self.panel = Panel::None;
     }
 
     /// An arrow from one to another, once. Made with a new thing it is the same step.
@@ -421,7 +451,7 @@ impl Page {
                 Kind::Note(id) if !id.is_empty() && !t.gone => b.push(tool("file", "Open").key("read").on("read")),
                 _ => {}
             }
-            if matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_)) { b.push(sign("arrowto", "Connect", "link")) }
+            if joins(&t.is) { b.push(sign("arrowto", "Connect", "link")) }
         }
         if of.iter().any(|t| t.own.is_some()) { b.push(sign("fit", "Usual size", "usual")) }
         if !all(|k| matches!(k, Kind::Arrow { .. })) { b.push(sign("copy", "Duplicate", "double")) }
@@ -470,10 +500,11 @@ impl Page {
             "area" => self.add(Kind::Area, "", None, app),
             "shape" => self.show(Panel::Signs, app),
             "note" => self.show(Panel::Notes, app),
+            "picture" => if let Err(why) = app.choose_pictures() { app.say(&why) },
             "text" => self.show(Panel::Lines, app),
             "pen" => self.pen = !self.pen,
             "move" => self.pen = false,
-            "link" => if let Some(t) = self.one().filter(|t| matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_))) { self.link = t.id.clone() },
+            "link" => if let Some(t) = self.one().filter(|t| joins(&t.is)) { self.link = t.id.clone() },
             "front" => self.raise(true, app),
             "back" => self.raise(false, app),
             _ => {}
@@ -503,7 +534,7 @@ impl Plugin for Page {
             let back = |icon: &str, label: &str, on: &str, some: bool| tool(icon, "").label(label).key(on).on(on).faint(if some { 1.0 } else { 0.35 });
             let (phone, draw) = (app.phone(), one("pen", "Draw", "pen").picked(self.pen));
             let undo = back("undo", "Undo", "undo", !self.undo.is_empty() || self.unsaved.is_some());
-            let add = [rule(), one("shapes", "Shape", "shape").picked(matches!(self.panel, Panel::Signs)), one("sticky", "Card", "card"), one("file", "Note", "note").picked(self.panel == Panel::Notes), one("area", "Area", "area"), rule()];
+            let add = [rule(), one("shapes", "Shape", "shape").picked(matches!(self.panel, Panel::Signs)), one("sticky", "Card", "card"), one("file", "Note", "note").picked(self.panel == Panel::Notes), one("pic", "Picture", "picture"), one("area", "Area", "area"), rule()];
             // A phone has little room, and the page moves whenever nobody draws.
             let first = if phone { vec![draw] } else { vec![one("hand", "Move", "move").picked(!self.pen), draw] };
             let last = if phone { vec![undo] } else { vec![undo, back("redo", "Redo", "redo", !self.redo.is_empty())] };
@@ -514,7 +545,7 @@ impl Plugin for Page {
         } else { over.push(float("bottom", [small("You can only look at this one").lines(1), rule()])) }
         let alone = |t: &Thing| !locked && self.chosen.len() == 1 && self.chosen[0] == t.id;
         stage("page", self.things.iter().map(|t| { let (w, a) = (on(t), alone(t)); keep(&t.id, (t, w, a), || draw(t, w, a)) }).chain(over))
-            .canvas(&self.now).chosen(&self.chosen).linking(&self.link).when(!locked, |p| p.joins()).when(self.pen && !locked, |p| p.pen()).label(name)
+            .canvas(&self.now).chosen(&self.chosen).linking(&self.link).when(!locked, |p| p.joins().pictures()).when(self.pen && !locked, |p| p.pen()).label(name)
     }
 
     fn event(&mut self, e: Event, app: &mut App) {
@@ -532,7 +563,7 @@ impl Plugin for Page {
                 }
                 if locked { return }
                 match what {
-                    "card" | "area" | "shape" | "text" | "pen" | "move" | "link" => self.does(what, app),
+                    "card" | "area" | "shape" | "picture" | "text" | "pen" | "move" | "link" => self.does(what, app),
                     "note" if of.is_empty() => self.does(what, app),
                     "swap" => self.show(Panel::Swap, app),
                     "rename" => self.panel = Panel::Name,
@@ -607,7 +638,7 @@ impl Plugin for Page {
             Event::Place { x, y } => self.add(Kind::Card, "", Some((x, y)), app),
             Event::Enter(key) => match self.at(key).map(|t| t.is.clone()) {
                 Some(Kind::Note(id)) if !id.is_empty() => if let Err(why) = app.open_note(&id) { app.say(&why) },
-                Some(Kind::Note(_) | Kind::Pen(_) | Kind::Arrow { .. }) | None => {}
+                Some(Kind::Note(_) | Kind::Picture(_) | Kind::Pen(_) | Kind::Arrow { .. }) | None => {}
                 _ => self.write(key, false, app),
             },
             Event::Moved(all) => {
@@ -646,6 +677,7 @@ impl Plugin for Page {
                 _ if words.lines().any(|l| l.contains("->")) => self.lines(words, app),
                 _ => { let w: String = words.trim().chars().take(2000).collect(); self.add(Kind::Card, &w, None, app) }
             },
+            Event::Pictures { all, x, y } => self.lay(all, (x, y), app),
             // Each field has the id of what it is on in its key.
             Event::Write(key) => {
                 let said = app.field(key).to_owned();
@@ -679,6 +711,41 @@ mod tests {
         let mut t = Test::<Page>::new();
         t.canvas(Canvas { id: "c1".into(), name: "Plans".into(), ..Canvas::default() }, Vec::new());
         t
+    }
+
+    #[test]
+    fn pictures_lie_beside_each_other_and_are_copied_and_undone() {
+        let mut t = begin();
+        let photo = |f: &str, w, h| Photo { file: f.into(), name: format!("{f}.jpg"), w, h };
+        t.pictures(&[photo("a", 4000, 3000), photo("b", 100, 50)], 500.0, 400.0);
+        let on = t.on_canvas("c1");
+        let of = |t: &Thing| (t.is.clone(), t.x, t.y, t.w, t.h);
+        // No larger than fits in sight, and a small one stays as small as it is.
+        assert_eq!(on.iter().map(of).collect::<Vec<_>>(), [(Kind::Picture("a".into()), 200.0, 220.0, 480.0, 360.0), (Kind::Picture("b".into()), 700.0, 375.0, 100.0, 50.0)]);
+        // The same one in the same place is beside the first.
+        t.does("undo", &[]);
+        assert!(t.on_canvas("c1").is_empty(), "both were one step");
+        t.pictures(&[photo("a", 200, 200)], 0.0, 0.0);
+        t.pictures(&[photo("a", 200, 200)], 0.0, 0.0);
+        let on = t.on_canvas("c1");
+        assert_eq!((on[0].x, on[0].y, on[1].x, on[1].y), (-100.0, -100.0, -76.0, -76.0));
+        // Copied and pasted here it is a picture again, and not its name.
+        t.chooses(&[&on[0].id]);
+        t.does("copy", &[&on[0].id]);
+        t.pastes("a.jpg");
+        let on = t.on_canvas("c1");
+        assert_eq!((on.len(), on[2].is.clone()), (3, Kind::Picture("a".into())));
+        // An arrow leads from it.
+        t.joins(&on[0].id, &on[1].id);
+        assert_eq!(t.on_canvas("c1").len(), 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "no stage has .pictures()")]
+    fn nothing_is_put_on_one_that_can_only_be_looked_at() {
+        let mut t = Test::<Page>::new();
+        t.canvas(Canvas { id: "c1".into(), name: "Theirs".into(), reads: true, ..Canvas::default() }, Vec::new());
+        t.pictures(&[Photo { file: "a".into(), name: "a.jpg".into(), w: 10, h: 10 }], 0.0, 0.0);
     }
 
     #[test]

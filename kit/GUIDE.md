@@ -255,6 +255,7 @@ room there is. A phone has about 350, so put things under each other below 600.
 | `dot(r)`, `line(points)`, `shape(points)`, `ring(from, to, r, thick)` | For a layer. A ring goes from 0 to 1 and begins at the top |
 | `menu("key", "Name", […])` | A name that opens a menu. In it `tool("icon", "Words").on("…")`, `rule()` between them and `text("…")` over a group. `.picked(true)` ticks one |
 | `cover(note)` | The first picture of a note it may read, with a `.height(n)` |
+| `picture(file)` | A picture that is on a canvas, by its `Kind::Picture`. With `.pictures()` on a stage people paste pictures and drop them there, `app.choose_pictures()` asks for some, and both end in `Event::Pictures`. Each is yours to put on a canvas with `app.draw` |
 | `card(note)`, `person(id)` | A note as Board shows it, and the face of somebody |
 | `board([…])`, `lane("id", "Name", […])` | Columns with cards that people drag. See below |
 | `notes_in(folder)`, `notes(ids)` | Notes as rows that people sort by a column. See below |
@@ -510,7 +511,7 @@ Sandstone offers to undo, and `app.raise(id, &things, true)` to put some over th
     }
 
 `press` fails when that isn't on the screen. There are also `write(field, words)`, `command(id)`, `drop(what, on)`, `drops(card, lane, before)`, `board(folder, Board { … })`, `on_board(folder)`, `folder(id)`, `changed()`, `moves(key, x, y)`, `joins(from, to)`, `pulls(from, x, y)`, `again_on(key, x, y)`, `next(field)`, `done(field)`, `shows(canvas)`, `chooses(&[key])`, `removes(&[key])`, `place(x, y)`,
-`sizes(key, w, h)`, `draws(&[(x, y)])`, `enters(key)`, `does("undo", &[])`, `pastes("words")`, `canvas(Canvas { … }, things)`, `on_canvas(id)`,
+`sizes(key, w, h)`, `draws(&[(x, y)])`, `enters(key)`, `does("undo", &[])`, `pastes("words")`, `pictures(&[Photo { … }], x, y)`, `canvas(Canvas { … }, things)`, `on_canvas(id)`,
 `time()`, `day(d)`, `minute(m)`, `width(350.0)`, `block("text")`, `block_text()`, `kept(key, value)`, `load(key)`, `note(Note { … }, "text")`,
 `web("https://api.example.com/", Ok("{…}"))`, `not_allowed("notes")`, `words()` for all that is on the screen, and `closes()`, `did("remind")`
 for what it asked Sandstone to do.

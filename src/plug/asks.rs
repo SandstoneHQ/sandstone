@@ -460,12 +460,18 @@ impl Asks {
             "things" => {
                 let (n, _) = self.canvas(m, Level::Read)?;
                 let all = self.door.hand.things(n)?;
-                self.app(move |s, who, _| things::out(s, who, &all))
+                let id = self.id.clone();
+                self.app(move |s, who, _| {
+                    if let Some(p) = s.plugs.of(&id) { p.given.extend(things::files(&all)) }
+                    things::out(s, who, &all)
+                })
             }
             "draw" => {
                 let (n, space) = self.canvas(m, Level::Change)?;
                 let there = self.door.hand.things(n)?;
                 let put = things::read(m.get("put").and_then(|p| p.as_array()).unwrap_or_default(), &there)?;
+                let (id, new) = (self.id.clone(), things::files(&put).filter(|f| !things::files(&there).any(|x| x == *f)).collect::<Vec<_>>());
+                if !new.is_empty() && !self.app(move |s, _, _| s.plugs.get(&id).is_some_and(|p| new.iter().all(|f| p.given.contains(f))))? { return Err("Only a picture that somebody put there can be on a canvas.".into()) }
                 let mut gone: HashSet<u64> = m.get("gone").and_then(|p| p.as_array()).unwrap_or_default().iter().filter_map(|g| hex(g.as_str()?)).collect();
                 if !things::joined(&put, &there, &gone) { return Err("An arrow goes from one thing that is there to another.".into()) }
                 // Arrows go with what they join.
@@ -507,6 +513,11 @@ impl Asks {
                     crate::popup::move_note(s, n, at.clone(), tx);
                     Ok(Value::Null)
                 })?
+            }
+            "choose_pictures" => {
+                self.was_pressed()?;
+                let id = self.id.clone();
+                self.app(move |s, _, tx| { super::stage::choose(s, &id, tx); Ok(Value::Null) })?
             }
             "drop_canvas" => {
                 // The person sees that it is gone, with a way to have it back.

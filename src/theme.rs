@@ -335,6 +335,14 @@ pub fn over(c: Color) -> Color {
     if 1.05 / (light + 0.05) >= 3.0 { Color::WHITE } else { Color::srgb_u8(0x16, 0x16, 0x16) }
 }
 
+/// A colour that lets some of what is under it through, as it looks over this one. The screen mixes the two the same way.
+pub fn solid(c: Color, under: Color) -> Color {
+    let out = |v: f32| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    let back = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let m = |c_: f32, u: f32| back(out(u) + (out(c_) - out(u)) * c.a);
+    Color { r: m(c.r, under.r), g: m(c.g, under.g), b: m(c.b, under.b), a: 1.0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

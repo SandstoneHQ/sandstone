@@ -969,7 +969,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         root = root.on_pointer_move(|s: &mut App, _| s.letters = 0);
     }
     if crate::plug::stage::is_page(s) {
-        root = root.on_paste(|s: &mut App, text, tx| { crate::plug::stage::paste(s, text, tx); });
+        root = root.on_paste_content(|s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| crate::plug::stage::paste(s, c, tx));
     }
     if side {
         root = root.child(edges::edge(s, t, false, room.left + wide.side, win.1));

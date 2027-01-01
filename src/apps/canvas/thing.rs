@@ -33,6 +33,8 @@ pub enum What {
     Card { at: P, wide: f32, tall: Option<f32>, words: String, hue: Hue },
     Note { at: P, note: u64, room: Option<P> },
     Area { at: P, size: P, name: String, hue: Hue },
+    /// A file in the store, and what it was called.
+    Picture { at: P, size: P, file: u64, name: String },
     Pen { line: Vec<P> },
     Arrow { from: u64, to: u64, words: String, dash: bool, both: bool },
 }
@@ -59,6 +61,7 @@ pub const NOTE: P = [250.0, 92.0];
 pub const PICTURE: f32 = 112.0;
 /// No smaller than this can an area be made.
 pub const AREA_LEAST: P = [160.0, 110.0];
+pub const PICTURE_LEAST: P = [24.0, 24.0];
 
 /// About how wide words are in Figtree, for a size of one. A canvas has to know where everything ends without
 /// drawing it, the same on every computer.
@@ -103,7 +106,8 @@ impl Thing {
             What::Shape { name, sub, .. } => [name, sub],
             What::Card { words, .. } | What::Arrow { words, .. } => [words, ""],
             What::Area { name, .. } => [name, ""],
-            What::Note { .. } | What::Pen { .. } => ["", ""],
+            // The name of a file is nothing that somebody wrote there.
+            What::Note { .. } | What::Picture { .. } | What::Pen { .. } => ["", ""],
         };
         all.iter().flat_map(|s| s.split_whitespace()).collect::<Vec<_>>().join(" ")
     }
@@ -111,7 +115,7 @@ impl Thing {
     /// Its left and top. An arrow has none: it goes where the things are that it joins.
     pub fn at(&self) -> Option<P> {
         match &self.what {
-            What::Shape { at, .. } | What::Card { at, .. } | What::Note { at, .. } | What::Area { at, .. } => Some(*at),
+            What::Shape { at, .. } | What::Card { at, .. } | What::Note { at, .. } | What::Area { at, .. } | What::Picture { at, .. } => Some(*at),
             What::Pen { line } => Some([0, 1].map(|k| line.iter().map(|p| p[k]).fold(f32::INFINITY, f32::min))),
             What::Arrow { .. } => None,
         }
@@ -119,7 +123,7 @@ impl Thing {
 
     pub fn shift(&mut self, d: P) {
         match &mut self.what {
-            What::Shape { at, .. } | What::Card { at, .. } | What::Note { at, .. } | What::Area { at, .. } => *at = [at[0] + d[0], at[1] + d[1]],
+            What::Shape { at, .. } | What::Card { at, .. } | What::Note { at, .. } | What::Area { at, .. } | What::Picture { at, .. } => *at = [at[0] + d[0], at[1] + d[1]],
             What::Pen { line } => line.iter_mut().for_each(|p| *p = [p[0] + d[0], p[1] + d[1]]),
             What::Arrow { .. } => {}
         }
@@ -134,12 +138,12 @@ impl Thing {
         }
     }
 
-    /// Gives it this size, or the usual one again. An area and a line have none that is usual.
+    /// Gives it this size, or the usual one again. An area, a picture and a line have none that is usual.
     pub fn give(&mut self, to: Option<P>) {
         match &mut self.what {
             What::Shape { room, .. } | What::Note { room, .. } => *room = to,
             What::Card { wide, tall, .. } => (*wide, *tall) = (to.map_or(CARD, |p| p[0]), to.map(|p| p[1])),
-            What::Area { size, .. } => if let Some(p) = to { *size = p },
+            What::Area { size, .. } | What::Picture { size, .. } => if let Some(p) = to { *size = p },
             What::Pen { .. } | What::Arrow { .. } => {}
         }
     }
@@ -151,6 +155,7 @@ impl Thing {
             What::Card { words, .. } => [80.0, words_tall(words, across.max(80.0)).max(44.0)],
             What::Note { .. } => [140.0, 56.0],
             What::Area { .. } => AREA_LEAST,
+            What::Picture { .. } => PICTURE_LEAST,
             What::Pen { .. } | What::Arrow { .. } => [8.0; 2],
         }
     }
@@ -169,7 +174,7 @@ impl Thing {
             }
             What::Card { wide, words, .. } => [*wide, words_tall(words, *wide).max(84.0)],
             What::Note { note, .. } => [NOTE[0], NOTE[1] + if pictured(*note) { PICTURE } else { 0.0 }],
-            What::Area { size, .. } => *size,
+            What::Area { size, .. } | What::Picture { size, .. } => *size,
             What::Pen { line } => {
                 let a = self.at().unwrap_or_default();
                 [0, 1].map(|k| (line.iter().map(|p| p[k]).fold(f32::NEG_INFINITY, f32::max) - a[k]).max(1.0))
@@ -180,7 +185,7 @@ impl Thing {
 
     /// Something an arrow can go to, and has to go around otherwise.
     pub fn solid(&self) -> bool {
-        matches!(self.what, What::Shape { .. } | What::Card { .. } | What::Note { .. })
+        matches!(self.what, What::Shape { .. } | What::Card { .. } | What::Note { .. } | What::Picture { .. })
     }
 
     pub fn joins(&self, id: u64) -> bool {
@@ -207,6 +212,7 @@ impl Thing {
                 if let Some(p) = room { o.extend([("w", n(p[0])), ("h", n(p[1]))]) }
             }
             What::Area { at, size, name, hue: h } => o.extend([("is", s("area")), ("x", n(at[0])), ("y", n(at[1])), ("w", n(size[0])), ("h", n(size[1])), ("name", s(name)), ("hue", hue(*h))]),
+            What::Picture { at, size, file, name } => o.extend([("is", s("picture")), ("x", n(at[0])), ("y", n(at[1])), ("w", n(size[0])), ("h", n(size[1])), ("file", id(*file)), ("name", s(name))]),
             What::Pen { line } => o.extend([("is", s("pen")), ("line", Value::Array(line.iter().flat_map(|p| [n(p[0]), n(p[1])]).collect()))]),
             What::Arrow { from, to, words, dash, both } => {
                 o.extend([("is", s("arrow")), ("from", id(*from)), ("to", id(*to)), ("words", s(words)), ("dash", Value::Bool(*dash)), ("both", Value::Bool(*both))]);
@@ -230,6 +236,7 @@ impl Thing {
             "card" => What::Card { at: at()?, wide: n("w").unwrap_or(CARD).max(80.0), tall: n("h"), words: s("words"), hue: hue() },
             "note" => What::Note { at: at()?, note: to("note")?, room: room() },
             "area" => What::Area { at: at()?, size: [n("w")?.max(AREA_LEAST[0]), n("h")?.max(AREA_LEAST[1])], name: s("name"), hue: hue() },
+            "picture" => What::Picture { at: at()?, size: [n("w")?.clamp(PICTURE_LEAST[0], MOST), n("h")?.clamp(PICTURE_LEAST[1], MOST)], file: to("file")?, name: s("name") },
             "pen" => {
                 let all: Vec<f32> = v.get("line")?.as_array()?.iter().filter_map(Value::as_f64).map(|n| n as f32).collect();
                 let line: Vec<P> = all.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
@@ -240,6 +247,13 @@ impl Thing {
         };
         Some(Thing { id, pos, what })
     }
+}
+
+/// The file that something on a canvas shows, as it is kept. Also of a kind that this version doesn't know, so that nobody
+/// throws it away.
+pub fn file_of(data: &str) -> Option<u64> {
+    if !data.contains("\"file\"") { return None }
+    rune_json::parse_owned(data).ok()?.get("file")?.as_i64().map(|n| n as u64)
 }
 
 #[cfg(test)]
@@ -256,6 +270,7 @@ mod tests {
             What::Note { at: [1.0, 2.0], note: u64::MAX >> 1, room: None },
             What::Note { at: [1.0, 2.0], note: 4, room: Some([300.0, 120.0]) },
             What::Area { at: [1.0, 2.0], size: [420.0, 260.0], name: "Ours".into(), hue: Hue::Blue },
+            What::Picture { at: [1.5, -2.0], size: [320.0, 213.3], file: u64::MAX >> 1, name: "The \"yard\".jpg".into() },
             What::Pen { line: vec![[1.0, 2.0], [3.0, 4.5]] },
             What::Arrow { from: 3, to: 4, words: "saves".into(), dash: true, both: false },
         ];

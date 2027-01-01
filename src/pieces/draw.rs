@@ -5,7 +5,7 @@ use rune::Shape as Lines;
 
 use super::{Align, Is, Len, Piece, Row, Tint, chart};
 use crate::app::App;
-use crate::theme::Theme;
+use crate::theme::{self, Theme};
 use crate::{icons, ui};
 
 /// Who hears what is pressed, ticked and written in a drawing: the block or the page it is in.
@@ -57,6 +57,10 @@ pub trait Ears: Clone + 'static {
     fn chose(&self, _s: &mut App, _tx: &mut Tx) {}
     /// The first picture of a note, if whoever drew this may read it.
     fn cover(&self, _s: &App, _t: Theme, _note: &str, _w: f32, _h: f32) -> Option<El> {
+        None
+    }
+    /// A picture on a canvas, if whoever drew this was given it.
+    fn lying(&self, _s: &App, _t: Theme, _file: u64, _w: f32, _h: f32) -> Option<El> {
         None
     }
     /// The keys that do the same as this press.
@@ -207,6 +211,10 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
             let h = if let Len::Points(h) = p.h { h * k } else { inner * 0.5 };
             ears.cover(s, t, note, inner, h).unwrap_or_else(|| el().w(inner).h(h).fill(t.wash))
         }
+        Is::Picture(file) => {
+            let h = if let Len::Points(h) = p.h { h * k } else { inner * 0.66 };
+            ears.lying(s, t, *file, inner, h).unwrap_or_else(|| el().w(inner).h(h).radius(8.0).fill(t.wash))
+        }
         Is::Sign(name) => crate::apps::canvas::view::glyph(crate::apps::canvas::shape(name), if p.size > 0.0 { p.size } else { 28.0 } * k, t),
         Is::Icon(name) if stage(name).is_some() => crate::stage::ring(stage(name).unwrap_or_default(), if p.size > 0.0 { p.size } else { 14.0 }, t),
         Is::Icon(name) => icon(super::icon(name).unwrap_or(&icons::SHAPES), if p.size > 0.0 { p.size } else { 16.0 } * k).color(ink(Tint::Soft)),
@@ -253,7 +261,11 @@ fn piece(s: &App, t: Theme, p: &Piece, room: f32, k: f32, sheet: bool, ears: &im
     // With a width as well, that is the least before it goes to the next line.
     if p.grow > 0.0 { e = e.grow(p.grow).min_w(0.0); if let Len::Points(n) = p.w { e = e.flex_basis(n * k) } }
     if p.pad != [0.0; 4] { e = e.pt(p.pad[0] * k).pr(p.pad[1] * k).pb(p.pad[2] * k).pl(p.pad[3] * k) }
-    if let Some(c) = p.fill.filter(|_| !matches!(p.is, Is::Shape(_))) { e = e.fill(c.color(t)) }
+    if let Some(c) = p.fill.filter(|_| !matches!(p.is, Is::Shape(_))) {
+        let c = c.color(t);
+        // What lies over a page hides what is under it, so the dots of a canvas don't run through the words.
+        e = e.fill(if p.lifted && c.a < 1.0 { theme::solid(c, t.paper) } else { c });
+    }
     if let Some(c) = p.border { e = e.border(1.0, c.color(t)) }
     if p.radius > 0.0 { e = e.radius(p.radius * k) }
     if p.lifted { e = e.shadow(1.0, 3.0, rune::Color::BLACK.alpha(if t.dark { 0.2 } else { 0.06 })) }
@@ -336,6 +348,7 @@ pub fn tall(p: &Piece, w: f32) -> f32 {
         Is::Pick { .. } => 30.0,
         Is::Tool { .. } | Is::Menu { .. } => 32.0,
         Is::Cover(_) => w * 0.5,
+        Is::Picture(_) => w * 0.66,
         Is::Text(s) => {
             let size = if p.size > 0.0 { p.size } else { 14.0 };
             let line = size * if size > 22.0 { 1.15 } else { 1.42 };

@@ -211,7 +211,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
             let [w, h] = v.get("size").and_then(|s| pair(s, 20_000.0)).unwrap_or([100.0, 100.0]);
             Is::Layer([w.max(1.0), h.max(1.0)])
         }
-        "stage" => Is::Stage { joins: flag(v, "joins"), pen: flag(v, "pen"), link: word(v, "link"), canvas: v.get("canvas").and_then(|c| c.as_str()).unwrap_or_default().chars().take(20).collect(), chosen: v.get("chosen").and_then(|c| c.as_array()).unwrap_or_default().iter().take(5000).filter_map(|k| Some(k.as_str()?.chars().take(200).collect())).collect() },
+        "stage" => Is::Stage { joins: flag(v, "joins"), pen: flag(v, "pen"), pictures: flag(v, "pictures"), link: word(v, "link"), canvas: v.get("canvas").and_then(|c| c.as_str()).unwrap_or_default().chars().take(20).collect(), chosen: v.get("chosen").and_then(|c| c.as_array()).unwrap_or_default().iter().take(5000).filter_map(|k| Some(k.as_str()?.chars().take(200).collect())).collect() },
         "board" => Is::Board { folder: id(v, "folder") },
         "lane" => Is::Lane { name: left.letters(word(v, "text")).chars().take(120).collect(), stage: Stage::read(&word(v, "stage")), cards: Vec::new() },
         "card" => Is::Card(id(v, "note")?),
@@ -229,6 +229,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         "text" => Is::Text(left.letters(word(v, "text"))),
         "icon" => Is::Icon(word(v, "name")),
         "cover" => Is::Cover(word(v, "note")),
+        "picture" => Is::Picture(id(v, "file")?),
         "sign" => Is::Sign(word(v, "name")),
         "rule" => Is::Rule,
         "button" => Is::Button { strong: flag(v, "strong") },
@@ -257,7 +258,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
     if kind == "button" { p.kids.push(Piece::text(word(v, "text").chars().take(80).collect::<String>(), 14.0, Tint::Ink)) }
     p.tabs = flag(v, "tabs");
     (p.picked, p.plain, p.lifted, p.closes) = (flag(v, "picked"), flag(v, "plain"), flag(v, "lifted"), flag(v, "closes"));
-    (p.focus, p.live, p.clears, p.head) = (flag(v, "focus"), flag(v, "live"), flag(v, "clears"), flag(v, "head"));
+    (p.focus, p.live, p.clears, p.head, p.keeps) = (flag(v, "focus"), flag(v, "live"), flag(v, "clears"), flag(v, "head"), flag(v, "keeps"));
     (p.key, p.tip, p.label, p.press, p.drag, p.drop) = (word(v, "key"), word(v, "tip"), word(v, "label"), word(v, "on"), word(v, "drag"), word(v, "drop"));
     p.at = v.get("at").and_then(|a| pair(a, 100_000.0));
     (p.w, p.h) = (long(v, "w"), long(v, "h"));
