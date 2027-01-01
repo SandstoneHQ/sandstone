@@ -80,6 +80,11 @@ pub enum Undo {
     Folders(Vec<Folder>),
     /// Folders before they got another name, colour or due date, or became a project.
     Look(Vec<Folder>),
+    /// What a canvas or a space was called.
+    CanvasName(u64, String),
+    SpaceName(u64, String),
+    /// A folder, project or section that was just made.
+    NewFolder(u64),
     /// Tasks of one note before one of them was ticked.
     Ticks { note: u64, was: Vec<(u64, crate::doc::Kind)> },
     /// A task that was added to a note.
@@ -488,6 +493,13 @@ impl App {
                 self.look_again();
                 self.relist();
             }
+            Some(Undo::CanvasName(id, was)) => self.rename_canvas(id, &was),
+            Some(Undo::SpaceName(id, was)) => self.rename_space(id, &was),
+            Some(Undo::NewFolder(id)) => {
+                if self.section(id).is_some() { self.remove_section(id, tx) } else { self.remove_folder(id, tx) }
+                // Its own message offers to bring it back, which isn't what was asked for.
+                self.toast = None;
+            }
             Some(Undo::Added { note, block, words }) => crate::apps::tasks::take_out(self, note, block, &words, tx),
             Some(Undo::Ticks { note, was }) => crate::apps::tasks::ticks_back(self, note, &was, tx),
             Some(Undo::Canvases(was)) => {
@@ -854,6 +866,12 @@ impl App {
     /// The folder goes. What was in it moves up to the folder around it, or to the Inbox.
     pub fn remove_folder(&mut self, id: u64, tx: &mut Tx) {
         self.remove_folders(&[id], false, tx);
+    }
+
+    /// Nothing is in it: no note, also none in the Trash, no folder and no canvas.
+    pub fn is_empty_folder(&self, f: &Folder) -> bool {
+        if f.section { return self.in_section(f.space, Some(f.id)).is_empty() }
+        self.notes.iter().all(|h| h.folder != Some(f.id)) && self.folders.iter().all(|x| x.parent != Some(f.id)) && self.apps.canvas.all.iter().all(|c| c.folder != Some(f.id))
     }
 
     /// Those of `ids` that are not inside another of them, as the sidebar shows them.

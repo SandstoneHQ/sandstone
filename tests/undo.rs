@@ -248,3 +248,74 @@ fn cards_and_events_that_were_added_go_again() {
     p.ctrl('z').frames(2);
     assert_eq!((named(&p, "Dentist"), toast(&p)), (0, "Undone: Added \u{201c}Dentist\u{201d}"));
 }
+
+/// Opens the window that asks for a name, writes this and presses Return.
+fn call(p: &mut Page, what: sandstone::popup::Naming, name: &str) {
+    p.rt.update(move |s, tx| sandstone::popup::name(s, what, sandstone::popup::At::Key("search".into()), tx));
+    p.frames(3);
+    p.ctrl('a').typed(name).key(rune::Key::Enter);
+    p.wait(0.5);
+}
+
+#[test]
+fn names_of_canvases_and_spaces_go_back() {
+    use sandstone::popup::Naming;
+    let mut p = open();
+    let a = trash(&mut p, "Talk at the school");
+    later(&mut p);
+    let was = "Ground floor".to_owned();
+    let canvas = p.rt.state.add_canvas(&was, None, None).unwrap();
+    let old = "Studio two".to_owned();
+    let space = p.rt.state.add_space(&old);
+    let names = |p: &Page| (p.rt.state.canvas(canvas).unwrap().name.clone(), p.rt.state.space_name(Some(space)).to_owned());
+    call(&mut p, Naming::Canvas(canvas), "Streets");
+    call(&mut p, Naming::Space(space), "Office");
+    assert_eq!(names(&p), ("Streets".to_owned(), "Office".to_owned()));
+    p.ctrl('z').frames(2);
+    assert_eq!((names(&p), toast(&p)), (("Streets".to_owned(), old.clone()), "Undone: Renamed a space"));
+    p.ctrl('z').frames(2);
+    assert_eq!((names(&p), toast(&p)), ((was.clone(), old.clone()), "Undone: Renamed a canvas"));
+    assert!(gone(&p, a));
+    // The same name again is no step, and a name that somebody else gave it since stays.
+    call(&mut p, Naming::Canvas(canvas), &was);
+    call(&mut p, Naming::Space(space), "Office");
+    p.rt.state.rename_space(space, "Atelier");
+    p.ctrl('z').frames(2);
+    assert_eq!((names(&p), gone(&p, a)), ((was, "Atelier".to_owned()), false));
+}
+
+#[test]
+fn folders_projects_and_sections_that_were_added_go_again() {
+    use sandstone::popup::Naming;
+    let mut p = open();
+    let space = p.rt.state.home();
+    let count = |p: &Page| (p.rt.state.folders.len(), p.rt.state.sections.len());
+    let was = count(&p);
+    for (what, name, words) in [
+        (Naming::New { parent: None, space, section: None }, "Garden", "the folder"),
+        (Naming::NewProject(space), "New kitchen", "the project"),
+        (Naming::NewSection(space), "Clients", "the section"),
+    ] {
+        call(&mut p, what, name);
+        assert_ne!(count(&p), was, "{name}");
+        p.ctrl('z').frames(3);
+        assert_eq!((count(&p), toast(&p)), (was, format!("Undone: Added {words} \u{201c}{name}\u{201d}").as_str()));
+        // It isn't brought back by pressing again.
+        p.ctrl('z').frames(2);
+        assert_eq!((count(&p), toast(&p)), (was, "Nothing to undo"), "{name}");
+    }
+}
+
+#[test]
+fn a_new_folder_with_something_in_it_stays() {
+    use sandstone::popup::Naming;
+    let mut p = open();
+    let space = p.rt.state.home();
+    call(&mut p, Naming::New { parent: None, space, section: None }, "Garden");
+    let garden = p.rt.state.folders.iter().find(|f| f.name == "Garden").unwrap().id;
+    let note = p.rt.state.notes.iter().find(|h| h.title == "Design brief").unwrap().id;
+    p.rt.state.place(note, |h| h.folder = Some(garden));
+    p.ctrl('z').frames(2);
+    assert!(p.rt.state.folder(garden).is_some());
+    assert_eq!((p.rt.state.note(note).unwrap().folder, toast(&p)), (Some(garden), "Nothing to undo"));
+}

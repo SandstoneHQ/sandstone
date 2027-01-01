@@ -517,7 +517,10 @@ fn named(s: &mut App, tx: &mut Tx) {
     close(s, tx);
     match what {
         Naming::Folder(id) => crate::back::folder(s, id, "Renamed a folder", |f| f.name = name),
-        Naming::Canvas(id) => s.rename_canvas(id, &name),
+        Naming::Canvas(id) => if let Some(was) = s.canvas(id).map(|c| c.name.clone()).filter(|w| *w != name) {
+            s.rename_canvas(id, &name);
+            crate::back::keep(s, "Renamed a canvas", Undo::CanvasName(id, was));
+        },
         Naming::NewCanvas { space, folder } => if let Some(id) = s.add_canvas(&name, space, folder) { apps::canvas::go(s, id, None, tx) },
         Naming::New { parent, space, section } => {
             let id = s.add_folder_to(&name, parent, space);
@@ -526,21 +529,27 @@ fn named(s: &mut App, tx: &mut Tx) {
                 s.settle(id, space, None, after);
                 s.sort_folders();
             }
+            crate::back::keep(s, format!("Added the folder {}", crate::back::named(&name)), Undo::NewFolder(id));
             s.go(Scope::Folder(id));
         }
         Naming::NewPrivate(space) => if let Some(id) = s.add_private(&name, Some(space)) {
             s.relist();
             s.go(crate::library::Scope::Folder(id));
         },
-        Naming::Space(id) => s.rename_space(id, &name),
+        Naming::Space(id) => if let Some(was) = s.spaces.iter().find(|x| x.id == id).map(|x| x.name.clone()).filter(|w| *w != name) {
+            s.rename_space(id, &name);
+            crate::back::keep(s, "Renamed a space", Undo::SpaceName(id, was));
+        },
         Naming::Section(id) => crate::back::folder(s, id, "Renamed a section", |f| f.name = name),
         Naming::NewSection(space) => if let Some(id) = s.add_section(&name, space) {
+            crate::back::keep(s, format!("Added the section {}", crate::back::named(&name)), Undo::NewFolder(id));
             tx.scroll_into_view(sections::key(id));
         },
         Naming::Outside(id) => apps::calendar::outside::change(s, id, |c| c.name = name),
         Naming::NewProject(space) => {
             let id = s.add_folder_to(&name, None, space);
             s.change_folder(id, |f| f.project = Some(crate::project::Health::Unsaid));
+            crate::back::keep(s, format!("Added the project {}", crate::back::named(&name)), Undo::NewFolder(id));
             crate::project::to(s, id, tx)
         }
         Naming::Task(of, on) => apps::tasks::add_from(s, &name, of, on, tx),

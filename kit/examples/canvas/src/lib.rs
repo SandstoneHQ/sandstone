@@ -11,7 +11,21 @@ const AREA: [f32; 2] = [420.0, 280.0];
 const GAP: f32 = 20.0;
 
 /// What one step changed: each thing as it was and as it is.
-type Step = Vec<(String, Option<Thing>, Option<Thing>)>;
+/// Things as they were and as they are then.
+type Moves = Vec<(String, Option<Thing>, Option<Thing>)>;
+
+/// What can be undone at once.
+enum Step {
+    Things(Moves),
+    /// The canvas got another name.
+    Name(String, String),
+}
+
+impl Step {
+    fn things(&self) -> &[(String, Option<Thing>, Option<Thing>)] {
+        match self { Step::Things(all) => all, Step::Name(..) => &[] }
+    }
+}
 
 /// What is open beside the page.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -144,13 +158,13 @@ impl Page {
         self.all.iter().find(|c| c.id == self.now).is_some_and(|c| c.reads)
     }
 
-    fn put(&mut self, new: Vec<(String, Option<Thing>)>, app: &mut App) -> Option<Step> {
+    fn put(&mut self, new: Vec<(String, Option<Thing>)>, app: &mut App) -> Option<Moves> {
         let put: Vec<Thing> = new.iter().filter_map(|n| n.1.clone()).collect();
         let gone: Vec<String> = new.iter().filter(|n| n.1.is_none()).map(|n| n.0.clone()).collect();
         // Somebody else may have taken one off while it was moved here. It stays off. What undo brings back isn't among these.
         let known: Vec<String> = put.iter().flat_map(|t| if let Kind::Arrow { from, to, .. } = &t.is { vec![&t.id, from, to] } else { vec![&t.id] }).filter(|id| self.at(id).is_some()).cloned().collect();
         let ids = match app.put_known(&self.now, &put, &gone, &known) { Ok(ids) => ids, Err(why) => { app.say(&why); self.read(app); return None } };
-        let (mut step, mut ids) = (Step::new(), ids.into_iter());
+        let (mut step, mut ids) = (Moves::new(), ids.into_iter());
         for (id, t) in new {
             let (id, t) = match t {
                 Some(mut t) => match ids.next() {
@@ -178,9 +192,11 @@ impl Page {
         if new.is_empty() { return Vec::new() }
         let Some(step) = self.put(new, app) else { return Vec::new() };
         let ids = step.iter().map(|s| s.0.clone()).collect();
-        self.kept(step);
+        self.kept(Step::Things(step));
         ids
     }
+
+    fn called(&self) -> &str { self.all.iter().find(|c| c.id == self.now).map_or("", |c| &c.name) }
 
     fn kept(&mut self, step: Step) {
         self.undo.push(step);
@@ -194,9 +210,9 @@ impl Page {
         let Some(was) = self.unsaved.take() else { return };
         let Some(now) = self.at(&was.id).cloned().filter(|t| *t != was) else { return };
         if self.put(vec![(now.id.clone(), Some(now.clone()))], app).is_none() { return }
-        match self.undo.last_mut().map(|s| &mut s[..]) {
-            Some([(id, _, to)]) if self.goes_on && *id == now.id => *to = Some(now),
-            _ => self.kept(vec![(was.id.clone(), Some(was), Some(now))]),
+        match self.undo.last_mut() {
+            Some(Step::Things(s)) if self.goes_on && s.len() == 1 && s[0].0 == now.id => s[0].2 = Some(now),
+            _ => self.kept(Step::Things(vec![(was.id.clone(), Some(was), Some(now))])),
         }
         self.goes_on = self.writes.is_some();
     }
@@ -205,9 +221,21 @@ impl Page {
         self.settle(app);
         self.goes_on = false;
         let Some(step) = (if back { self.undo.pop() } else { self.redo.pop() }) else { return app.say(if back { "Nothing to undo" } else { "Nothing to redo" }) };
+        if let Step::Name(was, now) = &step {
+            let (from, to) = if back { (now, was) } else { (was, now) };
+            // Somebody else may have named it a moment ago.
+            let at = self.now.clone();
+            self.read(app);
+            if self.now != at { return app.say("Somebody else removed that") }
+            if self.called() != from { return app.say("The canvas has another name since") }
+            if let Err(why) = app.rename_canvas(&self.now, to) { return app.say(&why) }
+            self.read(app);
+            if back { self.redo.push(step) } else { self.undo.push(step) }
+            return;
+        }
         // Arrows last, so that what they join is there.
         // What was only changed then, and somebody else took off since, doesn't come back with that.
-        let mut new: Vec<_> = step.iter().filter(|s| s.1.is_none() || s.2.is_none() || self.at(&s.0).is_some()).map(|s| (s.0.clone(), if back { s.1.clone() } else { s.2.clone() })).collect();
+        let mut new: Vec<_> = step.things().iter().filter(|s| s.1.is_none() || s.2.is_none() || self.at(&s.0).is_some()).map(|s| (s.0.clone(), if back { s.1.clone() } else { s.2.clone() })).collect();
         if new.is_empty() { return app.say("Somebody else removed that") }
         new.sort_by_key(|n| n.1.as_ref().is_some_and(|t| matches!(t.is, Kind::Arrow { .. })));
         if self.put(new, app).is_none() { return }
@@ -307,8 +335,8 @@ impl Page {
         if self.things.iter().any(|t| matches!(&t.is, Kind::Arrow { from: a, to: b, .. } if a == from && b == to)) { return }
         let last = self.undo.len();
         self.change(vec![(String::new(), Some(Thing { is: Kind::Arrow { from: from.into(), to: to.into(), dash: false, both: false }, ..Thing::default() }))], app);
-        let new = self.undo.last().is_some_and(|s| s.len() == 1) && last > 0 && self.undo.len() == last + 1 && self.undo[last - 1].iter().any(|s| s.0 == to && s.1.is_none());
-        if new && let Some(s) = self.undo.pop() { self.undo[last - 1].extend(s) }
+        let new = self.undo.last().is_some_and(|s| s.things().len() == 1) && last > 0 && self.undo.len() == last + 1 && self.undo[last - 1].things().iter().any(|s| s.0 == to && s.1.is_none());
+        if new && let Some(Step::Things(s)) = self.undo.pop() && let Some(Step::Things(to)) = self.undo.last_mut() { to.extend(s) }
     }
 
     fn raise(&mut self, front: bool, app: &mut App) {
@@ -369,7 +397,7 @@ impl Page {
         }).collect::<Vec<_>>();
         self.chosen = step.iter().map(|s| s.0.clone()).collect();
         if !new.is_empty() { step.extend(self.put(new, app).unwrap_or_default()) }
-        self.kept(step);
+        self.kept(Step::Things(step));
     }
 
     /// What is chosen as lines of text, for everywhere else.
@@ -392,8 +420,8 @@ impl Page {
         if let Err(why) = app.put_text(&self.now, text) { return app.say(&why) }
         let had: Vec<String> = self.things.iter().map(|t| t.id.clone()).collect();
         self.read(app);
-        let step: Step = self.things.iter().filter(|t| !had.contains(&t.id)).map(|t| (t.id.clone(), None, Some(t.clone()))).collect();
-        self.kept(step);
+        let step: Moves = self.things.iter().filter(|t| !had.contains(&t.id)).map(|t| (t.id.clone(), None, Some(t.clone()))).collect();
+        self.kept(Step::Things(step));
         self.panel = Panel::None;
     }
 
@@ -580,7 +608,11 @@ impl Plugin for Page {
                     "named" => {
                         let name = app.field("name").trim().to_owned();
                         self.panel = Panel::None;
-                        if !name.is_empty() && let Err(why) = app.rename_canvas(&self.now, &name) { app.say(&why) }
+                        let was = self.called().to_owned();
+                        if !name.is_empty() && name != was {
+                            self.settle(app);
+                            match app.rename_canvas(&self.now, &name) { Ok(()) => self.kept(Step::Name(was, name)), Err(why) => app.say(&why) }
+                        }
                         self.read(app);
                     }
                     "carry" => if let Err(why) = app.move_canvas(&self.now) { app.say(&why) },
@@ -876,6 +908,15 @@ mod tests {
         t.write("name", "New kitchen");
         t.press("named");
         assert!(t.says("New kitchen"));
+        t.press("undo");
+        assert!(!t.says("New kitchen") && t.says("Kitchen") && t.says("Sink"));
+        t.press("redo");
+        assert!(t.says("New kitchen"));
+        // The same name again is no step.
+        t.press("rename");
+        t.press("named");
+        t.press("undo");
+        assert!(!t.says("New kitchen"));
         t.press("drop");
         assert!(!t.says("Sink") && t.says("Plans"));
         // One it doesn't know changes nothing.

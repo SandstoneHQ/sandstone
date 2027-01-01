@@ -165,6 +165,9 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-41 | Undo what has no message | Rename a folder, add a tag, type a date in its menu. Ctrl Z three times | Each is one step, the newest first | `undo::names_dates_tags_and_colours_go_back` |
 | LIB-42 | Undo what was added | Add a task in Tasks and one with New task, paste two cards on a board, add an event. Ctrl Z after each | The task leaves its note, the cards and the event go to the Trash. The message of New task has Undo. What was done before is undone after that | `undo::a_task_that_was_added_goes_again` `undo::cards_and_events_that_were_added_go_again` |
 | LIB-43 | Undo a task that was changed since | Add a task, somebody gives it other words, Ctrl Z | It stays | `undo::a_task_that_got_other_words_since_stays` |
+| LIB-44 | Undo the name of a canvas or a space | Rename a canvas and a space, Ctrl Z twice. Then a space that somebody else renamed since | Each has its old name again, the newest first. The name that somebody else gave stays | `undo::names_of_canvases_and_spaces_go_back` |
+| LIB-45 | Undo a new folder | Make a folder, a project and a section, Ctrl Z after each, and once more | It is gone, and pressing again doesn't bring it back | `undo::folders_projects_and_sections_that_were_added_go_again` |
+| LIB-46 | Undo a new folder that is used | Make a folder, a note goes into it, Ctrl Z | The folder and the note in it stay | `undo::a_new_folder_with_something_in_it_stays` |
 
 ## Moving folders
 
@@ -854,6 +857,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | CV-49 | A picture on two devices | Put a picture on a canvas with two devices signed in, move the canvas to another space, sign in with a third device, take the picture off | It is on every device, encrypted like those in notes, and the server forgets it when it is taken off | `syncing::a_picture_on_a_canvas_is_on_both_devices` |
 | CV-50 | A picture on a canvas of Obsidian | Import a vault with a canvas that shows a picture, export everything, import that | It is a picture with the same place and size each time, and no note is made of it | `moving::canvases_of_a_vault_come_too` |
 | CV-51 | Removed while it is moved | One person holds a card, another one removes it, the first one lets go. Then undo for the first one | The card stays away for everybody, with its arrows. Undo of what somebody removed themselves brings it back | `canvas::what_somebody_else_removed_while_it_was_dragged_stays_away` `people::three_on_one_canvas_with_one_far_away` |
+| CV-52 | Undo the name of a canvas on it | Remove a card, rename the canvas, Undo, Redo. Somebody else renames it, Undo twice | The old name is back before the card is. The name that somebody else gave stays, and the card comes back | `canvas::a_canvas_gets_its_old_name_back` |
 | NB-01 | Put a board in a note | In a note of a folder, write / board and press Enter. Write on | The board of that folder, and the words go on under it. Undo takes it out | `inset::slash_puts_a_board_of_the_folder_in_the_note` |
 | NB-02 | Find the three blocks | / and cards, month or diagram | Board, Calendar and Canvas | `inset::slash_finds_each_of_the_three_by_other_words` |
 | NB-03 | A board after words | /kanban at the end of a line | The line stays and the board is under it | `inset::a_board_goes_under_a_line_that_has_words` |

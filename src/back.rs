@@ -22,6 +22,10 @@ pub enum Seen {
     Tick(u64, Option<Kind>),
     /// A task that was added, and whether somebody gave it other words since.
     Added(u64, bool),
+    /// The name of a canvas or a space.
+    Name(u64, String),
+    /// A folder or section that was just made, while nothing is in it.
+    New(u64),
 }
 
 struct Step {
@@ -63,6 +67,12 @@ pub fn look(s: &App, u: &Undo) -> Option<Vec<Seen>> {
         Undo::Task { note, block, .. } => vec![Seen::Task(*block, tasks::plan_of(s, *note, *block))],
         Undo::Ticks { note, was } => was.iter().map(|(b, _)| Seen::Tick(*b, tasks::kind_of(s, *note, *b))).collect(),
         Undo::Added { note, block, words } => vec![Seen::Added(*block, tasks::words_of(s, *note, *block).is_some_and(|w| w != *words))],
+        Undo::CanvasName(id, _) => vec![Seen::Name(*id, s.canvas(*id).filter(|_| s.may_draw(*id))?.name.clone())],
+        Undo::SpaceName(id, _) => vec![Seen::Name(*id, s.spaces.iter().find(|x| x.id == *id).filter(|_| s.owns(Some(*id)))?.name.clone())],
+        Undo::NewFolder(id) => {
+            let f = s.folder(*id).or(s.section(*id)).filter(|f| s.is_empty_folder(f) && s.may_take_folder(f))?;
+            vec![folder(f.id), Seen::New(f.id)]
+        }
         Undo::Look(was) => was.iter().map(|f| folder(f.id)).collect(),
         Undo::All(all) => all.iter().map(|u| look(s, u)).collect::<Option<Vec<_>>>()?.concat(),
         _ => return None,
@@ -127,7 +137,7 @@ pub fn newer(s: &App) -> bool { s.back.late > 0 }
 impl Seen {
     fn id(&self) -> u64 {
         match self {
-            Seen::Note(id, _) | Seen::Folder(id, _) | Seen::Task(id, _) | Seen::Tick(id, _) | Seen::Added(id, _) => *id,
+            Seen::Note(id, _) | Seen::Folder(id, _) | Seen::Task(id, _) | Seen::Tick(id, _) | Seen::Added(id, _) | Seen::Name(id, _) | Seen::New(id) => *id,
             Seen::Canvas(c) => c.map_or(0, |c| c.0),
         }
     }

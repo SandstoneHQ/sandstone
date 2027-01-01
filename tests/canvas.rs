@@ -579,6 +579,32 @@ fn canvases_are_made_renamed_removed_and_brought_back() {
 }
 
 #[test]
+fn a_canvas_gets_its_old_name_back() {
+    let mut p = open(TOWER);
+    let was = name(&p).to_owned();
+    select(&mut p, &[7]);
+    key_of(&mut p, Key::Delete);
+    p.click(&part("canvases"));
+    press(&mut p, "canvases rename");
+    p.press(Key::Command('a'), CTRL);
+    writes(&mut p, "Trip");
+    key_of(&mut p, Key::Enter);
+    assert_eq!((name(&p), things(&p).len()), ("Trip", 11));
+    // First the name, then what was drawn before.
+    undo(&mut p);
+    assert_eq!((name(&p), things(&p).len()), (was.as_str(), 11));
+    press(&mut p, "redo");
+    assert_eq!(name(&p), "Trip");
+    // Somebody else gave it another name since. That one stays, and what was drawn can still be undone.
+    p.rt.update(|s, _| s.rename_canvas(TOWER, "Streets"));
+    rest(&mut p);
+    undo(&mut p);
+    assert_eq!((name(&p), things(&p).len()), ("Streets", 11));
+    undo(&mut p);
+    assert_eq!((name(&p), things(&p).len()), ("Streets", 14));
+}
+
+#[test]
 fn each_canvas_has_its_own_undo() {
     let mut p = blank();
     writes(&mut p, "c");
