@@ -1088,19 +1088,29 @@ impl Store for Sqlite {
         }
         while self.index()? {}
         let ask: Vec<String> = terms.iter().map(|t| format!("\"{t}\"*")).collect();
+        // Djordje is Đorđe too. What is left of a short one is the beginning of many words, so that counts only in a title, where it can be looked at.
+        let more: Vec<Vec<String>> = terms.iter().map(|t| words::others(t)).collect();
+        let short = more.iter().flatten().any(|m| m.chars().count() < 4);
+        let wide = more.iter().any(|m| !m.is_empty()).then(|| ask.iter().zip(&more).map(|(a, m)| format!("({})", std::iter::once(a.clone()).chain(m.iter().map(|m| format!("\"{m}\"*"))).collect::<Vec<_>>().join(" OR "))).collect::<Vec<_>>().join(" AND "));
         let mut q = self.db.prepare_cached(
             "SELECT n.id, n.title, n.edited, n.space FROM words JOIN notes n ON n.id = words.rowid WHERE words MATCH ?1 AND n.trashed IS NULL",
         ).map_err(why)?;
         let mut others = 0;
         let mut all: Vec<(u32, i64, i64, String)> = Vec::new();
-        let mut found = q.query([ask.join(" ")]).map_err(why)?;
-        while let Some(r) = found.next().map_err(why)? {
-            if !within.has(r.get::<_, Option<i64>>(3).map_err(why)?.map(|x| x as u64)) {
-                others += 1;
-                continue;
+        let mut seen = std::collections::HashSet::new();
+        for (ask, again) in std::iter::once((ask.join(" "), false)).chain(wide.map(|w| (w, true))) {
+            let mut found = q.query([ask]).map_err(why)?;
+            while let Some(r) = found.next().map_err(why)? {
+                let id: i64 = r.get(0).map_err(why)?;
+                if !seen.insert(id) { continue }
+                let title: String = r.get(1).map_err(why)?;
+                if again && short && terms.iter().any(|t| words::find(&title, std::slice::from_ref(t)).is_empty()) { continue }
+                if !within.has(r.get::<_, Option<i64>>(3).map_err(why)?.map(|x| x as u64)) {
+                    others += 1;
+                    continue;
+                }
+                all.push((words::score(&title, &terms), r.get(2).map_err(why)?, id, title));
             }
-            let title: String = r.get(1).map_err(why)?;
-            all.push((words::score(&title, &terms), r.get(2).map_err(why)?, r.get(0).map_err(why)?, title));
         }
         let total = all.len();
         all.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));

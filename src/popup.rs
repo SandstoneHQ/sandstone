@@ -127,6 +127,7 @@ pub enum Naming {
 }
 
 pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
+    crate::back::menu(s);
     // What only changes something doesn't open where nothing may be changed.
     let locked = match &m {
         Menu::Tag { id, .. } | Menu::Status { id, .. } | Menu::People { id, .. } | Menu::Add { id, .. } | Menu::Date { id, .. } | Menu::Repeat { id, .. } | Menu::Bell { id, .. } | Menu::Times { id, .. } | Menu::Card { id, .. } | Menu::Plan { note: id, .. } => s.note(*id).is_some_and(|h| !s.may_edit(h)),
@@ -165,6 +166,7 @@ pub fn open(s: &mut App, m: Menu, tx: &mut Tx) {
 }
 
 pub fn close(s: &mut App, tx: &mut Tx) {
+    crate::back::menu(s);
     if s.menu.take().is_some() {
         editor::take_back(s, tx);
     }
@@ -394,7 +396,7 @@ fn folder(s: &App, t: Theme, id: u64, at: &At) -> Option<El> {
         .children(removes.then(|| act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| open(s, Menu::Sections { ids: vec![id], at: d.clone() }, tx))))
         .children(carry.filter(|_| removes))
         .child(line(t))
-        .child(dots(t, f.color.as_deref(), true, move |s, c| s.change_folder(id, |f| f.color = c.map(str::to_owned))))))
+        .child(dots(t, f.color.as_deref(), true, move |s, c| crate::back::folder(s, id, "Changed a colour", |f| f.color = c.map(str::to_owned))))))
         .children((may && removes).then(|| col().w_full().child(line(t))
             .child(act("m-several", &icons::CHECK, "Select several", t, move |s, _| s.picks = crate::picks::Picks { ids: vec![id], each: true, ..Default::default() }))
             .children((full && !private).then(|| act("m-remove", &icons::MINUS, "Remove, keep notes", t, move |s, tx| s.remove_folder(id, tx))))
@@ -514,7 +516,7 @@ fn named(s: &mut App, tx: &mut Tx) {
     }
     close(s, tx);
     match what {
-        Naming::Folder(id) => s.change_folder(id, |f| f.name = name),
+        Naming::Folder(id) => crate::back::folder(s, id, "Renamed a folder", |f| f.name = name),
         Naming::Canvas(id) => s.rename_canvas(id, &name),
         Naming::NewCanvas { space, folder } => if let Some(id) = s.add_canvas(&name, space, folder) { apps::canvas::go(s, id, None, tx) },
         Naming::New { parent, space, section } => {
@@ -531,7 +533,7 @@ fn named(s: &mut App, tx: &mut Tx) {
             s.go(crate::library::Scope::Folder(id));
         },
         Naming::Space(id) => s.rename_space(id, &name),
-        Naming::Section(id) => s.change_folder(id, |f| f.name = name),
+        Naming::Section(id) => crate::back::folder(s, id, "Renamed a section", |f| f.name = name),
         Naming::NewSection(space) => if let Some(id) = s.add_section(&name, space) {
             tx.scroll_into_view(sections::key(id));
         },

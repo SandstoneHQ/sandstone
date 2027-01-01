@@ -372,7 +372,7 @@ pub fn copy(s: &mut App, tx: &mut Tx) {
 
 /// The message that offers it, or else what was done last: to the open note, or to notes and folders.
 fn undo(s: &mut App, tx: &mut Tx) -> bool {
-    if s.toast.as_ref().is_some_and(|t| t.undo.is_some()) {
+    if s.toast.as_ref().is_some_and(|t| t.undo.is_some()) && !back::newer(s) {
         s.undo_toast(tx);
     } else if s.in_app(Id::Canvas) {
         return stage::does(s, "undo", tx);

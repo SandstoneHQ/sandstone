@@ -7,6 +7,7 @@ use crate::app::App;
 use crate::apps::tasks;
 use crate::details::{self, Dating};
 use crate::doc::{Kind, Ticker};
+use crate::library::Undo;
 use crate::menu::{self, line, sheet};
 use crate::plan::{self, Every, Now, Plan, Said, Stands};
 use crate::popup::{self, At, Menu};
@@ -60,7 +61,12 @@ impl App {
         let mut p = was;
         f(&mut p);
         let p = self.signed(was, p);
+        let before = tasks::kind_of(self, note, block);
         tasks::put_plan(self, note, block, p, tx);
+        // In a note that is open its words have an undo of their own, and this is one of them.
+        if p != was && let Some(k) = before && !(self.in_notes() && self.open.as_ref().is_some_and(|h| h.id == note)) {
+            crate::back::keep(self, "Changed who does a task or when", Undo::Ticks { note, was: vec![(block, k)] });
+        }
         if p.day.is_some() && was.day.is_none() { crate::remind::wanted(self) }
     }
 }

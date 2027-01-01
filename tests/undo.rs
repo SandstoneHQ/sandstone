@@ -93,3 +93,81 @@ fn words_and_steps_go_back_in_their_order() {
     p.ctrl('z').frames(2);
     assert!(!gone(&p, a));
 }
+
+fn done(p: &Page, words: &str) -> bool {
+    let t = p.rt.state.apps.tasks.all.iter().find(|t| t.data.text == words).unwrap();
+    matches!(t.data.kind, sandstone::doc::Kind::Todo { done: true, .. })
+}
+
+/// A tick by mistake. Before, the key undid what was done before it, and the tick stayed.
+#[test]
+fn a_tick_is_undone_before_what_was_done_earlier() {
+    use sandstone::apps::{Id, Page as At, tasks};
+    let mut p = open();
+    p.calm = true;
+    let a = trash(&mut p, "Talk at the school");
+    later(&mut p);
+    p.rt.update(|s, tx| { s.add_app(Id::Tasks); s.visit(At::One(Id::Tasks), tx) });
+    p.wait(1.0);
+    later(&mut p);
+    let (id, words) = p.rt.state.apps.tasks.all.iter().find(|t| matches!(t.data.kind, sandstone::doc::Kind::Todo { done: false, plan, .. } if plan.every.is_none()) && p.rt.state.note(t.note).is_some_and(|h| h.trashed.is_none()))
+        .map(|t| (t.data.id, t.data.text.clone())).unwrap();
+    p.rt.update(move |s, tx| tasks::tick(s, id, tx));
+    p.wait(1.0);
+    assert!(done(&p, &words));
+    p.ctrl('z').frames(2);
+    assert!(!done(&p, &words) && gone(&p, a), "{}", toast(&p));
+    assert!(toast(&p).starts_with("Undone: Ticked \u{201c}"), "{}", toast(&p));
+    p.ctrl('z').frames(2);
+    assert!(!gone(&p, a));
+    // A press ticks it again, and isn't taken for the second one of before.
+    p.rt.update(move |s, tx| tasks::tick(s, id, tx));
+    p.frames(2);
+    assert!(done(&p, &words));
+}
+
+#[test]
+fn what_is_changed_while_a_message_is_there_goes_back_first() {
+    let mut p = open();
+    let b = p.rt.state.notes.iter().find(|h| h.title == "Design brief").unwrap().id;
+    let a = trash(&mut p, "Weekly review");
+    p.rt.update(move |s, _| s.pin(b));
+    p.frames(2);
+    assert_eq!(toast(&p), "Moved to Trash", "its Undo is still there to be pressed");
+    let pinned = |p: &Page| p.rt.state.note(b).unwrap().pinned;
+    let was = pinned(&p);
+    p.ctrl('z').frames(2);
+    assert!(pinned(&p) != was && gone(&p, a), "{}", toast(&p));
+    p.ctrl('z').frames(2);
+    assert!(!gone(&p, a));
+}
+
+#[test]
+fn names_dates_tags_and_colours_go_back() {
+    use sandstone::popup::{At, Menu, Naming};
+    let mut p = open();
+    let (f, name) = p.rt.state.folders.iter().find(|f| f.project.is_none()).map(|f| (f.id, f.name.clone())).unwrap();
+    let id = p.rt.state.notes.iter().find(|h| h.title == "Design brief").unwrap().id;
+    let was = p.rt.state.note(id).unwrap().clone();
+    p.rt.update(move |s, tx| sandstone::popup::name(s, Naming::Folder(f), At::Key("search".into()), tx));
+    p.frames(3);
+    p.ctrl('a');
+    p.typed("Another").key(rune::Key::Enter).frames(3);
+    p.rt.update(move |s, _| s.add_tag(id, "loud"));
+    // A date that is typed is one step, however many letters it has.
+    p.rt.update(move |s, tx| sandstone::details::date(s, id, At::Key("more".into()), tx));
+    p.frames(3);
+    assert!(matches!(p.rt.state.menu, Some(Menu::Date { .. })));
+    p.ctrl('a');
+    p.typed("in 12 days").key(rune::Key::Enter).frames(3);
+    p.key(rune::Key::Escape).frames(3);
+    let now = |p: &Page| { let h = p.rt.state.note(id).unwrap(); (h.date != was.date, h.tags != was.tags, p.rt.state.folder(f).unwrap().name != name) };
+    assert_eq!(now(&p), (true, true, true));
+    later(&mut p);
+    p.ctrl('z').frames(2);
+    assert_eq!(now(&p), (false, true, true), "{}", toast(&p));
+    p.ctrl('z').frames(2);
+    assert_eq!(now(&p), (false, false, true), "{}", toast(&p));
+    p.ctrl('z').frames(2);
+    assert_eq!(now(&p), (false, false, false), "{}", toast(&p));
+}

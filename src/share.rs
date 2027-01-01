@@ -183,7 +183,7 @@ fn found<'a>(s: &'a App, x: &Share, of: &Thing) -> (Vec<&'a Person>, Option<&'a 
     if typed.is_empty() {
         return (Vec::new(), None);
     }
-    let mut all: Vec<&Person> = s.everybody().filter(|p| !s.is_me(p.id) && (words::fold(&p.name).contains(&typed) || words::fold(&p.email).contains(&typed))).collect();
+    let mut all: Vec<&Person> = s.everybody().filter(|p| !s.is_me(p.id) && (words::has(&p.name, &typed) || words::has(&p.email, &typed))).collect();
     // The entry that says the address, which only those in a space with them see.
     all.sort_by_cached_key(|p| (words::fold(&p.name), p.id, p.email.is_empty()));
     all.dedup_by_key(|p| p.id);

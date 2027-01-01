@@ -292,7 +292,7 @@ fn dated(s: &mut App, tx: &mut Tx) {
     match s.menu {
         Some(Menu::Date { id, .. }) => if let Some(d) = date { crate::event::set(s, id, d, tx) },
         Some(Menu::Plan { note, block, .. }) => crate::planned::set_day(s, note, block, date, tx),
-        Some(Menu::Due { folder, .. }) => s.change_folder(folder, |f| f.due = i32::try_from(day).ok()),
+        Some(Menu::Due { folder, .. }) => crate::back::folder(s, folder, "Changed the due date", |f| f.due = i32::try_from(day).ok()),
         _ => {}
     }
 }
@@ -303,7 +303,7 @@ pub fn due_menu(s: &App, t: Theme, folder: u64, d: &Dating) -> El {
     small(t, 289.0, "Due date").child(calendar(s, t, d, now.map(|d| (i64::from(d), i64::from(d))), false, None))
         .children(now.is_some().then(|| ui::plain(t, "no-date", "Remove due date").w_full().on_press(move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
-            s.change_folder(folder, |f| f.due = None);
+            crate::back::folder(s, folder, "Changed the due date", |f| f.due = None);
         })))
 }
 

@@ -414,7 +414,7 @@ fn search_finds_words_from_their_start_and_keeps_up() {
     let ids = |s: &mut Sqlite, q: &str| s.search(q, 30, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>();
     assert_eq!(ids(&mut s, "facade"), [2, 3, 1], "a title that begins with it, then one that has it, then the words");
     assert_eq!(ids(&mut s, "FACA thr"), [1], "every word has to be there");
-    assert_eq!(ids(&mut s, "setnja djordja"), [] as [u64; 0]);
+    assert_eq!(ids(&mut s, "setnja djordja"), [2], "written with two letters by somebody who has no \u{111}");
     assert_eq!(ids(&mut s, "setnja dorda"), [2]);
     assert_eq!(ids(&mut s, "cade"), [] as [u64; 0]);
     assert_eq!(ids(&mut s, "\"*' OR ("), [] as [u64; 0], "nothing typed is a command to the database");
@@ -431,6 +431,25 @@ fn search_finds_words_from_their_start_and_keeps_up() {
     assert_eq!(ids(&mut s, "facade"), [2, 1]);
     s.delete(2).unwrap();
     assert_eq!(ids(&mut s, "facade"), [1]);
+}
+
+#[test]
+fn letters_written_as_two_are_found() {
+    let mut s = Sqlite::in_memory().unwrap();
+    sample::fill(&mut s, vec![
+        vec![Data::new(Kind::Title, "\u{110}or\u{111}e Petrovi\u{107}"), text("Plumber")],
+        vec![Data::new(Kind::Title, "Breakfast"), text("Doru\u{10d}ak do devet, adjust the clock")],
+        vec![Data::new(Kind::Title, "Address"), text("Lange Stra\u{df}e 4, and ask for \u{110}or\u{111}e")],
+        vec![Data::new(Kind::Title, "Djordje from work"), text("")],
+    ]);
+    let ids = |s: &mut Sqlite, q: &str| { let mut x = s.search(q, 30, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>(); x.sort(); x };
+    // While it is typed only names of notes count, because few letters say little.
+    assert_eq!(ids(&mut s, "djo"), [1, 4]);
+    assert_eq!(ids(&mut s, "djordje"), [1, 3, 4]);
+    assert_eq!(ids(&mut s, "Djordje Petrovic"), [1]);
+    assert_eq!((ids(&mut s, "strasse"), ids(&mut s, "adjust")), (vec![3], vec![2]));
+    let h = &s.search("djordje", 9, &sandstone::private::Shown::all()).unwrap().0.into_iter().find(|h| h.id == 1).unwrap();
+    assert_eq!(&h.title[h.title_marks[0].clone()], "\u{110}or\u{111}e");
 }
 
 #[test]

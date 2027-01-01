@@ -14,7 +14,7 @@ use crate::plan::{self, Now, Plan, Stands, Who};
 use crate::popup::{self, At, Menu};
 use crate::store::{Head, Save, Write};
 use crate::theme::{self, Theme};
-use crate::{icons, planned, plug, ui, when};
+use crate::{back, icons, planned, plug, ui, when};
 
 /// A checkbox: the note, the block, and its place in the note.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +119,9 @@ pub(crate) fn done(all: &[Tick], now: Now) -> Vec<bool> {
 
 impl Tasks {
     /// Where a task is in `all`.
+    /// It doesn't wait for a second press any more.
+    pub(crate) fn let_card_go(&mut self, id: u64) { self.cards.remove(&id); }
+
     pub fn place(&self, id: u64) -> Option<usize> {
         self.at.get(&id).copied().filter(|i| self.all.get(*i).is_some_and(|t| t.data.id == id))
     }
@@ -249,7 +252,7 @@ pub fn put_plan(s: &mut App, note: u64, block: u64, p: Plan, tx: &mut Tx) {
     put_kinds(s, note, &[(block, Kind::Todo { level, done, plan: p })], tx);
 }
 
-fn kind_of(s: &App, note: u64, block: u64) -> Option<Kind> {
+pub(crate) fn kind_of(s: &App, note: u64, block: u64) -> Option<Kind> {
     let open = s.open.as_ref().filter(|h| h.id == note).and_then(|_| s.doc.get(block)).map(|b| b.kind);
     open.or_else(|| s.apps.tasks.place(block).map(|i| s.apps.tasks.all[i].data.kind))
 }
@@ -403,7 +406,7 @@ pub fn tick(s: &mut App, block: u64, tx: &mut Tx) {
     if let Some(press) = s.apps.tasks.held.get(&block).map(|h| h.press) {
         let back: Vec<(u64, Kind)> = s.apps.tasks.held.iter().filter(|x| x.1.press == press).map(|(id, h)| (*id, h.before)).collect();
         s.apps.tasks.held.retain(|_, h| h.press != press);
-        return put_kinds(s, note, &back, tx);
+        return ticked(s, note, block, &back, tx);
     }
     let by = s.ticker();
     let k = &mut s.apps.tasks;
@@ -416,7 +419,21 @@ pub fn tick(s: &mut App, block: u64, tx: &mut Tx) {
         let Some(t) = k.all[r.clone()].iter().find(|t| t.data.id == *id) else { continue };
         k.held.insert(*id, Held { before: t.data.kind, press: k.presses });
     }
-    put_kinds(s, note, &new, tx);
+    ticked(s, note, block, &new, tx);
+}
+
+/// Writes them, and remembers how they were.
+fn ticked(s: &mut App, note: u64, block: u64, new: &[(u64, Kind)], tx: &mut Tx) {
+    let was: Vec<(u64, Kind)> = new.iter().filter_map(|(id, _)| Some((*id, kind_of(s, note, *id)?))).collect();
+    let words = s.apps.tasks.place(block).map(|i| s.apps.tasks.all[i].data.text.clone()).unwrap_or_default();
+    let on = was.iter().zip(new).any(|(a, b)| a.0 == block && matches!((a.1, b.1), (Kind::Todo { done: true, .. }, Kind::Todo { done: false, .. })));
+    put_kinds(s, note, new, tx);
+    back::keep(s, format!("{} {}", if on { "Unticked" } else { "Ticked" }, back::named(&words)), crate::library::Undo::Ticks { note, was });
+}
+
+pub fn ticks_back(s: &mut App, note: u64, was: &[(u64, Kind)], tx: &mut Tx) {
+    for (id, _) in was { s.apps.tasks.held.remove(id); }
+    put_kinds(s, note, was, tx);
 }
 
 /// Ticks one that somebody was reminded of, as it was then. One that is done stays done.
@@ -603,7 +620,9 @@ pub(crate) fn cards(s: &App, has: impl Fn(u64) -> bool, all: bool, here: bool) -
 pub fn tick_card(s: &mut App, id: u64, tx: &mut Tx) {
     if s.note(id).is_some_and(|h| !s.may_edit(h)) { return s.refuse() }
     if let Some((status, place)) = s.apps.tasks.cards.remove(&id) {
-        s.place(id, |h| (h.status, h.place) = (status.clone(), place));
+        let was = s.place(id, |h| (h.status, h.place) = (status.clone(), place));
+        let words = s.note(id).map_or("", title).to_owned();
+        back::note(s, was, format!("Unticked {}", back::named(&words)));
         return s.relist();
     }
     let Some(h) = s.note(id) else { return };
@@ -616,8 +635,10 @@ pub fn tick_card(s: &mut App, id: u64, tx: &mut Tx) {
         return s.say(words, None, tx);
     };
     let (was, place) = ((h.status.clone(), h.place), super::kanban::last_place(s, h.folder, &to));
-    s.place(id, |h| (h.status, h.place) = (Some(to.clone()), place));
+    let words = format!("{} {}", if done { "Unticked" } else { "Ticked" }, back::named(title(h)));
+    let before = s.place(id, |h| (h.status, h.place) = (Some(to.clone()), place));
     s.apps.tasks.cards.insert(id, was);
+    back::note(s, before, words);
     s.relist();
 }
 

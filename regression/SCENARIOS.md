@@ -160,6 +160,9 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | LIB-36 | Ctrl Z later | Move three notes to the Trash, wait until the message is gone, then Ctrl Z or Cmd Z three times and once more | They come back, the last one first, and a message says what was undone. Then there is nothing to undo | `undo::the_key_undoes_after_the_message_is_gone` |
 | LIB-37 | Ctrl Z and what changed since | Move a note to the Trash, put it back and give it a tag, then Ctrl Z | The tag stays, and the step before that is undone. New words in a note are kept when it comes back | `undo::what_changed_since_is_left_alone` |
 | LIB-38 | Ctrl Z after writing | Move a note to the Trash, write in another, Esc, then Ctrl Z twice | First the words go back, then the note | `undo::words_and_steps_go_back_in_their_order` |
+| LIB-39 | Undo a tick | Move a note to the Trash. Later tick a task in Tasks and press Ctrl Z twice | First the tick goes, then the note comes back. Ticked again it stays ticked | `undo::a_tick_is_undone_before_what_was_done_earlier` |
+| LIB-40 | Undo while a message is there | Delete a note and pin another one while Undo is still offered. Press Ctrl Z twice | The pin goes first, then the note comes back | `undo::what_is_changed_while_a_message_is_there_goes_back_first` |
+| LIB-41 | Undo what has no message | Rename a folder, add a tag, type a date in its menu. Ctrl Z three times | Each is one step, the newest first | `undo::names_dates_tags_and_colours_go_back` |
 
 ## Moving folders
 
@@ -452,6 +455,7 @@ A new part of the app gets a code of its own here and in `GROUPS`.
 | FIND-15 | Canvases just changed | Search right after writing on one, renaming it and removing it | What is found is as it is now | `canvas::search_keeps_up_with_canvases` |
 | FIND-16 | Canvases of other spaces | Search in one space for what is on a canvas of another | “Search all spaces” says that there is more, and finds it | `canvas::search_offers_canvases_of_other_spaces` |
 | FIND-17 | What was found, on a phone | Search a word far into a long line | The line begins shortly before it, so the word is seen | `unit::find::tests::a_line_begins_near_what_was_found` |
+| FIND-18 | Letters written as two | A note called Đorđe Petrović. Search for djo, djordje and Djordje Petrovic, and for strasse where a note says Straße | It is found each time, and marked. The same when sharing, in tags and after @ | `saving::letters_written_as_two_are_found` `unit::words::tests::two_letters_for_one` |
 
 ## Themes and the page
 

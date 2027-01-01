@@ -63,12 +63,14 @@ pub fn faces(s: &App, t: Theme, over: Color, all: &[i64], size: f32, most: usize
 impl App {
     pub fn give(&mut self, id: u64, who: i64, on: bool) {
         let by = self.me().map_or(0, |m| m.id);
-        self.place(id, |h| {
+        let was = self.place(id, |h| {
             h.people.retain(|p| p.who != who);
             if on {
                 h.people.push(Given { who, by, at: when::now() });
             }
         });
+        let words = format!("{} {}", if on { "Assigned" } else { "Unassigned" }, self.called(who));
+        crate::back::note(self, was, words);
     }
 }
 

@@ -84,10 +84,11 @@ pub fn change(s: &mut App, id: u64, start: i64, which: Which, f: impl FnOnce(&mu
         let mut times = h.times.clone();
         f(&mut date, &mut times);
         let by = date.day - start;
-        s.place(id, |h| {
+        let was = s.place(id, |h| {
             h.date = Some(Date { day: first.day + by, ..date });
             h.times = if by == 0 { times } else { times.moved(by as i32, first.day + by) };
         });
+        crate::back::note(s, was, "Changed a date");
         if s.time.is_some_and(|x| x.0 == id) { s.time = Some((id, date.day)) }
         return Some(id);
     }
@@ -459,7 +460,8 @@ pub fn date_menu(s: &App, t: Theme, id: u64, d: &Dating) -> El {
     details::small(t, 300.0, name).children(which).child(details::calendar(s, t, d, days, true, ends)).children(rest)
         .children(now.is_some().then(|| ui::plain(t, "no-date", off).w_full().on_press(move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
-            s.place(id, |h| (h.date, h.times) = (None, Times::default()));
+            let was = s.place(id, |h| (h.date, h.times) = (None, Times::default()));
+            crate::back::note(s, was, "Removed a date");
         })))
 }
 
@@ -488,7 +490,7 @@ pub fn repeat(s: &mut App, id: u64, at: At, tx: &mut Tx) {
 
 /// All of them come back like this. The first is on the first day that fits.
 fn set_every(s: &mut App, id: u64, e: Option<Every>) {
-    s.place(id, |h| {
+    let was = s.place(id, |h| {
         h.times.every = e;
         match (e, &mut h.date) {
             (Some(e), Some(d)) => if let Ok(day) = i32::try_from(d.day) { d.day = i64::from(e.first(day)) },
@@ -497,6 +499,7 @@ fn set_every(s: &mut App, id: u64, e: Option<Every>) {
         // What was left out of the old days says nothing about the new ones.
         if e.is_some() { h.times.skip.clear() }
     });
+    crate::back::note(s, was, "Changed when it repeats");
 }
 
 fn typed_every(s: &mut App) {
@@ -514,7 +517,10 @@ fn typed_until(s: &mut App) {
     let (id, said) = (*id, o.until.text.trim().to_owned());
     let Some(first) = s.note(id).and_then(|h| h.date).map(|d| d.day) else { return };
     let day = when::read_day(&said, today).filter(|d| *d >= first).and_then(|d| i32::try_from(d).ok());
-    if said.is_empty() || day.is_some() { s.place(id, |h| h.times.until = day); }
+    if said.is_empty() || day.is_some() {
+        let was = s.place(id, |h| h.times.until = day);
+        crate::back::note(s, was, "Changed when it repeats");
+    }
 }
 
 /// What people choose most, for something that begins on `day`.
@@ -584,7 +590,8 @@ pub fn bell_menu(s: &App, t: Theme, id: u64) -> Option<El> {
         row().key(format!("bell{i}")).w_full().h(t.row(32.0)).px(10.0).gap(11.0).items_center().radius(8.0).hover_fill(t.chosen).cursor(rune::Cursor::Pointer).role("radio").label(name.clone()).checked(on).focusable(true).focus_ring(2.0, -2.0, t.ink)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 popup::close(s, tx);
-                s.place(id, |h| h.times.remind = if r == usual { Remind::Usual } else { r });
+                let was = s.place(id, |h| h.times.remind = if r == usual { Remind::Usual } else { r });
+                crate::back::note(s, was, "Changed a reminder");
                 if r != Remind::Never { crate::remind::wanted(s) }
             })
             .child(text(name).font(t.ui()).color(t.ink).grow(1.0).min_w(0.0).truncate()).children(on.then(|| icon(&icons::CHECK, 15.0).color(t.soft)))

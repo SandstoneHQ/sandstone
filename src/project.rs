@@ -406,7 +406,7 @@ fn chip(t: Theme, id: u64, h: Health, on: bool, may: bool) -> El {
     let b = crate::updates::chip(t, "", h, on);
     if !may { return b }
     b.hover_fill(t.wash).cursor(rune::Cursor::Pointer).role("radio").label(h.name()).checked(on).focusable(true).focus_ring(2.0, 1.0, t.ink)
-        .on_press(move |s: &mut App| s.change_folder(id, |f| f.project = Some(if f.project == Some(h) { Health::Unsaid } else { h })))
+        .on_press(move |s: &mut App| crate::back::folder(s, id, "Changed the status of a project", |f| f.project = Some(if f.project == Some(h) { Health::Unsaid } else { h })))
 }
 
 /// A note with a date, as wide as a task. Without a day it is a card that is late. On the page of somebody their own face says nothing.
@@ -582,7 +582,7 @@ pub fn folder_row(s: &App, t: Theme, id: u64) -> El {
 /// A folder becomes a project, and its page opens. A project becomes a folder again.
 pub fn turn(s: &mut App, id: u64, tx: &mut Tx) {
     let on = s.is_project(id);
-    s.change_folder(id, |f| f.project = (!on).then_some(Health::Unsaid));
+    crate::back::folder(s, id, if on { "Turned a project into a folder" } else { "Turned a folder into a project" }, |f| f.project = (!on).then_some(Health::Unsaid));
     if on { s.look_again() } else { to(s, id, tx) }
 }
 

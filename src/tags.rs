@@ -84,7 +84,7 @@ impl App {
     /// Tags with `word` in them, also without its accents: those that begin with it first, then the most used.
     pub fn find_tags(&self, word: &str) -> Vec<(String, usize)> {
         let w = fold(&name(word));
-        let mut out: Vec<(bool, (String, usize))> = self.tags.iter().filter_map(|t| { let n = fold(&t.0); n.contains(&w).then(|| (n.starts_with(&w), t.clone())) }).collect();
+        let mut out: Vec<(bool, (String, usize))> = self.tags.iter().filter_map(|t| { let at = crate::words::inside(&t.0, &w); (w.is_empty() || !at.is_empty()).then(|| (w.is_empty() || at[0].start == 0, t.clone())) }).collect();
         out.sort_by_key(|t| std::cmp::Reverse((t.0, t.1.1)));
         out.into_iter().map(|t| t.1).collect()
     }
@@ -100,7 +100,9 @@ impl App {
     pub fn add_tag(&mut self, id: u64, tag: &str) {
         let tag = name(tag);
         if !tag.is_empty() && self.note(id).is_some_and(|h| !h.tags.contains(&tag)) {
-            self.place(id, |h| h.tags.push(tag));
+            let words = format!("#{tag} added");
+            let was = self.place(id, |h| h.tags.push(tag));
+            crate::back::note(self, was, words);
         }
     }
 

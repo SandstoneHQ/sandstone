@@ -78,6 +78,10 @@ pub enum Undo {
     Going(Option<u64>),
     /// Folders as they were before one moved.
     Folders(Vec<Folder>),
+    /// Folders before they got another name, colour or due date, or became a project.
+    Look(Vec<Folder>),
+    /// Tasks of one note before one of them was ticked.
+    Ticks { note: u64, was: Vec<(u64, crate::doc::Kind)> },
     /// The keys as they were.
     Keys(crate::keys::Keys),
     /// An app, and whether it was there.
@@ -399,6 +403,8 @@ impl App {
     pub fn undo_toast(&mut self, tx: &mut Tx) {
         match self.toast.take().and_then(|t| t.undo) {
             Some(Undo::Notes { was, open, pins }) => {
+                // One that was ticked on the page of tasks isn't any more.
+                for h in &was { self.apps.tasks.let_card_go(h.id); }
                 let was: std::collections::HashMap<u64, Head> = was.into_iter().map(|mut h| {
                     self.still(&mut h.space, &mut h.folder);
                     (h.id, h)
@@ -474,6 +480,13 @@ impl App {
                 self.sort_folders();
                 self.relist();
             }
+            Some(Undo::Look(was)) => {
+                for f in was { self.change_folder(f.id, |x| (x.name, x.color, x.project, x.due) = (f.name, f.color, f.project, f.due)) }
+                self.sort_folders();
+                self.look_again();
+                self.relist();
+            }
+            Some(Undo::Ticks { note, was }) => crate::apps::tasks::ticks_back(self, note, &was, tx),
             Some(Undo::Canvases(was)) => {
                 self.canvases_back(&was);
                 self.relist();
@@ -614,7 +627,8 @@ impl App {
     }
 
     pub fn set_date(&mut self, id: u64, date: Option<Date>) {
-        self.place(id, |h| h.date = date);
+        let was = self.place(id, |h| h.date = date);
+        crate::back::note(self, was, "Changed a date");
     }
 
     /// The columns of a folder's board: its own, or those of the folder around it.
@@ -650,7 +664,9 @@ impl App {
     }
 
     pub fn pin(&mut self, id: u64) {
-        self.place(id, |h| h.pinned = !h.pinned);
+        let was = self.place(id, |h| h.pinned = !h.pinned);
+        let words = if was.as_ref().is_some_and(|w| w.pinned) { "Unpinned" } else { "Pinned to the top" };
+        crate::back::note(self, was, words);
     }
 
     /// To a folder, or to the Inbox of the space it is in.
