@@ -25,6 +25,10 @@ jobs:
       - name: It compiles, with all its tests
         shell: bash
         run: cargo test --no-run
+      # Windows has one time zone for the whole computer. The tests of tests/clock.rs are about Belgrade, and ask for it with TZ, which only the others know.
+      - name: It is in Belgrade
+        shell: pwsh
+        run: tzutil /s "Central Europe Standard Time"; Get-TimeZone
       - name: The tests
         shell: bash
         run: |
