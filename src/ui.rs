@@ -70,6 +70,14 @@ pub fn outline_with(t: Theme, key: impl Into<String>, i: &'static Icon, name: &s
         .child(text(name.to_owned()).font(theme::UI_ON).color(t.ink))
 }
 
+/// Something that an empty page can begin with, and a few words about it. All of the line takes the press.
+pub fn first(t: Theme, key: &'static str, i: &'static Icon, name: &'static str, about: &'static str) -> El {
+    row().key(key).w_full().px(12.0).py(if t.phone { 12.0 } else { 10.0 }).gap(14.0).items_center().radius(10.0).hover_fill(t.wash).press_fill(t.chosen).cursor(Cursor::Pointer)
+        .role("button").label(name).focusable(true).focus_ring(2.0, 0.0, t.ink)
+        .child(icon(i, 20.0).color(t.soft).shrink_by(0.0))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(name).font(theme::UI_ON).color(t.ink)).child(text(about).font(theme::UI).color(t.soft).w_full().wrap()))
+}
+
 pub fn plain(t: Theme, key: impl Into<String>, name: &str) -> El {
     button(t, key, name).hover_fill(t.wash).child(text(name.to_owned()).font(theme::UI_ON).color(t.ink))
 }

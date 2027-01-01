@@ -469,7 +469,11 @@ impl Asks {
             "draw" => {
                 let (n, space) = self.canvas(m, Level::Change)?;
                 let there = self.door.hand.things(n)?;
-                let put = things::read(m.get("put").and_then(|p| p.as_array()).unwrap_or_default(), &there)?;
+                let all = m.get("put").and_then(|p| p.as_array()).unwrap_or_default();
+                // What somebody else took off while it was moved here stays off.
+                let off = things::off(all, m.get("known").and_then(|k| k.as_array()).unwrap_or_default(), &there);
+                let left: Vec<Value> = all.iter().zip(&off).filter(|x| !x.1).map(|x| x.0.clone()).collect();
+                let put = things::read(&left, &there)?;
                 let (id, new) = (self.id.clone(), things::files(&put).filter(|f| !things::files(&there).any(|x| x == *f)).collect::<Vec<_>>());
                 if !new.is_empty() && !self.app(move |s, _, _| s.plugs.get(&id).is_some_and(|p| new.iter().all(|f| p.given.contains(f))))? { return Err("Only a picture that somebody put there can be on a canvas.".into()) }
                 let mut gone: HashSet<u64> = m.get("gone").and_then(|p| p.as_array()).unwrap_or_default().iter().filter_map(|g| hex(g.as_str()?)).collect();
@@ -477,7 +481,8 @@ impl Asks {
                 // Arrows go with what they join.
                 gone.extend(there.iter().filter(|t| gone.iter().any(|g| t.joins(*g))).map(|t| t.id).collect::<Vec<_>>());
                 let was: Vec<Thing> = there.iter().filter(|t| gone.contains(&t.id) || put.iter().any(|p| p.id == t.id)).cloned().collect();
-                let ids: Vec<String> = put.iter().map(|t| format!("{:x}", t.id)).collect();
+                let mut named = put.iter().map(|t| format!("{:x}", t.id));
+                let ids: Vec<String> = off.iter().map(|off| if *off { String::new() } else { named.next().unwrap_or_default() }).collect();
                 let what = match (put.len(), gone.len()) { (0, 1) => "Removed a thing from".to_owned(), (0, g) => format!("Removed {g} things from"), (1, _) => "Changed a thing on".into(), (p, _) => format!("Changed {p} things on") };
                 self.draws_on("canvas_draw", move |s| {
                     let name = s.apps.canvas.all.iter().find(|c| c.id == n).map(|c| c.name.clone()).ok_or("There is no such canvas.")?;

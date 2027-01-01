@@ -131,8 +131,10 @@ pub fn ask(m: Json) -> Json {
                 let gone = super::ids(m.get("gone"));
                 all.retain(|t| !gone.contains(&t.id) && !matches!(&t.is, crate::Kind::Arrow { from, to, .. } if gone.contains(from) || gone.contains(to)));
                 let mut out = Vec::new();
+                let off: Vec<String> = super::ids(m.get("known")).into_iter().filter(|k| !all.iter().any(|t| t.id == *k)).collect();
                 for t in m.get("put").list() {
                     let mut t = Thing::read(t);
+                    if off.contains(&t.id) || matches!(&t.is, crate::Kind::Arrow { from, to, .. } if off.contains(from) || off.contains(to)) { out.push(String::new()); continue }
                     if t.id.is_empty() { p.made += 1; t.id = format!("t{}", p.made) }
                     out.push(t.id.clone());
                     match all.iter_mut().find(|x| x.id == t.id) { Some(x) => *x = t, None => all.push(t) }
@@ -321,6 +323,13 @@ impl<P: Plugin> Test<P> {
     /// Somebody in People.
     pub fn person(&mut self, c: Contact) {
         NOW.with_borrow_mut(|p| p.people.push(c));
+    }
+
+    /// Somebody else takes this off a canvas, with the arrows to it. Your plugin hears of it with the next [`Test::changed`].
+    pub fn takes_off(&mut self, canvas: &str, id: &str) {
+        NOW.with_borrow_mut(|p| for c in p.canvases.iter_mut().filter(|c| c.0.id == canvas) {
+            c.1.retain(|t| t.id != id && !matches!(&t.is, crate::Kind::Arrow { from, to, .. } if from == id || to == id));
+        });
     }
 
     /// A canvas with these on it.

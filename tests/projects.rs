@@ -352,6 +352,8 @@ fn a_new_project_from_the_page_and_from_the_search() {
     p.click("side-projects");
     settle(&mut p);
     assert_eq!(p.rt.state.projects().count(), 0);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w));
+    assert!(says(&p, "No projects yet") && has(&p, "project-template"));
     p.click("new-project");
     p.frames(3);
     p.typed("Kitchen");

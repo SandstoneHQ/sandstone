@@ -356,12 +356,7 @@ pub fn view(s: &App, t: Theme, id: u64, room: (f32, f32)) -> El {
 
 /// What a project with nothing in it can begin with. All of a line takes the press.
 fn begin(s: &App, t: Theme, id: u64, space: crate::spaces::Id, due: bool) -> El {
-    let line = |key: &'static str, i: &'static rune::Icon, name: &'static str, about: &'static str| {
-        row().key(key).w_full().px(12.0).py(if t.phone { 12.0 } else { 10.0 }).gap(14.0).items_center().radius(10.0).hover_fill(t.wash).press_fill(t.chosen).cursor(rune::Cursor::Pointer)
-            .role("button").label(name).focusable(true).focus_ring(2.0, 0.0, t.ink)
-            .child(icon(i, 20.0).color(t.soft).shrink_by(0.0))
-            .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(name).font(theme::UI_ON).color(t.ink)).child(text(about).font(theme::UI).color(t.soft).w_full().wrap()))
-    };
+    let line = |key, i, name, about| ui::first(t, key, i, name, about);
     col().w_full().pt(22.0).gap(2.0)
         .child(text("Nothing is in this project yet. Begin with one of these.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pb(8.0))
         .child(col().ml(-12.0).mr(-12.0).gap(2.0)
@@ -521,6 +516,17 @@ const HOW_FAR: f32 = 124.0;
 const UNTIL: f32 = 118.0;
 const GOES: f32 = 84.0;
 
+/// Before there is one.
+fn nobody(s: &App, t: Theme) -> El {
+    let space = s.home();
+    apps::scroll(col().w_full().items_center().px(20.0).pt(if t.phone { 58.0 } else { 84.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).child(col().w_full().max_w(440.0).items_center().gap(8.0)
+        .child(text("No projects yet").font(theme::UI_PART).color(t.ink).role("heading"))
+        .child(text("A project is something you want to finish: a website, a wedding, a house. Its page shows the due date, the tasks and what is late.").font(theme::UI_LINE).color(t.soft).w_full().wrap().align(rune::Align::Center))
+        .child(row().pt(14.0).gap(8.0).flex_wrap().justify_center()
+            .child(ui::primary(t, "new-project", "New project").on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::NewProject(space), At::Key("new-project".into()), tx)))
+            .child(ui::outline_with(t, "project-template", &icons::TEMPLATE, "From a template").on_press(|s: &mut App, tx: &mut Tx| crate::templates::open(s, true, tx))))))
+}
+
 /// All of them: the one that ends first on top.
 pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
     let today = s.wall().day();
@@ -563,8 +569,8 @@ pub fn overview(s: &App, t: Theme, room: (f32, f32)) -> El {
             .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, popup::Menu::Folder { id, at: At::Point([p.x, p.y]) }, tx));
         col().w_full().child(if t.phone { r.press_fill(t.wash) } else { r.hover_fill(t.wash) }).child(ui::hair(t))
     }).collect::<Vec<_>>();
-    let none = all.is_empty().then(|| text("A project is a folder with a page of its own. The page shows what is late, what comes next, the tasks, files and people.\n\nPress New project to start one. To turn a folder you have into a project, open its menu and choose Turn into a project.").font(theme::UI_LINE).color(t.soft).w_full().wrap().pt(20.0));
-    apps::scroll(row().w_full().justify_center().child(col().w(w).pt(if t.phone { 0.0 } else { 14.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).children(top).children(rows).children(none)))
+    if all.is_empty() { return nobody(s, t) }
+    apps::scroll(row().w_full().justify_center().child(col().w(w).pt(if t.phone { 0.0 } else { 14.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).children(top).children(rows)))
 }
 
 /// For the menu of a folder.

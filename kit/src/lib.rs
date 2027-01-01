@@ -585,6 +585,13 @@ impl App {
         Ok(ids(&self.ask("draw", Json::map().with("canvas", canvas).with("put", Json::List(put.iter().map(Thing::json).collect())).with("gone", gone.to_vec()))?))
     }
 
+    /// The same for a canvas that others work on too. `known` are the ids of those that were on it when you last looked. One of them that
+    /// somebody took off since then stays off, with the arrows to it, and the answer has an empty id for it. With [`put`](App::put) it
+    /// would come back, which is right for undoing.
+    pub fn put_known(&mut self, canvas: &str, put: &[Thing], gone: &[String], known: &[String]) -> Answer<Vec<String>> {
+        Ok(ids(&self.ask("draw", Json::map().with("canvas", canvas).with("put", Json::List(put.iter().map(Thing::json).collect())).with("gone", gone.to_vec()).with("known", known.to_vec()))?))
+    }
+
     /// Draws lines of text such as `Phone -> API -> PostgreSQL: saves`, below what is there.
     pub fn put_text(&mut self, canvas: &str, text: &str) -> Answer<()> {
         self.ask("draw_text", Json::map().with("canvas", canvas).with("text", text)).map(drop)

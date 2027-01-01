@@ -827,7 +827,10 @@ fn three_on_one_canvas_with_one_far_away() {
             let t = Instant::now();
             d.iter_mut().for_each(|d| d.step());
             if f(d) { return }
-            assert!(Instant::now() < end, "waited too long until {what}: {:?}", d.iter().map(|d| (1..=4).map(|i| of(d, i)).collect::<Vec<_>>()).collect::<Vec<_>>());
+            assert!(Instant::now() < end, "waited too long until {what}: {:#?}", d.iter().map(|d| {
+                let (l, t) = (d.app().stage_of_test(), d.p.rt.state.saver.hand().things(plan).unwrap());
+                (t.iter().map(|t| (t.id, t.at())).collect::<Vec<_>>(), d.done(), l.map(|l| (l.afar, l.rects.clone())))
+            }).collect::<Vec<_>>());
             std::thread::sleep(Duration::from_millis(16).saturating_sub(t.elapsed()));
         }
     };
@@ -877,7 +880,8 @@ fn three_on_one_canvas_with_one_far_away() {
     all[0].p.rt.pointer_up(k.0, k.1);
     all[0].step();
     all[0].p.key(Key::Delete);
-    for i in 1..=10 { all[2].p.rt.pointer_move(q.0 - 30.0 - i as f32 * 3.0, q.1); all.iter_mut().for_each(|d| d.step()); std::thread::sleep(Duration::from_millis(14)) }
+    let more = std::env::var("MORE").ok().and_then(|n| n.parse().ok()).unwrap_or(10);
+    for i in 1..=more { all[2].p.rt.pointer_move(q.0 - 30.0 - i as f32 * 3.0, q.1); all.iter_mut().for_each(|d| d.step()); std::thread::sleep(Duration::from_millis(14)) }
     all[2].p.rt.pointer_up(q.0 - 60.0, q.1);
     go(&mut all, "all have the same, and no arrow without its end", &|d| alike(d) && d.iter().all(|d| { let t = d.p.rt.state.saver.hand().things(plan).unwrap(); t.iter().any(|t| t.id == 4) == t.iter().any(|t| t.id == 9) }));
 }

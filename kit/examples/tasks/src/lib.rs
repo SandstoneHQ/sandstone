@@ -11,6 +11,8 @@ pub struct Tasks {
     all: Rc<Vec<Task>>,
     /// Why there are none.
     no: String,
+    /// There is nothing at all, done or not.
+    none: bool,
     show_done: bool,
     /// Under their folders, and not under their days.
     by_folder: bool,
@@ -55,6 +57,8 @@ impl Tasks {
             Ok(all) => (self.all, self.no) = (all, String::new()),
             Err(why) => (self.all, self.no) = (Rc::default(), why),
         }
+        // Somebody who has done everything isn't new here.
+        self.none = self.all.is_empty() && app.work_in(app.folder(), true).is_ok_and(|all| all.is_empty());
     }
 
     /// Those that somebody has, with oneself first if that is known, and who that is.
@@ -225,7 +229,13 @@ impl Plugin for Tasks {
                 Line::Task(id, level, from) => task(id, *level as u8).when(*from, Piece::from),
             }
         })));
-        let page = column([self.new(app), self.top(app).pads(12.0, 0.0), list]).width(app.width().min(720.0));
+        let wide = app.width().min(720.0);
+        if self.none {
+            let says = "Type one above and press Add. A checkbox in a note is a task too, so it shows up here.";
+            let empty = column([text("No tasks yet").size(17.0).weight(700).align("center").heading(), text(says).size(15.0).color("soft").wrap().align("center")]).gap(8.0).width(wide.min(400.0)).above(56.0);
+            return column([self.new(app).width(wide), empty]).across("center");
+        }
+        let page = column([self.new(app), self.top(app).pads(12.0, 0.0), list]).width(wide);
         column([page]).across("center")
     }
 
@@ -283,7 +293,9 @@ mod tests {
     #[test]
     fn without_a_day_they_are_only_under_their_notes() {
         assert_eq!(drawn(&mut open(vec![on("a", "n1", None), on("b", "n2", None)])), "n1 a n2 b");
-        assert!(open(Vec::new()).says("Nothing left to do"));
+        let mut none = open(Vec::new());
+        assert!(none.says("No tasks yet") && !none.says("By folder"));
+        assert!(open(vec![Task { done: true, ..on("a", "n1", None) }]).says("Nothing left to do"));
     }
 
     #[test]

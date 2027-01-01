@@ -475,7 +475,7 @@ fn bar(s: &App, t: Theme, page: Page, narrow: bool) -> El {
     }
     let Page::One(id) = page else {
         let name = match page { Page::Agents => "Agents", Page::Projects => "Projects", Page::Today => "Today", Page::Project(_) => "", _ => "Apps" };
-        let tools = match page { Page::Project(id) => crate::project::tools(s, t, id), Page::Projects => Some(crate::project::new_button(s, t)), _ => None };
+        let tools = match page { Page::Project(id) => crate::project::tools(s, t, id), Page::Projects if s.projects().next().is_some() => Some(crate::project::new_button(s, t)), _ => None };
         return bar.child(row().px(if name.is_empty() { 0.0 } else { 6.0 }).child(text(name).font(theme::UI_HEAD).color(t.ink))).children(tools.map(|b| row().grow(1.0).justify_end().child(b)));
     };
     let info = id.info();

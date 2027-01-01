@@ -54,6 +54,13 @@ pub fn joined(put: &[Thing], there: &[Thing], gone: &std::collections::HashSet<u
     put.iter().all(|t| if let What::Arrow { from, to, .. } = t.what { from != to && is(from) && is(to) } else { true })
 }
 
+/// Which of these were `known` to be there and aren't any more. An arrow goes with what it joins.
+pub fn off(put: &[Value], known: &[Value], there: &[Thing]) -> Vec<bool> {
+    let s = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).and_then(|x| u64::from_str_radix(x, 16).ok());
+    let gone: std::collections::HashSet<u64> = known.iter().filter_map(|k| u64::from_str_radix(k.as_str()?, 16).ok()).filter(|k| there.iter().all(|t| t.id != *k)).collect();
+    put.iter().map(|v| !gone.is_empty() && ["id", "from", "to"].iter().any(|k| s(v, k).is_some_and(|n| gone.contains(&n)))).collect()
+}
+
 /// What it wants to be there. One without an id is new. A note on a canvas can be moved, and put there by its id.
 pub fn read(all: &[Value], there: &[Thing]) -> Result<Vec<Thing>, String> {
     if all.len() > MOST { return Err(format!("Up to {MOST} things at once.")) }

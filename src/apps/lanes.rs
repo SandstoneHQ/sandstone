@@ -398,10 +398,14 @@ fn lane(s: &App, t: Theme, b: &Lanes, i: usize, l: &Lane, w: f32, on: On) -> El 
     let writes = writes(s, t, l, b.ear, on);
     let new = new.filter(|_| writes.is_none());
     let new = match new { Some(e) => Some(e.children(last.then(mark))), None => last.then(|| el().w_full().h(2.0).child(mark())) };
+    // Nothing moves when it goes, because it is under New. A board that only shows the cards of somebody isn't empty.
+    let hint = (i == 0 && on.block.is_none() && new.is_some() && b.all.iter().all(|l| l.cards.is_empty()) && b.ear.is_some_and(|e| plug::app_of(&e.id).is_some())
+        && kanban::board(s, b.folder).lanes.iter().all(|l| l.cards.is_empty()))
+        .then(|| text("Press New and type a name. Drag the card to the next status when the work moves on.").font(theme::UI).color(t.soft).w_full().wrap().px(7.0).pb(6.0));
     let fill = if here { t.chosen } else if t.dark { t.bg } else { t.wash };
     col().key(on.key(format_args!("lane{i}"))).w(w).min_w(w).pt(6.0).px(8.0).pb(8.0).gap(8.0).radius(12.0).fill(fill).hover_group_pointer().scroll_snap_align_xy(rune::ScrollSnapAlign::Start, rune::ScrollSnapAlign::None).scroll_snap_stop(rune::ScrollSnapStop::Always)
         .role("group").label(format!("{}, {}", l.name, l.cards.len()))
-        .child(head).children(cards).children(more).children(writes).children(new)
+        .child(head).children(cards).children(more).children(writes).children(new).children(hint)
 }
 
 /// A card by itself, among other things that a plugin drew.

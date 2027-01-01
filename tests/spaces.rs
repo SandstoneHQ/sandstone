@@ -533,3 +533,37 @@ fn notifications_stand_under_each_other() {
     let says = |w: &str| all.iter().any(|e| e.text.as_deref() == Some(w));
     assert!(says("New") && says("Earlier") && says("Notifications"));
 }
+
+#[test]
+fn a_new_space_says_what_to_begin_with() {
+    let (mut p, _) = open();
+    p.rt.update(|s, _| { let id = s.add_space("Family"); s.enter(Within::Only(Some(id))); });
+    settled(&mut p);
+    let there = |p: &Page, k: &str| p.rt.elements().iter().any(|e| e.key.as_deref() == Some(k) && !e.exiting);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.starts_with(w)));
+    for k in ["begin-note", "begin-project", "begin-import"] { assert!(there(&p, k), "{k}") }
+    // Its board says how a card is made, and nothing moves when the first one is.
+    p.click("side-kanban");
+    p.wait(1.2);
+    assert!(says(&p, "Press New and type a name."));
+    p.click("new0");
+    p.wait(0.5);
+    p.typed("Buy paint").key(Key::Enter).key(Key::Escape);
+    p.wait(1.2);
+    assert!(!says(&p, "Press New and type a name."));
+    // With a note in it there is one to choose, and no list of beginnings.
+    p.click("side-all");
+    settled(&mut p);
+    assert!(!there(&p, "begin-note"));
+    // A project from there is in that space.
+    p.rt.update(|s, _| { let id = s.add_space("Club"); s.enter(Within::Only(Some(id))); });
+    settled(&mut p);
+    p.click("begin-project");
+    p.frames(3);
+    p.typed("Summer party");
+    p.click("make");
+    settled(&mut p);
+    let s = &p.rt.state;
+    let f = s.folders.iter().find(|f| f.name == "Summer party").unwrap();
+    assert!(s.is_project(f.id) && s.within == Within::Only(f.space));
+}

@@ -165,6 +165,26 @@ fn a_thing_is_dragged_and_the_arrows_follow() {
 }
 
 #[test]
+fn what_somebody_else_removed_while_it_was_dragged_stays_away() {
+    use sandstone::agents::ops::{Op, apply};
+    let mut p = open(TOWER);
+    let (a, all) = (mid(&p, 9), things(&p));
+    let was: Vec<Thing> = all.iter().filter(|t| t.id == 9 || t.joins(9)).cloned().collect();
+    assert!(was.len() > 1, "with its arrows");
+    p.rt.pointer_move(a.0, a.1);
+    p.rt.pointer_down(a.0, a.1);
+    p.rt.pointer_move(a.0 - 20.0, a.1 + 60.0);
+    p.frames(1);
+    // It goes, and here it is let go of before anything heard of that.
+    let n = was.len();
+    p.rt.update(move |s, tx| { apply(s, &[Op::Things { canvas: TOWER, was, now: Vec::new() }], Default::default(), true, tx).ok().unwrap(); });
+    p.rt.pointer_up(a.0 - 20.0, a.1 + 60.0);
+    rest(&mut p);
+    let now = things(&p);
+    assert!(now.iter().all(|t| t.id != 9) && now.len() == all.len() - n, "{} of {}", now.len(), all.len());
+}
+
+#[test]
 fn a_dragged_thing_lines_up_with_the_others() {
     let mut p = open(TOWER);
     let (a, z) = (mid(&p, 9), looks(&p).cam.z);

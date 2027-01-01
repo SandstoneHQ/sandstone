@@ -1782,6 +1782,13 @@ pub const SCENES: &[Scene] = &[
         let id = s.add_space("Family");
         s.enter(crate::spaces::Within::Only(Some(id)));
     }),
+    ("light-none-kanban", |s| { light(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Kanban), &mut Tx::default()) }),
+    ("light-none-tasks", |s| { light(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Tasks), &mut Tx::default()) }),
+    ("light-none-projects", |s| { light(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::Projects, &mut Tx::default()) }),
+    ("dark-none-kanban", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Kanban), &mut Tx::default()) }),
+    ("dark-none-tasks", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Tasks), &mut Tx::default()) }),
+    ("dark-none-projects", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::Projects, &mut Tx::default()) }),
+    ("dark-space-empty", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); }),
     ("light-studio-find", |s| {
         studio(s);
         search(s, "facade");

@@ -116,6 +116,22 @@ fn bar(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
         .children(h.trashed.is_none().then(|| lit(past, s.past.is_some(), t))).child(lit(more, matches!(s.menu, Some(Menu::More { .. })), t)))
 }
 
+/// What a space with nothing in it can begin with.
+fn begin(s: &App, t: Theme) -> El {
+    let home = s.new_space();
+    // Who is in a space is for whoever owns it. Your own has nobody else in it.
+    let invite = home.filter(|id| s.can_sync() && s.owns(Some(*id)) && !s.is_private(Some(*id)));
+    let first = |key, i, name, about| crate::ui::first(t, key, i, name, about);
+    col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(row().w_full().justify_center().px(24.0).pt(72.0).pb(40.0).child(col().w_full().max_w(460.0).gap(2.0)
+        .child(text("Nothing here yet").font(theme::UI_BIG).color(t.ink).role("heading").px(12.0))
+        .child(text("Begin with one of these.").font(theme::UI_LINE).color(t.soft).px(12.0).pb(12.0))
+        .child(first("begin-note", &icons::NOTES, "Write a note", "It is saved as you type.").on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx)))
+        .child(first("begin-project", &icons::FLAG, "Start a project", "Something to finish, with a due date, tasks and a page that shows how it goes.")
+            .on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::NewProject(home), At::Key("begin-project".into()), tx)))
+        .child(first("begin-import", &icons::DOWNLOAD, "Import notes", "From Notion, Evernote, Obsidian and others.").on_press(|s: &mut App, tx: &mut Tx| crate::bring::open(s, tx)))
+        .children(invite.map(|id| first("begin-people", &icons::INVITE, "Invite people", "Everybody you invite sees what is in this space.").on_press(move |s: &mut App, tx: &mut Tx| share::open_people(s, id, tx))))))
+}
+
 /// Where a note would be, before one is chosen. On a phone there is no list beside it with New note over it.
 fn nothing(s: &App, t: Theme) -> El {
     let spaces = s.shown_spaces();
@@ -127,6 +143,7 @@ fn nothing(s: &App, t: Theme) -> El {
         (true, true) => "Write a new one, or open one from another folder.",
         _ => "What you write is saved as you type.",
     };
+    if !any && here && !t.phone { return begin(s, t) }
     col().w_full().grow(1.0).center().px(24.0).pb(if t.phone { 60.0 } else { 90.0 }).child(col().w_full().max_w(340.0).items_center().gap(6.0)
         .child(icon(&icons::NOTES, 26.0).color(t.soft)).child(text(if any { "No note is open" } else { "No notes yet" }).font(theme::UI_PART).color(t.ink).pt(8.0))
         .child(text(words).font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))

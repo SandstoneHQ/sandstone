@@ -147,10 +147,18 @@ impl Page {
     fn put(&mut self, new: Vec<(String, Option<Thing>)>, app: &mut App) -> Option<Step> {
         let put: Vec<Thing> = new.iter().filter_map(|n| n.1.clone()).collect();
         let gone: Vec<String> = new.iter().filter(|n| n.1.is_none()).map(|n| n.0.clone()).collect();
-        let ids = match app.put(&self.now, &put, &gone) { Ok(ids) => ids, Err(why) => { app.say(&why); self.read(app); return None } };
+        // Somebody else may have taken one off while it was moved here. It stays off. What undo brings back isn't among these.
+        let known: Vec<String> = put.iter().flat_map(|t| if let Kind::Arrow { from, to, .. } = &t.is { vec![&t.id, from, to] } else { vec![&t.id] }).filter(|id| self.at(id).is_some()).cloned().collect();
+        let ids = match app.put_known(&self.now, &put, &gone, &known) { Ok(ids) => ids, Err(why) => { app.say(&why); self.read(app); return None } };
         let (mut step, mut ids) = (Step::new(), ids.into_iter());
         for (id, t) in new {
-            let (id, t) = match t { Some(mut t) => { t.id = ids.next().unwrap_or(id); (t.id.clone(), Some(t)) } None => (id, None) };
+            let (id, t) = match t {
+                Some(mut t) => match ids.next() {
+                    Some(now) if now.is_empty() => { self.things.retain(|x| x.id != id); continue }
+                    now => { t.id = now.unwrap_or(id); (t.id.clone(), Some(t)) }
+                },
+                None => (id, None),
+            };
             let at = self.things.iter().position(|x| x.id == id);
             step.push((id, at.map(|i| self.things[i].clone()), t.clone()));
             match (at, t) {
@@ -198,7 +206,9 @@ impl Page {
         self.goes_on = false;
         let Some(step) = (if back { self.undo.pop() } else { self.redo.pop() }) else { return app.say(if back { "Nothing to undo" } else { "Nothing to redo" }) };
         // Arrows last, so that what they join is there.
-        let mut new: Vec<_> = step.iter().map(|s| (s.0.clone(), if back { s.1.clone() } else { s.2.clone() })).collect();
+        // What was only changed then, and somebody else took off since, doesn't come back with that.
+        let mut new: Vec<_> = step.iter().filter(|s| s.1.is_none() || s.2.is_none() || self.at(&s.0).is_some()).map(|s| (s.0.clone(), if back { s.1.clone() } else { s.2.clone() })).collect();
+        if new.is_empty() { return app.say("Somebody else removed that") }
         new.sort_by_key(|n| n.1.as_ref().is_some_and(|t| matches!(t.is, Kind::Arrow { .. })));
         if self.put(new, app).is_none() { return }
         if back { self.redo.push(step) } else { self.undo.push(step) }
@@ -529,7 +539,7 @@ impl Plugin for Page {
         let name = self.all.iter().find(|c| c.id == self.now).map_or("Canvas", |c| &c.name);
         let mut over = vec![bar([self.name()])];
         if !locked {
-            if self.things.is_empty() { over.push(float("middle", [text("Nothing on this canvas yet").size(17.0).weight(700), row([button("Add a shape").strong().on("shape"), button("Write it as text").on("text")]).gap(8.0)])) }
+            if self.things.is_empty() { over.push(float("middle", [text("Nothing on this canvas yet").size(17.0).weight(700), row([button("Add a shape").strong().on("shape"), button("Add from text").on("text")]).gap(8.0)])) }
             let one = |icon: &str, words: &str, on: &str| tool(icon, words).label(words).key(format!("tool {on}")).on(on);
             let back = |icon: &str, label: &str, on: &str, some: bool| tool(icon, "").label(label).key(on).on(on).faint(if some { 1.0 } else { 0.35 });
             let (phone, draw) = (app.phone(), one("pen", "Draw", "pen").picked(self.pen));
@@ -795,6 +805,30 @@ mod tests {
         t.write(&field, "Back");
         t.closes();
         assert_eq!(t.on_canvas("c1")[0].words, "Back");
+    }
+
+    #[test]
+    fn what_somebody_else_took_off_stays_off() {
+        let mut t = begin();
+        t.place(0.0, 0.0);
+        t.place(400.0, 0.0);
+        t.place(800.0, 0.0);
+        let ids: Vec<String> = t.on_canvas("c1").iter().map(|x| x.id.clone()).collect();
+        t.joins(&ids[0], &ids[1]);
+        t.moves(&ids[1], 400.0, 50.0);
+        // It was being moved here at that moment.
+        t.takes_off("c1", &ids[1]);
+        t.moves(&ids[1], 400.0, 90.0);
+        let left = |t: &Test<Page>| t.on_canvas("c1").iter().map(|x| x.id.clone()).collect::<Vec<_>>();
+        assert_eq!(left(&t), [ids[0].clone(), ids[2].clone()]);
+        // What is taken off here comes back whole, and a change of something that is gone doesn't bring it back.
+        t.changed();
+        t.does("undo", &[]);
+        assert_eq!(left(&t), [ids[0].clone(), ids[2].clone()]);
+        t.does("remove", &[&ids[2]]);
+        assert_eq!(left(&t).len(), 1);
+        t.does("undo", &[]);
+        assert_eq!(left(&t).len(), 2);
     }
 
     #[test]
