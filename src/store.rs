@@ -22,14 +22,17 @@ use crate::apps::calendar::outside::Kept;
 use crate::apps::tasks::Tick;
 use crate::stage::{self, Column};
 use crate::when::Date;
+use crate::times::Times;
 use crate::files::{Att, End};
-use crate::project::{Attached, Health};
+use crate::project::{Attached, Health, Update};
 use crate::who::{Card, Named};
+use crate::mention::{self, Mention};
 use crate::pictures::{Pic, Width};
 use crate::tables::Cell;
 use crate::sync::book::{self, Came};
 use crate::{links, spaces, words};
-use crate::spaces::{Space, Within};
+use crate::private::Shown;
+use crate::spaces::Space;
 use crate::doc::{Changes, Data, HIGHLIGHT, Kind, highlight};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -54,6 +57,8 @@ pub struct Head {
     /// Those it is for.
     pub people: Vec<Given>,
     pub date: Option<Date>,
+    /// How long it goes on from there, and how it comes back.
+    pub times: Times,
     /// The id of a column of its folder's board.
     pub status: Option<String>,
     /// Its place in that column.
@@ -62,6 +67,8 @@ pub struct Head {
     pub picture: Option<u64>,
     /// It is about somebody, and this is how to reach them.
     pub card: Option<Box<Card>>,
+    /// It says how the project it is in goes.
+    pub update: Option<Update>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +88,10 @@ pub struct Folder {
     pub section: bool,
     /// It has a page about how it goes, with the one word somebody said about that.
     pub project: Option<Health>,
+    /// The day that project has to be finished, in days since 1970.
+    pub due: Option<i32>,
+    /// What is in it is there to start others from, see `templates`.
+    pub templates: bool,
 }
 
 /// Anything the app keeps. Writes happen in the order they were made.
@@ -226,9 +237,9 @@ pub trait Store: Send {
     fn put_setting(&mut self, key: &str, value: &str) -> Result<()>;
     /// Notes outside the Trash with every word of `query` in them: the best `most` of those in `within`, how
     /// many there are in it, and how many in the other spaces.
-    fn search(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Hit>, usize, usize)>;
+    fn search(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Hit>, usize, usize)>;
     /// The same for canvases, by their names and the words on them.
-    fn search_drawn(&mut self, _query: &str, _most: usize, _within: Within) -> Result<(Vec<Drawn>, usize, usize)> {
+    fn search_drawn(&mut self, _query: &str, _most: usize, _within: &Shown) -> Result<(Vec<Drawn>, usize, usize)> {
         Ok((Vec::new(), 0, 0))
     }
     /// Makes notes that changed ready for searching. True when some were left for the next call.
@@ -241,6 +252,8 @@ pub trait Store: Send {
     fn keep(&mut self, note: u64) -> Result<()>;
     /// Every checkbox outside the Trash, in the order it has in its note.
     fn ticks(&mut self) -> Result<Vec<Tick>>;
+    /// Everybody with an account who is named in a line.
+    fn named_people(&mut self) -> Result<Vec<Mention>>;
     /// Every file in a note that isn't in the Trash, those in the note that changed last first.
     fn attached(&mut self) -> Result<Vec<Attached>> {
         Ok(Vec::new())
@@ -334,6 +347,13 @@ fn why(e: rusqlite::Error) -> String {
     e.to_string()
 }
 
+/// How long to wait for a slow disk before saying that it doesn't work.
+pub const PATIENCE: Duration = Duration::from_secs(60);
+
+/// The setting that says how the first words of the notes were made. Another way of making them gets the next number.
+const PREVIEWS: &str = "previews";
+const PREVIEWS_NOW: &str = "2";
+
 impl Sqlite {
     pub fn open(path: &Path) -> Result<Sqlite> {
         if let Some(dir) = path.parent() {
@@ -352,7 +372,9 @@ impl Sqlite {
     }
 
     fn with(db: Connection) -> Result<Sqlite> {
-        db.busy_timeout(Duration::from_secs(5)).map_err(why)?;
+        // The app that just closed may still be writing its last words, as when it starts again for an update. A disk that is
+        // nearly full takes ten seconds and more for one of those, and giving up here means a window without any notes.
+        db.busy_timeout(PATIENCE).map_err(why)?;
         // The tables of a new file are made in more than twenty steps, and a busy disk can take seconds for so many writes while no
         // window shows. With NORMAL no step waits for it. When the power goes, the file is whole and the last steps are made again.
         db.execute_batch(
@@ -555,12 +577,88 @@ impl Sqlite {
                  CREATE TABLE kept (id INTEGER PRIMARY KEY, plugin TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
                  {} PRAGMA user_version = 21; COMMIT;", book::triggers(true))).map_err(why)?;
         }
-        if version > 21 {
+        if version < 22 {
+            // Everything that leaves this device is sealed from here on.
+            db.execute_batch(&format!("BEGIN; {}", crate::sync::keys::TABLES)).map_err(why)?;
+            crate::sync::keys::from_before(&db)?;
+            db.execute_batch("PRAGMA user_version = 22; COMMIT;").map_err(why)?;
+        }
+        if version < 23 {
+            // Private folders: a space can be in another one.
+            db.execute_batch("BEGIN; ALTER TABLE spaces ADD COLUMN within INTEGER;
+                 ALTER TABLE came ADD COLUMN bare INTEGER NOT NULL DEFAULT 0; UPDATE came SET bare = 1; PRAGMA user_version = 23; COMMIT;").map_err(why)?;
+        }
+        if version < 24 {
+            // The due date of a project, and notes that say how it goes. Another device that was updated earlier may have written some
+            // already, and this one kept them without knowing what they are.
+            db.execute_batch(&format!("BEGIN; ALTER TABLE folders ADD COLUMN due INTEGER; ALTER TABLE notes ADD COLUMN said TEXT; {}
+                 UPDATE folders SET due = (SELECT json_extract(k.data, '$.due') FROM known k WHERE k.item = folders.id) WHERE id IN (SELECT item FROM known WHERE json_extract(data, '$.due') IS NOT NULL);
+                 {} PRAGMA user_version = 24; COMMIT;", book::triggers(true), book::UNREAD)).map_err(why)?;
+        }
+        if version < 25 {
+            db.execute_batch("BEGIN; ALTER TABLE folders ADD COLUMN templates INTEGER NOT NULL DEFAULT 0;
+                 UPDATE folders SET templates = 1 WHERE id IN (SELECT item FROM known WHERE json_extract(data, '$.templates'));
+                 CREATE TABLE IF NOT EXISTS unread (item INTEGER PRIMARY KEY) STRICT; PRAGMA user_version = 25; COMMIT;").map_err(why)?;
+        }
+        if version < 26 {
+            // How long an event goes on, how it comes back and when it reminds.
+            db.execute_batch(&format!("BEGIN; ALTER TABLE notes ADD COLUMN times TEXT; {}
+                 INSERT OR IGNORE INTO unread SELECT d.item FROM docs d JOIN notes n ON n.id = d.item WHERE n.day IS NOT NULL; PRAGMA user_version = 26; COMMIT;", book::triggers(true))).map_err(why)?;
+        }
+        if version < 27 {
+            // Who is named in which line. An older version may have let such lines in without knowing what they are.
+            let t = db.unchecked_transaction().map_err(why)?;
+            t.execute_batch("CREATE TABLE IF NOT EXISTS mentions (
+                   note INTEGER NOT NULL, block INTEGER NOT NULL, who INTEGER NOT NULL, said_by INTEGER NOT NULL, at INTEGER NOT NULL,
+                   PRIMARY KEY (note, block, who, at),
+                   FOREIGN KEY (note, block) REFERENCES blocks(note, id) ON DELETE CASCADE) STRICT, WITHOUT ROWID;").map_err(why)?;
+            let some = t.prepare("SELECT note, id, text, marks FROM blocks WHERE instr(marks, 'sandstone://person/') > 0")
+                .and_then(|mut q| q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))).and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)).map_err(why)?;
+            for (note, block, text, marks) in some {
+                put_links(&t, note, block, &read_marks(&marks, &text)).map_err(why)?;
+            }
+            t.execute_batch("PRAGMA user_version = 27").map_err(why)?;
+            t.commit().map_err(why)?;
+        }
+        if version < 28 {
+            // Canvases in folders. Another device that was updated earlier may have put some there already. When somebody drew on one here
+            // since, this device believes that it is in none, and only the detail that it doesn't know still says so. That is told once more.
+            db.execute_batch("BEGIN; ALTER TABLE canvases ADD COLUMN folder INTEGER;
+                 UPDATE canvases SET folder = (SELECT k.parent FROM known k WHERE k.item = canvases.id)
+                   WHERE id IN (SELECT k.item FROM known k JOIN folders f ON f.id = k.parent JOIN canvases c ON c.id = k.item WHERE f.space IS c.space);
+                 INSERT INTO changed (item, kind, n) SELECT c.id, 'canvas', (SELECT turn FROM sync) FROM canvases c JOIN known k ON k.item = c.id
+                     JOIN folders f ON f.id = CAST(json_extract(k.data, '$.in') AS INTEGER) WHERE k.parent = 0 AND f.space IS c.space
+                   ON CONFLICT (item) DO NOTHING;
+                 UPDATE canvases SET folder = (SELECT CAST(json_extract(k.data, '$.in') AS INTEGER) FROM known k WHERE k.item = canvases.id)
+                   WHERE folder IS NULL AND id IN (SELECT k.item FROM known k JOIN folders f ON f.id = CAST(json_extract(k.data, '$.in') AS INTEGER)
+                     JOIN canvases c ON c.id = k.item WHERE k.parent = 0 AND f.space IS c.space);
+                 PRAGMA user_version = 28; COMMIT;").map_err(why)?;
+        }
+        if version > 28 {
             return Err(format!("these notes were saved by a newer Sandstone (format {version})"));
         }
         // From here on a write is on the disk when it returns, and a killed app leaves a whole database behind.
         db.execute_batch("PRAGMA synchronous = FULL").map_err(why)?;
-        Ok(Sqlite { db, state: book::State::default(), drawings: None })
+        let mut s = Sqlite { db, state: book::State::default(), drawings: None };
+        s.first_words()?;
+        Ok(s)
+    }
+
+    /// The first words of every note are written again, once, when this version makes them in another way than the one before.
+    fn first_words(&mut self) -> Result<()> {
+        if self.setting(PREVIEWS)?.is_some_and(|v| v == PREVIEWS_NOW) { return Ok(()) }
+        let all: Vec<(i64, String)> = self.db.prepare("SELECT id, preview FROM notes").and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).and_then(Iterator::collect)).map_err(why)?;
+        let mut new = Vec::new();
+        for (id, was) in all {
+            let mut lines = self.load(id as u64)?;
+            lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let now = crate::doc::preview(lines.iter().map(|l| (l.0.kind, l.0.text.as_str())));
+            if !lines.is_empty() && now != was { new.push((id, now)) }
+        }
+        let t = self.db.unchecked_transaction().map_err(why)?;
+        for (id, now) in new { t.prepare_cached("UPDATE notes SET preview = ?2 WHERE id = ?1").and_then(|mut q| q.execute(params![id, now])).map_err(why)?; }
+        t.execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2", [PREVIEWS, PREVIEWS_NOW]).map_err(why)?;
+        t.commit().map_err(why)
     }
 }
 
@@ -622,7 +720,7 @@ impl Store for Sqlite {
 
     fn list(&mut self) -> Result<Vec<Head>> {
         let mut q = self.db.prepare_cached("SELECT id, title, preview, created, edited, folder, pinned, trashed,
-            tags, day, minute, status, place, picture, space, people, card FROM notes ORDER BY edited DESC, id").map_err(why)?;
+            tags, day, minute, status, place, picture, space, people, card, said, times FROM notes ORDER BY edited DESC, id").map_err(why)?;
         let rows = q.query_map([], |r| Ok(Head {
             id: r.get::<_, i64>(0)? as u64, title: r.get(1)?, preview: r.get(2)?, created: r.get(3)?, edited: r.get(4)?,
             folder: r.get::<_, Option<i64>>(5)?.map(|f| f as u64), pinned: r.get(6)?, trashed: r.get(7)?,
@@ -631,6 +729,7 @@ impl Store for Sqlite {
             status: r.get(11)?, place: r.get(12)?, picture: r.get::<_, Option<i64>>(13)?.map(|p| p as u64),
             space: r.get::<_, Option<i64>>(14)?.map(|x| x as u64),
             people: given(r.get_ref(15)?.as_str()?), card: r.get_ref(16)?.as_str_or_null()?.map(|c| Box::new(Card::read(c))),
+            update: r.get_ref(17)?.as_str_or_null()?.and_then(Update::read), times: r.get_ref(18)?.as_str_or_null()?.map(Times::read).unwrap_or_default(),
         })).map_err(why)?;
         rows.collect::<std::result::Result<_, _>>().map_err(why)
     }
@@ -703,15 +802,10 @@ impl Store for Sqlite {
                 "INSERT INTO blocks (note, id, pos, kind, text, marks) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT (note, id) DO UPDATE SET pos = ?3, kind = ?4, text = ?5, marks = ?6",
             ).map_err(why)?;
-            let mut unlink = t.prepare_cached("DELETE FROM links WHERE note = ?1 AND block = ?2").map_err(why)?;
-            let mut link = t.prepare_cached("INSERT OR IGNORE INTO links (note, block, target) VALUES (?1, ?2, ?3)").map_err(why)?;
             for (d, pos) in &save.changes.written {
-                let (marks, to) = write_marks(&t, d).map_err(why)?;
+                let marks = write_marks(&t, d).map_err(why)?;
                 put.execute(params![note, d.id as i64, pos, write_kind(d.kind), d.text, marks]).map_err(why)?;
-                unlink.execute(params![note, d.id as i64]).map_err(why)?;
-                for to in to {
-                    link.execute(params![note, d.id as i64, to as i64]).map_err(why)?;
-                }
+                put_links(&t, note, d.id as i64, &d.marks).map_err(why)?;
             }
         }
         t.commit().map_err(why)
@@ -752,6 +846,15 @@ impl Store for Sqlite {
         Ok(out)
     }
 
+    fn named_people(&mut self) -> Result<Vec<Mention>> {
+        let mut q = self.db.prepare_cached("SELECT m.note, m.block, m.who, m.said_by, m.at, b.text, b.marks FROM mentions m JOIN blocks b ON b.note = m.note AND b.id = m.block
+            JOIN notes n ON n.id = m.note WHERE n.trashed IS NULL ORDER BY m.at DESC").map_err(why)?;
+        q.query_map([], |r| {
+            let words = read_words(&self.db, r.get(5)?, r.get_ref(6)?.as_str()?)?.0;
+            Ok(Mention { note: r.get::<_, i64>(0)? as u64, block: r.get::<_, i64>(1)? as u64, to: mention::To { who: r.get(2)?, by: r.get(3)?, at: r.get(4)? }, words: words.trim().to_owned() })
+        }).and_then(Iterator::collect).map_err(why)
+    }
+
     fn ticks(&mut self) -> Result<Vec<Tick>> {
         // Every line of the notes that have one, because what is between them says which are parts of others.
         let is = "((b.kind >= 'todo ' AND b.kind < 'todo!') OR (b.kind >= 'done ' AND b.kind < 'done!'))";
@@ -788,14 +891,13 @@ impl Store for Sqlite {
     }
 
     fn canvases(&mut self) -> Result<Vec<Canvas>> {
-        let mut q = self.db.prepare("SELECT id, name, space, pos FROM canvases ORDER BY pos, id").map_err(why)?;
-        q.query_map([], |r| Ok(Canvas { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, space: r.get::<_, Option<i64>>(2)?.map(|x| x as u64), pos: r.get(3)? }))
+        let mut q = self.db.prepare("SELECT id, name, space, pos, folder FROM canvases ORDER BY pos, id").map_err(why)?;
+        q.query_map([], |r| Ok(Canvas { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, space: r.get::<_, Option<i64>>(2)?.map(|x| x as u64), pos: r.get(3)?, folder: r.get::<_, Option<i64>>(4)?.map(|x| x as u64) }))
             .and_then(Iterator::collect).map_err(why)
     }
 
     fn put_canvas(&mut self, c: &Canvas) -> Result<()> {
-        self.db.execute("INSERT INTO canvases (id, name, space, pos) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, space = ?3, pos = ?4",
-            params![c.id as i64, c.name, c.space.map(|x| x as i64), c.pos]).map(|_| ()).map_err(why)
+        put_canvas_in(&self.db, c).map_err(why)
     }
 
     fn put_comment(&mut self, c: &book::Comment) -> Result<()> {
@@ -906,8 +1008,12 @@ impl Store for Sqlite {
                 Kind::File(a) => Some(a.file as i64),
                 _ => None,
             }).collect::<Option<_>>();
-            let Some(files) = files else { return Ok(()) };
-            files
+            let Some(mut files) = files else { return Ok(()) };
+            let files: &mut std::collections::HashSet<i64> = &mut files;
+            let mut q = self.db.prepare("SELECT data FROM things WHERE data LIKE '%\"file\"%'").map_err(why)?;
+            let drawn = q.query_map([], |r| r.get::<_, String>(0)).and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>).map_err(why)?;
+            files.extend(drawn.iter().filter_map(|d| crate::apps::canvas::file_of(d)).map(|f| f as i64));
+            std::mem::take(files)
         };
         for id in have.iter().filter(|id| !shown.contains(id)) {
             self.db.execute("DELETE FROM files WHERE id = ?1", [id]).map_err(why)?;
@@ -916,11 +1022,11 @@ impl Store for Sqlite {
     }
 
     fn folders(&mut self) -> Result<Vec<Folder>> {
-        let mut q = self.db.prepare("SELECT id, name, parent, pos, color, columns, space, section, project FROM folders ORDER BY pos, id").map_err(why)?;
+        let mut q = self.db.prepare("SELECT id, name, parent, pos, color, columns, space, section, project, due, templates FROM folders ORDER BY pos, id").map_err(why)?;
         let rows = q.query_map([], |r| Ok(Folder {
             id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, parent: r.get::<_, Option<i64>>(2)?.map(|p| p as u64), pos: r.get(3)?, color: r.get(4)?,
             columns: r.get::<_, Option<String>>(5)?.map(|c| stage::read(&c)).filter(|c| !c.is_empty()),
-            space: r.get::<_, Option<i64>>(6)?.map(|x| x as u64), section: r.get(7)?, project: r.get::<_, Option<String>>(8)?.map(|x| Health::read(&x)),
+            space: r.get::<_, Option<i64>>(6)?.map(|x| x as u64), section: r.get(7)?, project: r.get::<_, Option<String>>(8)?.map(|x| Health::read(&x)), due: r.get(9)?, templates: r.get(10)?,
         })).map_err(why)?;
         rows.collect::<std::result::Result<_, _>>().map_err(why)
     }
@@ -934,13 +1040,13 @@ impl Store for Sqlite {
     }
 
     fn spaces(&mut self) -> Result<Vec<Space>> {
-        let mut q = self.db.prepare("SELECT id, name, pos, look FROM spaces ORDER BY pos, id").map_err(why)?;
-        q.query_map([], |r| Ok(Space { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, pos: r.get(2)?, look: r.get(3)? })).and_then(Iterator::collect).map_err(why)
+        let mut q = self.db.prepare("SELECT id, name, pos, look, within FROM spaces ORDER BY pos, id").map_err(why)?;
+        q.query_map([], |r| Ok(Space { id: r.get::<_, i64>(0)? as u64, name: r.get(1)?, pos: r.get(2)?, look: r.get(3)?, within: r.get::<_, Option<i64>>(4)?.map(|x| x as u64) })).and_then(Iterator::collect).map_err(why)
     }
 
     fn put_space(&mut self, x: &Space) -> Result<()> {
-        self.db.execute("INSERT INTO spaces (id, name, pos, look) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET name = ?2, pos = ?3, look = ?4",
-            params![x.id as i64, x.name, x.pos, x.look]).map(|_| ()).map_err(why)
+        self.db.execute(crate::sync::book::PUT_SPACE,
+            params![x.id as i64, x.name, x.pos, x.look, x.within.map(|w| w as i64)]).map(|_| ()).map_err(why)
     }
 
     fn drop_space(&mut self, id: u64) -> Result<()> {
@@ -975,26 +1081,36 @@ impl Store for Sqlite {
         Ok(ids.len() == 200)
     }
 
-    fn search(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Hit>, usize, usize)> {
+    fn search(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Hit>, usize, usize)> {
         let terms = words::terms(query);
         if terms.is_empty() {
             return Ok((Vec::new(), 0, 0));
         }
         while self.index()? {}
         let ask: Vec<String> = terms.iter().map(|t| format!("\"{t}\"*")).collect();
+        // Djordje is Đorđe too. What is left of a short one is the beginning of many words, so that counts only in a title, where it can be looked at.
+        let more: Vec<Vec<String>> = terms.iter().map(|t| words::others(t)).collect();
+        let short = more.iter().flatten().any(|m| m.chars().count() < 4);
+        let wide = more.iter().any(|m| !m.is_empty()).then(|| ask.iter().zip(&more).map(|(a, m)| format!("({})", std::iter::once(a.clone()).chain(m.iter().map(|m| format!("\"{m}\"*"))).collect::<Vec<_>>().join(" OR "))).collect::<Vec<_>>().join(" AND "));
         let mut q = self.db.prepare_cached(
             "SELECT n.id, n.title, n.edited, n.space FROM words JOIN notes n ON n.id = words.rowid WHERE words MATCH ?1 AND n.trashed IS NULL",
         ).map_err(why)?;
         let mut others = 0;
         let mut all: Vec<(u32, i64, i64, String)> = Vec::new();
-        let mut found = q.query([ask.join(" ")]).map_err(why)?;
-        while let Some(r) = found.next().map_err(why)? {
-            if !within.has(r.get::<_, Option<i64>>(3).map_err(why)?.map(|x| x as u64)) {
-                others += 1;
-                continue;
+        let mut seen = std::collections::HashSet::new();
+        for (ask, again) in std::iter::once((ask.join(" "), false)).chain(wide.map(|w| (w, true))) {
+            let mut found = q.query([ask]).map_err(why)?;
+            while let Some(r) = found.next().map_err(why)? {
+                let id: i64 = r.get(0).map_err(why)?;
+                if !seen.insert(id) { continue }
+                let title: String = r.get(1).map_err(why)?;
+                if again && short && terms.iter().any(|t| words::find(&title, std::slice::from_ref(t)).is_empty()) { continue }
+                if !within.has(r.get::<_, Option<i64>>(3).map_err(why)?.map(|x| x as u64)) {
+                    others += 1;
+                    continue;
+                }
+                all.push((words::score(&title, &terms), r.get(2).map_err(why)?, id, title));
             }
-            let title: String = r.get(1).map_err(why)?;
-            all.push((words::score(&title, &terms), r.get(2).map_err(why)?, r.get(0).map_err(why)?, title));
         }
         let total = all.len();
         all.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
@@ -1006,7 +1122,7 @@ impl Store for Sqlite {
         Ok((hits.collect::<Result<_>>()?, total, others))
     }
 
-    fn search_drawn(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Drawn>, usize, usize)> {
+    fn search_drawn(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Drawn>, usize, usize)> {
         let terms = words::terms(query);
         if terms.is_empty() {
             return Ok((Vec::new(), 0, 0));
@@ -1066,19 +1182,24 @@ pub(crate) fn together(all: &[Given]) -> String {
 /// Writes the line of a note in the list.
 pub(crate) fn put_head(db: &Connection, h: &Head) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT INTO notes (id, title, preview, created, edited, folder, pinned, trashed, tags, day, minute, status, place, picture, space, people, card)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        "INSERT INTO notes (id, title, preview, created, edited, folder, pinned, trashed, tags, day, minute, status, place, picture, space, people, card, said, times)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT (id) DO UPDATE SET title = ?2, preview = ?3, edited = ?5, folder = ?6, pinned = ?7, trashed = ?8,
-           indexed = CASE WHEN tags = ?9 THEN indexed ELSE 0 END, tags = ?9, day = ?10, minute = ?11, status = ?12, place = ?13, picture = ?14, space = ?15, people = ?16, card = ?17",
+           indexed = CASE WHEN tags = ?9 THEN indexed ELSE 0 END, tags = ?9, day = ?10, minute = ?11, status = ?12, place = ?13, picture = ?14, space = ?15, people = ?16, card = ?17, said = ?18, times = ?19",
     ).and_then(|mut q| q.execute(params![h.id as i64, h.title, h.preview, h.created, h.edited, h.folder.map(|f| f as i64), h.pinned, h.trashed,
-        h.tags.join(" "), h.date.map(|d| d.day), h.date.and_then(|d| d.minute), h.status, h.place, h.picture.map(|p| p as i64), h.space.map(|x| x as i64), together(&h.people), h.card.as_ref().map(|c| c.write())])).map(|_| ())
+        h.tags.join(" "), h.date.map(|d| d.day), h.date.and_then(|d| d.minute), h.status, h.place, h.picture.map(|p| p as i64), h.space.map(|x| x as i64), together(&h.people), h.card.as_ref().map(|c| c.write()), h.update.map(Update::write), h.times.write()])).map(|_| ())
 }
 
 pub(crate) fn put_folder_in(db: &Connection, f: &Folder) -> rusqlite::Result<()> {
     db.prepare_cached(
-        "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9",
-    ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write)])).map(|_| ())
+        "INSERT INTO folders (id, name, parent, pos, color, columns, space, section, project, due, templates) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT (id) DO UPDATE SET name = ?2, parent = ?3, pos = ?4, color = ?5, columns = ?6, space = ?7, section = ?8, project = ?9, due = ?10, templates = ?11",
+    ).and_then(|mut q| q.execute(params![f.id as i64, f.name, f.parent.map(|p| p as i64), f.pos, f.color, f.columns.as_deref().map(stage::write), f.space.map(|x| x as i64), f.section, f.project.map(Health::write), f.due, f.templates])).map(|_| ())
+}
+
+pub(crate) fn put_canvas_in(db: &Connection, c: &Canvas) -> rusqlite::Result<()> {
+    db.prepare_cached("INSERT INTO canvases (id, name, space, pos, folder) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET name = ?2, space = ?3, pos = ?4, folder = ?5")
+        .and_then(|mut q| q.execute(params![c.id as i64, c.name, c.space.map(|x| x as i64), c.pos, c.folder.map(|f| f as i64)])).map(|_| ())
 }
 
 /// How long somebody writes before what was there is kept, in seconds.
@@ -1253,21 +1374,18 @@ fn title_of(db: &Connection, note: i64) -> rusqlite::Result<Option<String>> {
 }
 
 /// One mark a line: what it is, its first and last byte, and a link's address. A link to a note that says
-/// that note's title is an `n` and not an `a`, and says the new title once it changes. Also gives the notes
-/// this block links to.
-fn write_marks(db: &Connection, d: &Data) -> rusqlite::Result<(String, Vec<u64>)> {
+/// that note's title is an `n` and not an `a`, and says the new title once it changes.
+fn write_marks(db: &Connection, d: &Data) -> rusqlite::Result<String> {
     write_marks_with(d, |n| title_of(db, n as i64))
 }
 
 /// The same, asking `title` for the titles of notes.
-pub(crate) fn write_marks_with<E>(d: &Data, title: impl Fn(u64) -> std::result::Result<Option<String>, E>) -> std::result::Result<(String, Vec<u64>), E> {
+pub(crate) fn write_marks_with<E>(d: &Data, title: impl Fn(u64) -> std::result::Result<Option<String>, E>) -> std::result::Result<String, E> {
     let mut out = String::new();
-    let mut to = Vec::new();
     for m in &d.marks {
         if let Mark::Link(url) = &m.mark
             && let Some(n) = links::note(url)
         {
-            to.push(n);
             let same = title(n)?.is_some_and(|t| !t.trim().is_empty() && d.text.get(m.start..m.end) == Some(t.trim()));
             if !out.is_empty() {
                 out.push('\n');
@@ -1290,7 +1408,21 @@ pub(crate) fn write_marks_with<E>(d: &Data, title: impl Fn(u64) -> std::result::
         }
         out.push_str(&format!("{name} {} {} {}", m.start, m.end, url.replace(['\n', '\r'], "")));
     }
-    Ok((out, to))
+    Ok(out)
+}
+
+/// The notes and the people that a block names, kept apart so that they are found without reading every block.
+pub(crate) fn put_links(db: &Connection, note: i64, block: i64, marks: &[MarkRange]) -> rusqlite::Result<()> {
+    db.prepare_cached("DELETE FROM links WHERE note = ?1 AND block = ?2")?.execute([note, block])?;
+    db.prepare_cached("DELETE FROM mentions WHERE note = ?1 AND block = ?2")?.execute([note, block])?;
+    for url in marks.iter().filter_map(|m| m.mark.link_url()) {
+        if let Some(to) = links::note(url) {
+            db.prepare_cached("INSERT OR IGNORE INTO links (note, block, target) VALUES (?1, ?2, ?3)")?.execute([note, block, to as i64])?;
+        } else if let Some(to) = mention::read(url) {
+            db.prepare_cached("INSERT OR IGNORE INTO mentions (note, block, who, said_by, at) VALUES (?1, ?2, ?3, ?4, ?5)")?.execute([note, block, to.who, to.by, to.at])?;
+        }
+    }
+    Ok(())
 }
 
 /// The words of a block and their marks, with today's titles in the links that say one.
@@ -1357,7 +1489,7 @@ enum Ask {
     Versions(u64),
     Version(u64, i64),
     /// Which search this is, and what to look for.
-    Search(u64, String, Within),
+    Search(u64, String, Shown),
     Index,
     Delete(u64),
     File(u64, Sender<Result<Vec<u8>>>),
@@ -1381,7 +1513,8 @@ pub enum Answer {
     /// A note, and the notes that link to it.
     /// Made ready on that thread too, so the window never waits for a long one.
     Loaded(u64, Box<crate::doc::Doc>, Vec<u64>),
-    Ticks(u64, Vec<Tick>),
+    /// Every checkbox, and everybody who is named in a line.
+    Ticks(u64, Vec<Tick>, Vec<Mention>),
     Attached(u64, Vec<Attached>),
     Named(u64, Vec<Named>),
     Things(u64, Vec<Thing>),
@@ -1544,8 +1677,8 @@ impl Saver {
                         Ok(rows) => Answer::Loaded(id, Box::new(crate::doc::Doc::load(rows)), store.mentions(id).unwrap_or_default()),
                         Err(e) => Answer::LoadFailed(e),
                     },
-                    Ask::Ticks(n) => match store.ticks() {
-                        Ok(all) => Answer::Ticks(n, all),
+                    Ask::Ticks(n) => match store.ticks().and_then(|all| Ok((all, store.named_people()?))) {
+                        Ok((all, named)) => Answer::Ticks(n, all, named),
                         Err(e) => Answer::LoadFailed(e),
                     },
                     Ask::Named(id) => match store.named(id) {
@@ -1606,7 +1739,7 @@ impl Saver {
                         }
                     }
                     Ask::Search(n, ..) if n < wanted.load(Ordering::Relaxed) => continue,
-                    Ask::Search(n, query, within) => match store.search(&query, 30, within).and_then(|a| Ok((a, store.search_drawn(&query, 6, within)?))) {
+                    Ask::Search(n, query, within) => match store.search(&query, 30, &within).and_then(|a| Ok((a, store.search_drawn(&query, 6, &within)?))) {
                         Ok(((hits, total, others), (drawn, drawn_total, drawn_others))) => Answer::Found(n, Found { hits, total, others, drawn, drawn_total, drawn_others }),
                         Err(e) => Answer::SearchFailed(e),
                     },
@@ -1665,11 +1798,11 @@ impl Saver {
         let _ = self.ask.send(Ask::Write(Box::new(w)));
     }
 
-    /// Typing in a paragraph doesn't.
+    /// Typing in a paragraph that names nobody doesn't.
     fn touches(&self, w: &Write) -> bool {
         let known = self.known.borrow();
         let one = |c: &Changes| c.written.is_empty() && c.removed.is_empty() || c.removed.iter().any(|id| known.contains(id))
-            || c.written.iter().any(|(d, _)| matches!(d.kind, Kind::Todo { .. }) || known.contains(&d.id));
+            || c.written.iter().any(|(d, _)| matches!(d.kind, Kind::Todo { .. }) || known.contains(&d.id) || d.marks.iter().any(|m| m.mark.link_url().is_some_and(mention::is)));
         match w {
             Write::Note(s) => one(&s.changes),
             Write::Notes(all) => all.iter().any(|s| one(&s.changes)),
@@ -1683,7 +1816,7 @@ impl Saver {
         self.touched.swap(false, Ordering::Relaxed)
     }
 
-    /// The blocks that are checkboxes, and the notes they are in.
+    /// The blocks that are checkboxes or name somebody, and the notes with checkboxes.
     pub fn known(&self, all: impl Iterator<Item = u64>, notes: impl Iterator<Item = u64>) {
         *self.known.borrow_mut() = all.collect();
         *self.ticked.borrow_mut() = notes.collect();
@@ -1723,7 +1856,7 @@ impl Saver {
         self.write(Write::Note(s));
     }
 
-    pub fn search(&self, n: u64, query: &str, within: Within) {
+    pub fn search(&self, n: u64, query: &str, within: Shown) {
         self.newest.store(n, Ordering::Relaxed);
         let _ = self.ask.send(Ask::Search(n, query.to_owned(), within));
     }
@@ -1884,11 +2017,9 @@ pub fn default_path() -> PathBuf {
         .unwrap_or_else(|| home.join(".local/share")).join("sandstone/notes.db")
 }
 
-/// Seconds the clock on the wall is ahead of UTC, which the standard library can't say.
+/// Seconds the clock on the wall is ahead of UTC now.
 pub fn local_offset() -> i64 {
-    Connection::open_in_memory()
-        .and_then(|c| c.query_row("SELECT unixepoch('now', 'localtime') - unixepoch('now')", [], |r| r.get(0)))
-        .unwrap_or(0)
+    crate::apps::calendar::outside::here(crate::when::now())
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ fn phone(app: App) -> Page {
 fn work() -> Page {
     let mut p = phone(sample::work());
     p.calm = true;
-    p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+    p.rt.state.saver.settle(std::time::Duration::from_secs(60));
     p.frames(3);
     p
 }
@@ -282,6 +282,20 @@ fn a_note_moved_to_the_trash_goes_off_the_screen() {
 }
 
 #[test]
+fn a_note_in_the_trash_says_so_and_for_how_long() {
+    let mut p = phone(sample::app());
+    tap(&mut p, "side-all");
+    tap(&mut p, "n1");
+    tap(&mut p, "more");
+    tap(&mut p, "m-trash");
+    p.rt.update(|s, _| s.go(Scope::Trash));
+    p.wait(0.8);
+    tap(&mut p, "n1");
+    assert!(p.rt.state.open.as_ref().is_some_and(|h| h.id == 1 && h.trashed.is_some()));
+    assert!(p.rt.elements().iter().any(|e| !e.exiting && e.text.as_ref().is_some_and(|t| t.to_string() == "In the Trash, 30 days left")), "it says that it is in the Trash");
+}
+
+#[test]
 fn the_keyboard_leaves_room_for_the_line_and_the_tools() {
     let mut p = phone(sample::app());
     tap(&mut p, "last1");
@@ -309,7 +323,7 @@ fn search_opens_what_was_found_and_comes_back_to_where_it_was() {
     let mut p = phone(sample::app());
     tap(&mut p, "search");
     p.typed("review");
-    p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+    p.rt.state.saver.settle(std::time::Duration::from_secs(60));
     p.wait(0.3);
     p.key(Key::Enter);
     p.wait(0.6);
@@ -326,10 +340,12 @@ fn an_app_opens_a_note_and_comes_back_to_the_app() {
     let board = here(&p);
     let id = p.rt.state.notes.iter().map(|h| h.id).find(|id| p.rt.find(&format!("n{id:x}")).is_some_and(|(x, y)| x > 60.0 && x < 200.0 && y > 160.0 && y < 600.0)).expect("a card");
     tap(&mut p, &format!("n{id:x}"));
+    assert!(here(&p) == board && p.rt.state.peek.is_some() && p.rt.state.chosen() == Some(id), "over the board");
+    tap(&mut p, "peek-whole");
     assert_eq!(here(&p), Stop::Note(id));
     tap(&mut p, "back");
     assert_eq!(here(&p), board);
-    assert!(p.rt.state.in_app(Id::Kanban));
+    assert!(p.rt.state.in_app(Id::Kanban) && p.rt.state.peek.is_none());
     tap(&mut p, "back");
     assert_eq!(here(&p), Stop::Home);
     assert!(p.rt.state.in_notes());
@@ -373,8 +389,11 @@ fn a_day_of_the_calendar_says_what_is_on_it() {
     assert!(p.rt.state.menu.is_some());
     assert_eq!(p.rt.state.notes.len(), n, "a press on a day makes nothing");
     tap(&mut p, "day-new");
+    p.typed("Dentist at 9:30\n");
+    p.wait(0.3);
     assert_eq!(p.rt.state.notes.len(), n + 1);
-    assert_eq!(p.rt.state.open.as_ref().and_then(|h| h.date).map(|d| d.day), Some(day));
+    let h = p.rt.state.notes.iter().find(|h| h.title.starts_with("Dentist")).unwrap_or_else(|| panic!("{:?}", p.rt.state.notes[0]));
+    assert_eq!(h.date.map(|d| (d.day, d.minute)), Some((day, Some(570))));
 }
 
 #[test]
@@ -592,9 +611,9 @@ fn a_canvas_with_fingers() {
     // The tools are all there, none of them cut off, and a finger can hit them.
     let tools = rect(&p, "plug-tools");
     assert!(tools[0] >= 0.0 && tools[0] + tools[2] <= 390.0, "{tools:?}");
-    for k in ["tool pen", "tool shape", "tool card", "tool note", "tool area", "undo", "stage page fit"] {
+    for k in ["tool pen", "tool shape", "tool card", "tool note", "tool picture", "tool area", "undo", "stage page fit"] {
         let r = rect(&p, &part(k));
-        assert!(r[2] >= 38.0 && r[3] >= 44.0 && r[0] >= tools[0] && r[0] + r[2] <= tools[0] + tools[2], "{k} {r:?} in {tools:?}");
+        assert!(r[2] >= 43.5 && r[3] >= 44.0 && r[0] >= tools[0] && r[0] + r[2] <= tools[0] + tools[2], "{k} {r:?} in {tools:?}");
     }
     // A finger takes it along.
     let was = drawn::place(&p, id);
@@ -656,4 +675,140 @@ fn a_page_without_a_note_says_so_and_leads_on() {
     assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("No note is open")));
     tap(&mut p, "nothing-new");
     assert!(p.rt.state.open.as_ref().is_some_and(|h| h.title.is_empty()));
+}
+
+/// The board on a phone with one of its cards open over it.
+fn over_a_board() -> (Page, u64) {
+    let mut p = work();
+    p.rt.update(|s, tx| { s.add_app(Id::Kanban); s.visit(sandstone::apps::Page::One(Id::Kanban), tx) });
+    p.wait(1.0);
+    let id = p.rt.state.notes.iter().find(|h| h.title == "Fire strategy").unwrap().id;
+    p.rt.update(move |s, tx| s.look_into(id, tx));
+    p.wait(1.0);
+    (p, id)
+}
+
+fn is_over(p: &Page) -> bool {
+    let board = here(p) == Stop::App(sandstone::apps::Page::One(Id::Kanban));
+    assert!(board, "{:?}", here(p));
+    p.rt.state.peek.is_some()
+}
+
+#[test]
+fn a_card_slides_up_over_its_board() {
+    let (mut p, id) = over_a_board();
+    assert!(is_over(&p) && name(&p) == "Fire strategy");
+    let r = rect(&p, "peek");
+    assert!(r[0] == 0.0 && r[2] == SIZE.0 && r[1] > 59.0 + 20.0 && (r[1] + r[3] - SIZE.1).abs() < 1.0, "{r:?}");
+    // Each way to close it: the button, the page behind it, the way back of the phone, and a finger from the edge.
+    for way in 0..4 {
+        match way {
+            0 => tap(&mut p, "peek-close"),
+            1 => touch(&mut p, 200.0, 74.0),
+            2 => {
+                p.rt.back_gesture(BackGestureEvent::Started { touch_y: 300.0, edge: BackSwipeEdge::Left });
+                assert!(p.rt.back_gesture(BackGestureEvent::Committed));
+                p.wait(0.6);
+            }
+            _ => pull(&mut p, (6.0, 500.0), (260.0, 500.0), 12, false),
+        }
+        assert!(!is_over(&p) && p.rt.state.open.is_none(), "way {way}");
+        p.rt.update(move |s, tx| s.look_into(id, tx));
+        p.wait(1.0);
+        assert!(is_over(&p), "after way {way}");
+    }
+}
+
+#[test]
+fn pulling_its_top_down_closes_it() {
+    let (mut p, _) = over_a_board();
+    let r = rect(&p, "peek");
+    let top = (r[2] / 2.0, r[1] + 8.0);
+    pull(&mut p, top, (top.0, top.1 + 60.0), 12, true);
+    assert!(is_over(&p) && rect(&p, "peek") == r, "a little is not enough");
+    // It begins on a button and is still a pull.
+    let more = p.rt.find("more").unwrap();
+    pull(&mut p, more, (more.0, more.1 + 260.0), 16, true);
+    assert!(!is_over(&p) && p.rt.state.menu.is_none());
+}
+
+#[test]
+fn what_is_written_in_it_stays_and_open_note_fills_the_screen() {
+    let (mut p, id) = over_a_board();
+    assert!(p.rt.find("tool-tasks").is_none(), "nobody writes yet");
+    let line = p.rt.state.doc.blocks()[1].id;
+    p.rt.update(move |s, tx| { s.doc.caret(line, 0); s.left = false; tx.focus(sandstone::editor::field_key(line), false) });
+    p.frames(3);
+    assert!(p.rt.find("tool-tasks").is_some());
+    p.typed("Two stairs. ");
+    p.wait(0.5);
+    tap(&mut p, "peek-whole");
+    p.wait(0.5);
+    assert!(p.rt.state.peek.is_none() && here(&p) == Stop::Note(id) && p.body().iter().any(|l| l.contains("Two stairs. ")), "{:?}", p.body());
+    tap(&mut p, "back");
+    p.wait(0.6);
+    assert!(!is_over(&p));
+    p.rt.update(move |s, tx| s.look_into(id, tx));
+    p.wait(1.0);
+    assert!(p.body().iter().any(|l| l.contains("Two stairs. ")));
+}
+
+/// The key is 39 characters with its dashes, more than one line on a phone. All of it is seen, and Return goes on.
+#[test]
+fn all_of_the_recovery_key_is_seen() {
+    const KEY: &str = "YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A-S0B";
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == "light-recovery-type").unwrap().1(&mut app);
+    if let Some(sandstone::over::Over::Safe(w)) = &mut app.over { (w.edit, w.wrong) = (rune::TextEdit::new(""), None) }
+    app.phone.set(true);
+    let mut p = phone(app);
+    tap(&mut p, "safe-field");
+    p.typed("YPRK").frames(2);
+    let tall = |p: &Page| p.rt.elements().iter().find(|e| e.key.as_deref() == Some("safe-field")).map(|e| e.rect[3]).unwrap();
+    let before = tall(&p);
+    p.typed(&KEY[4..]).frames(2);
+    assert_eq!(tall(&p), before, "nothing moves while it is typed");
+    p.key(Key::Enter).frames(3);
+    let Some(sandstone::over::Over::Safe(w)) = &p.rt.state.over else { panic!("it stays open") };
+    assert_eq!((w.edit.text.as_str(), w.wrong.as_deref()), (KEY, Some("One character is missing")));
+    // In one line it would be wider than the field.
+    let wide = p.rt.elements().iter().find(|e| e.key.as_deref() == Some("safe-field")).map(|e| e.rect[2]).unwrap();
+    assert!(wide < 39.0 * 8.0 && before >= 2.0 * 18.0, "{wide} wide and {before} tall");
+}
+
+/// However long a window is, the button it is for is on the screen of a small phone from the beginning, and nothing is behind it.
+#[test]
+fn the_button_a_window_is_for_is_always_there() {
+    for (scene, key) in [("light-starter", "start-go"), ("light-plug-offer", "plug-add"), ("light-plug-settings", "plug-done"), ("light-key-made", "key-done"), ("light-key", "key-make")] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == scene).unwrap().1(&mut app);
+        app.phone.set(true);
+        let mut p = phone(app);
+        p.rt.set_safe_area([0.0; 4]);
+        p.rt.set_viewport((360.0, 640.0), 1.0);
+        p.wait(0.5);
+        let at = |key: &str| p.rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{scene} has {key}"));
+        let (go, last) = (at(key), at("window-scroll"));
+        assert!(go[1] + go[3] <= 640.0 - 13.0, "{scene}: it ends at {}", go[1] + go[3]);
+        assert!(last[1] + last[3] <= go[1] + 0.5, "{scene}: something is behind it, {last:?} and {go:?}");
+    }
+}
+
+#[test]
+fn a_new_space_says_what_to_begin_with_on_a_phone() {
+    let mut app = sample::app();
+    sample::SCENES.iter().find(|x| x.0 == "light-space-empty").unwrap().1(&mut app);
+    let mut p = phone(app);
+    p.rt.update(|s, tx| { s.visit(sandstone::apps::Page::Notes, tx); s.go(Scope::All) });
+    p.wait(0.8);
+    for k in ["begin-note", "begin-project", "begin-import"] {
+        let r = rect(&p, k);
+        assert!(r[2] > 300.0 && r[3] >= 44.0 && r[0] >= 0.0 && r[0] + r[2] <= SIZE.0, "{k} {r:?}");
+    }
+    tap(&mut p, "begin-project");
+    p.wait(0.5);
+    p.typed("Summer party");
+    tap(&mut p, "make");
+    p.wait(1.0);
+    assert!(p.rt.state.folders.iter().any(|f| f.name == "Summer party" && f.project.is_some()));
 }

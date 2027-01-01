@@ -12,6 +12,7 @@ use crate::tables::Cell;
 use crate::theme::{self, Theme};
 use crate::links::{self, Found};
 use crate::{editor, icons, logos, menu, remarks, who};
+use crate::ui::SoftEdge;
 
 /// The highlight that marks where the bar or the menu hangs from. It paints nothing.
 pub const ANCHOR: &str = "hang";
@@ -31,11 +32,13 @@ enum Puts {
     Words(&'static str),
     /// Opens the window where one is made.
     Dash,
+    /// Opens the window with templates.
+    Template,
     /// The block of a plugin, by its number.
     Plug(u64),
 }
 
-static ITEMS: [Item; 17] = [
+static ITEMS: [Item; 18] = [
     Item("Heading", &["h1", "h2", "title"], &icons::H2, Puts::Block(Kind::Heading)),
     Item("Small heading", &["h3", "subheading"], &icons::H3, Puts::Block(Kind::Subheading)),
     Item("Checklist", &["todo", "tasks", "checkbox"], &icons::TASKS, Puts::Block(Kind::Todo { level: 0, done: false, plan: Plan::NONE })),
@@ -47,10 +50,11 @@ static ITEMS: [Item; 17] = [
     Item("File", &["attachment", "pdf", "document", "sound", "video"], &icons::FILE, Puts::File),
     Item("Table", &["grid", "rows", "columns"], &icons::TABLE, Puts::Block(Kind::Cell(Cell { cols: 2, col: 0, head: true, side: false }))),
     Item("Line", &["divider", "rule", "hr"], &icons::HR, Puts::Block(Kind::Rule)),
-    Item("Kanban", &["board", "cards", "status"], &logos::KANBAN, Puts::Inset(Id::Kanban)),
+    Item("Board", &["kanban", "cards", "status"], &logos::KANBAN, Puts::Inset(Id::Kanban)),
     Item("Calendar", &["month", "dates"], &logos::CALENDAR, Puts::Inset(Id::Calendar)),
     Item("Canvas", &["drawing", "diagram", "sketch", "whiteboard"], &logos::CANVAS, Puts::Inset(Id::Canvas)),
     Item("Dashboard", &["chart", "graph", "numbers", "api", "mcp", "statistics", "data"], &icons::CHART, Puts::Dash),
+    Item("Template", &["start", "ready-made", "example"], &icons::TEMPLATE, Puts::Template),
     Item("Link to a note", &["[["], &icons::LINK, Puts::Words("[[")),
     Item("Person", &["@", "people", "contact", "client", "name"], &icons::USER, Puts::Words("@")),
 ];
@@ -114,11 +118,8 @@ fn link_before_caret(s: &App) -> Option<(Pos, String)> {
 fn person_before_caret(s: &App) -> Option<(Pos, String, bool)> {
     let sel = s.doc.selection().filter(|x| x.anchor == x.head)?;
     let b = s.doc.get(sel.head.id).filter(|b| b.kind.takes_marks() && !b.kind.fixed())?;
-    let line = b.edit.text.get(..sel.head.at)?;
-    let at = line.rfind('@')?;
-    let word = &line[at + 1..];
-    let begins = line[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '"'));
-    (begins && word.len() <= 60 && !word.contains('\n') && !word.starts_with(' ')).then(|| (Pos { id: sel.head.id, at }, word.to_owned(), matches!(b.kind, Kind::Todo { done: false, .. })))
+    let (at, word) = crate::mention::typing(&b.edit.text, sel.head.at)?;
+    Some((Pos { id: sel.head.id, at }, word.to_owned(), matches!(b.kind, Kind::Todo { done: false, .. })))
 }
 
 /// `[[`, the exact title of a note and `]]`, typed by hands that know the way.
@@ -277,7 +278,7 @@ fn short(s: &App, at: [f32; 4], t: Theme, rows: El) -> El {
     // Above, the buttons of a Mac have to stay free.
     let room = (s.window.get().1 - at[1] - at[3] - 30.0).max(at[1] - 76.0);
     let most = if t.phone { 232.0 } else { room.max(120.0) };
-    col().key("slash-rows").w_full().max_h(most).scroll(rune::ScrollSpec { stick_bottom: false }).child(rows)
+    col().key("slash-rows").w_full().max_h(most).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(rows)
 }
 
 /// As wide as it should be, or as the screen lets it.
@@ -288,14 +289,16 @@ fn wide(s: &App, w: f32) -> f32 {
 /// Everybody that `@` can stand for.
 fn people_menu(s: &App, m: &Slash, f: &Found, at: [f32; 4], t: Theme) -> El {
     let press = |i: usize, r: menu::Row| r.chosen(i == m.pick).el().preserve_focus_on_press(true).on_press(move |s: &mut App, tx: &mut Tx| choose(s, i, tx));
+    let space = s.open.as_ref().and_then(|h| s.shared(h.space));
+    let guest = |p: i64| space.is_some_and(|x| x.people.iter().any(|q| q.id == p && q.role == crate::sync::wire::Role::Guest));
     let team = f.team.iter().map(|p| {
         let name = if s.is_me(*p) { s.me().map_or("You".into(), |m| m.name.clone()) } else { s.called(*p) };
-        menu::item("", &icons::USER, name, t).face(crate::people::mark(s, *p, 22.0)).end(if s.is_me(*p) { "You" } else { "In this space" })
+        menu::item("", &icons::USER, name, t).face(crate::people::mark(s, *p, 22.0)).end(if s.is_me(*p) { "You" } else if guest(*p) { "Guest" } else { "In this space" })
     });
     let cards = f.notes.iter().filter_map(|id| s.note(*id)).map(|h| {
         menu::item("", &icons::USER, title(h), t).face(who::face(h, 22.0)).end(h.card.as_ref().map_or("", |c| c.does.as_str()))
     });
-    let new = f.new.as_ref().map(|w| menu::item("", &icons::NEW, format!("New person \u{201c}{w}\u{201d}"), t));
+    let new = f.new.as_ref().map(|w| menu::item("", &icons::NEW, format!("Add \u{201c}{w}\u{201d} to People"), t));
     let rows = team.chain(cards).chain(new).enumerate().map(|(i, r)| press(i, r).key(format!("slash{i}"))).collect::<Vec<_>>();
     float(t).anchored_rect(at, Side::Bottom, Align::Start, 6.0).w(wide(s, 300.0)).role("listbox").label("Name somebody").child(short(s, at, t, col().w_full().children(rows)))
 }
@@ -318,7 +321,7 @@ fn notes_menu(s: &App, m: &Slash, f: &Found, at: [f32; 4], t: Theme) -> El {
 fn link(s: &mut App, m: &Slash, i: usize, len: usize, tx: &mut Tx) {
     let Some(f) = &m.notes else { return };
     if let Some(p) = f.team.get(i) {
-        return give(s, m.at, len, *p, tx);
+        return if f.task { give(s, m.at, len, *p, tx) } else { name(s, m.at, len, *p, tx) };
     }
     let i = i - f.team.len();
     let to = match (f.notes.get(i), &f.new) {
@@ -332,6 +335,16 @@ fn link(s: &mut App, m: &Slash, i: usize, len: usize, tx: &mut Tx) {
     let Some(words) = s.notes.iter().find(|h| h.id == to).map(|h| title(h).to_owned()) else { return };
     (s.slash, s.hang) = (None, None);
     s.doc.insert_link(m.at, len, &words, links::address(to), tx.clock());
+    editor::after(s, None, tx);
+}
+
+/// `@Teo` in any other line, which tells them about it.
+fn name(s: &mut App, at: Pos, len: usize, who: i64, tx: &mut Tx) {
+    let to = crate::mention::To { who, by: s.me().map_or(0, |m| m.id), at: crate::when::now() };
+    let words = format!("@{}", s.called(who));
+    (s.slash, s.hang) = (None, None);
+    s.doc.insert_link(at, len, &words, to.address(), tx.clock());
+    s.who.quiet = Some(at);
     editor::after(s, None, tx);
 }
 
@@ -366,13 +379,14 @@ fn choose(s: &mut App, i: usize, tx: &mut Tx) {
             s.hang = None;
             return crate::plug::view::insert(s, m.at, m.len(), n, tx);
         }
-        Puts::Picture | Puts::File | Puts::Words(_) => {
+        Puts::Picture | Puts::File | Puts::Template | Puts::Words(_) => {
             let (id, at) = (m.at.id, m.at.at);
             s.doc.select(Sel { anchor: m.at, head: Pos { id, at: at + m.len() } }, false);
             let Puts::Words(w) = puts else {
                 s.doc.delete_selection(tx.clock());
                 s.hang = None;
                 editor::after(s, None, tx);
+                if matches!(puts, Puts::Template) { return crate::templates::open_here(s, tx) }
                 return crate::pictures::choose(matches!(puts, Puts::Picture), tx);
             };
             s.doc.type_text(w, tx.clock());

@@ -11,6 +11,7 @@ use crate::drag::{self, What};
 use crate::sections::{self, Line};
 use crate::{account, apps, find, icons, looks, picks, share, shelf, spaces, tags};
 use crate::list::tool;
+use crate::ui::SoftEdge;
 
 pub fn view(s: &App, t: Theme) -> El {
     let search = row().key("search").h(32.0).grow(1.0).min_w(0.0).px(9.0).gap(8.0).items_center().radius(8.0).fill(t.field)
@@ -34,23 +35,33 @@ pub fn view(s: &App, t: Theme) -> El {
         .child(tool("themes", &icons::PALETTE, "Themes", t).help_keys(s.keys.caps("go_themes")).on_press(looks::open));
     col().key("side").instant_changes().w(s.shown_widths.get().side).h_full()
         .child(s.moves_window(top))
-        .child(col().key("side-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_drag_auto_scroll(rune::DragAutoScroll::default().on_pointer_drag(true)).child(rows))
+        .child(col().key("side-scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().scroll_drag_auto_scroll(rune::DragAutoScroll::default().on_pointer_drag(true)).child(rows))
         .children(picks::bar(s, t, false))
         .children(crate::bring::view::progress(s, t))
-        .children(crate::count::notice(s, t))
+        .children(crate::safe::notice(s, t).or_else(|| crate::count::notice(s, t)))
         .children(crate::tell::line(s, t))
         .child(foot)
+}
+
+/// The way to a page that isn't a list of notes.
+pub(crate) fn page(s: &App, t: Theme, key: &'static str, i: &'static rune::Icon, name: &'static str, to: apps::Page) -> El {
+    let on = s.apps.page == to && !t.phone;
+    let r = frame(t, key.into()).role("button").label(name).focusable(true).focus_ring(2.0, -2.0, t.ink)
+        .on_press(move |s: &mut App, tx: &mut Tx| s.visit(to, tx))
+        .child(icon(i, t.pic()).color(if on || t.phone { t.ink } else { t.soft })).child(text(name).font(if on { theme::UI_ON } else { t.ui() }).color(t.ink).grow(1.0));
+    if on { r.fill(t.chosen) } else { r.hover_fill(t.wash) }
 }
 
 /// Everything between the search and the foot.
 pub fn rows(s: &App, t: Theme) -> El {
     let count = |n: usize| if n == 0 { String::new() } else { thousands(n) };
-    let asked = s.me().is_some_and(|m| !m.invites.is_empty());
+    let asked = share::asked(s).next().is_some();
     col().w_full().px(if t.phone { 0.0 } else { 10.0 })
         .children(asked.then(|| el().w_full().pb(12.0).child(share::invites(s, t, true))))
+        .child(crate::today::side(s, t))
         .child(place(s, t, "side-inbox", &icons::INBOX, "Inbox", &count(s.in_inbox), Scope::Inbox))
         .child(place(s, t, "side-all", &icons::NOTES, "All notes", "", Scope::All))
-        .children(crate::project::side(s, t))
+        .child(crate::project::side(s, t))
         .children(s.shown_spaces().into_iter().flat_map(|space| {
             std::iter::once(heading(s, t, space)).chain(s.lines(space).into_iter().map(|l| match l {
                 Line::Folder(id, depth) => folder(s, t, id, depth),
@@ -124,15 +135,20 @@ fn place(s: &App, t: Theme, key: &str, i: &'static Icon, name: &str, count: &str
 }
 
 fn tag_list(s: &App, t: Theme) -> El {
-    let tags = s.side_tags().into_iter().map(|tag| {
+    let some = s.side_tags();
+    let shown = some.len();
+    let tags = some.into_iter().map(|tag| {
         let to = Scope::Tag(tags::fixed(tag));
-        let on = s.scope == to && s.in_notes() && !t.phone;
+        let name = tag.to_owned();
+        let on = s.scope == to && s.notes_page() && !t.phone;
         el().key(format!("side-tag-{tag}")).h(if t.phone { 40.0 } else { 26.0 }).px(if t.phone { 9.0 } else { 7.0 }).radius(6.0).center().max_w(200.0).role("button").label(format!("#{tag}"))
             .fill(if on { t.chosen } else { Color::TRANSPARENT }).hover_fill(if on { t.chosen } else { t.wash })
             .focusable(true).focus_ring(2.0, -2.0, t.ink).on_press(move |s: &mut App| s.go(to)).child(tags::hash(t, tag, on))
+            .on_secondary_press(move |s: &mut App, p, tx| popup::open(s, popup::Menu::Tag { id: 0, tag: name.clone(), at: At::Point([p.x, p.y]) }, tx))
     });
     let n = s.tags.len();
-    let all = if n == 1 { "All tags".into() } else { format!("All {} tags", thousands(n)) };
+    // Where every tag is already there, the window is for their names, and for what is pinned.
+    let all = if n <= shown { "Edit tags".into() } else { format!("All {} tags", thousands(n)) };
     col().w_full().pt(16.0)
         .child(row().w_full().h(28.0).px(if t.phone { 0.0 } else { 9.0 }).items_center().child(text("Tags").font(theme::UI_LABEL).color(t.soft)))
         .child(row().w_full().px(if t.phone { 0.0 } else { 2.0 }).ml(if t.phone { -9.0 } else { 0.0 }).flex_wrap().gap(1.0).children(tags))
@@ -167,14 +183,14 @@ fn heading(s: &App, t: Theme, space: spaces::Id) -> El {
 fn folder(s: &App, t: Theme, id: u64, depth: usize) -> El {
     let Some(f) = s.folder(id) else { return el() };
     let tint = f.color.as_deref().and_then(hex);
-    let mut r = base(s, t, format!("folder{id:x}"), &icons::FOLDER, tint, &f.name, depth, Scope::Folder(id))
+    let mut r = base(s, t, format!("folder{id:x}"), s.folder_icon(id), tint, &f.name, depth, Scope::Folder(id))
         .on_secondary_press(move |s: &mut App, p, tx| picks::menu(s, id, At::Point([p.x, p.y]), tx))
         .on_key(move |s: &mut App, ev, tx| shelf::on_key(s, id, ev, tx));
     r = drag::source(t, r, What::Folder(id), move |s| if s.picks.has_folder(id) { s.picks.words() } else { s.folder_name(Some(id)).to_owned() });
     if s.gap.is_none_or(|g| g.under != Some(id)) && s.hand.as_ref().is_some_and(|h| matches!(h.what, What::Folder(f) if s.path(id).contains(&f))) {
         r = r.opacity(0.4);
     }
-    if let Some(g) = s.gap.filter(|g| g.under == Some(id) || (g.under.is_none() && g.space == f.space && s.lines(f.space).first() == Some(&Line::Folder(id, depth)))) {
+    if let Some(g) = s.gap.filter(|g| g.under == Some(id) || (g.under.is_none() && g.space == s.around(f.space) && s.lines(g.space).first() == Some(&Line::Folder(id, depth)))) {
         let y = if g.under.is_some() { shelf::row_h(t.phone) - if t.phone { 1.0 } else { 2.0 } } else { -2.0 };
         let from = shelf::from(t.phone, g.depth);
         r = r.child(el().key("gap").absolute(from, y).w(s.shown_widths.get().side - if t.phone { 40.0 } else { 20.0 } - from).h(2.0).radius(1.0).fill(t.accent));

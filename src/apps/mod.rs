@@ -25,6 +25,7 @@ use crate::spaces::Within;
 use crate::store::{Head, Write};
 use crate::theme::{self, Theme};
 use crate::{editor, icons, logos, over, side, spaces, vim};
+use crate::ui::SoftEdge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Id {
@@ -57,17 +58,17 @@ pub struct Info {
 const NO_FILES: &str = "Never opens any";
 
 pub static ALL: [Info; 6] = [
-    Info { id: Id::Kanban, key: "kanban", name: "Kanban", about: "Move notes across a board.", logo: &logos::KANBAN,
+    Info { id: Id::Kanban, key: "kanban", name: "Board", about: "Move notes across a board.", logo: &logos::KANBAN,
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Kanban, opens: "kanban_read", first: true },
-    Info { id: Id::Calendar, key: "calendar", name: "Calendar", about: "Every note and task with a day.", logo: &logos::CALENDAR,
+    Info { id: Id::Calendar, key: "calendar", name: "Calendar", about: "Events, and notes and tasks with a date.", logo: &logos::CALENDAR,
         notes: "Read and change dates on your notes", files: NO_FILES, net: Some("Only to calendars you add by their link"), part: Part::Calendar, opens: "calendar_read", first: true },
-    Info { id: Id::Tasks, key: "tasks", name: "Tasks", about: "All your checkboxes in one list.", logo: &logos::TASKS,
+    Info { id: Id::Tasks, key: "tasks", name: "Tasks", about: "Checkboxes and cards that are to do, in one list.", logo: &logos::TASKS,
         notes: "Read and tick checklists in your notes", files: NO_FILES, net: None, part: Part::Tasks, opens: "tasks_read", first: true },
-    Info { id: Id::Table, key: "table", name: "Table", about: "Sort notes as rows.", logo: &logos::TABLE,
+    Info { id: Id::Table, key: "table", name: "Table", about: "See notes as rows and sort them.", logo: &logos::TABLE,
         notes: "Read and change notes in folders you choose", files: NO_FILES, net: None, part: Part::Table, opens: "table_read", first: false },
     Info { id: Id::Canvas, key: "canvas", name: "Canvas", about: "Draw systems and ideas.", logo: &logos::CANVAS,
         notes: "Read notes you place on it", files: NO_FILES, net: None, part: Part::Canvas, opens: "canvas_read", first: false },
-    Info { id: Id::People, key: "people", name: "People", about: "Clients, florists, the plumber.", logo: &logos::PEOPLE,
+    Info { id: Id::People, key: "people", name: "People", about: "Phone numbers, emails and notes about people.", logo: &logos::PEOPLE,
         notes: "Read notes about people, and change their phone and email", files: "Opens a contacts file when you choose one", net: None, part: Part::People, opens: "people_read", first: true },
 ];
 
@@ -101,6 +102,8 @@ pub enum Page {
     Project(u64),
     /// All of them.
     Projects,
+    /// What there is to do and what is on today.
+    Today,
 }
 
 /// A folder, or the Inbox of a space.
@@ -124,8 +127,12 @@ pub struct Apps {
     pub over: Option<u64>,
     /// How many months a calendar in a note is from this one.
     pub turned: HashMap<u64, i64>,
+    /// What somebody does with the hours of a week.
+    pub week: calendar::week::Week,
     /// Columns that show all of their cards.
     pub long: HashSet<String>,
+    /// New cards that somebody is writing the names of, in their column.
+    pub adds: Option<Box<lanes::Adds>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +140,8 @@ pub enum Drop {
     /// The column by its place, and the card it would be above.
     Lane(usize, Option<u64>),
     Day(i64),
+    /// A day of a week, at this minute, or over its hours.
+    Hour(i64, Option<u16>),
 }
 
 /// Where a board or a month is drawn. In a note its parts have keys of their own: the list beside it has the same notes.
@@ -203,7 +212,7 @@ impl App {
 
     /// A note is on the screen, or would be if one was open.
     pub fn in_notes(&self) -> bool {
-        self.apps.page == Page::Notes
+        self.notes_page() || self.peek.is_some()
     }
 
     pub fn in_app(&self, id: Id) -> bool {
@@ -212,6 +221,7 @@ impl App {
 
     /// Shows a page instead of the notes.
     pub fn visit(&mut self, to: Page, tx: &mut Tx) {
+        if self.peek.is_some() { crate::peek::close(self, tx) }
         (self.find, self.menu, self.over, self.drawer, self.welcome) = (None, None, None, false, false);
         self.keep_prefs();
         let new = self.apps.page != to;
@@ -232,10 +242,13 @@ impl App {
             tasks::opened(self);
             // Not when it is there already: Rune adds up the heights of all rows for it, which is felt with thousands.
             if self.app_at != [0.0; 2] { tx.scroll_to_instant(SCROLL, 0.0, 0.0) }
+            // It may have been opened from the search or another page, with its row out of sight.
+            if self.side_shown.get() && !self.phone.get() { tx.scroll_into_view(crate::walk::side_row(self)) }
         }
         self.step(crate::phone::Stop::App(to));
         self.look_again();
         if new { crate::plug::visited(self, tx) }
+        if let (true, Page::One(id)) = (new, to) { crate::count::app(self, id) }
     }
 
     /// Opens an app, or offers it to somebody who doesn't have it.
@@ -254,18 +267,17 @@ impl App {
         crate::project::settle(self);
         self.plugs.changed();
         match self.apps.page {
-            Page::Notes => {
-                crate::who::again(self);
-                // A month in the note has tasks in it.
-                if self.doc.blocks().iter().any(|b| matches!(b.kind, crate::doc::Kind::Inset(x) if x.app == Id::Calendar)) { self.ask_tasks() }
-            }
-            Page::Agents | Page::Plug(_) => {}
             Page::Project(_) | Page::Projects => self.ask_projects(),
-            Page::Apps => self.ask_tasks(),
-            Page::One(_) => {}
+            Page::Apps | Page::Today => self.ask_tasks(),
+            Page::Notes | Page::Agents | Page::Plug(_) | Page::One(_) => {}
+        }
+        if self.in_notes() {
+            crate::who::again(self);
+            // A month in the note has tasks in it, and the cards of a board say how many are done.
+            if self.doc.blocks().iter().any(|b| matches!(b.kind, crate::doc::Kind::Inset(x) if matches!(x.app, Id::Calendar | Id::Kanban))) { self.ask_tasks() }
         }
         // In a note that is soon enough together with what a plugin hears.
-        if !self.in_notes() { table::again(self); people::again(self) }
+        if !self.notes_page() { table::again(self); people::again(self) }
     }
 
     /// The same for an app that is only offered.
@@ -305,7 +317,7 @@ impl App {
     /// The folder an app shows, if it is still there and in the space that is open.
     pub fn app_folder(&self, id: Id) -> Option<u64> {
         let f = self.folder(if id == Id::Calendar { self.apps.only? } else { *self.apps.folders.get(&id)? })?;
-        self.within.has(f.space).then_some(f.id)
+        self.shown().has(f.space).then_some(f.id)
     }
 
     pub fn show_folder(&mut self, id: Id, folder: Option<u64>) {
@@ -328,9 +340,10 @@ impl App {
     /// The notes of a folder and those below it, or all that the open space shows.
     pub fn notes_in(&self, folder: Option<u64>) -> impl Iterator<Item = &Head> {
         let inside = folder.map(|f| self.inside(f));
-        self.notes.iter().filter(move |h| h.trashed.is_none() && match &inside {
+        let aside = self.left_out(folder);
+        self.notes.iter().filter(move |h| h.trashed.is_none() && !aside.has(h) && match &inside {
             Some(all) => h.folder.is_some_and(|f| all.contains(&f)),
-            None => self.within.has(h.space),
+            None => self.shown().has(h.space),
         })
     }
 
@@ -356,6 +369,7 @@ impl App {
 
     /// A new note in `place`, open for its title, as `f` leaves it.
     pub fn note_at(&mut self, place: Place, f: impl FnOnce(&mut Head), tx: &mut Tx) {
+        if self.peeks() { return self.new_over(place, f, tx) }
         crate::way::leave(self, false, tx);
         crate::way::as_one(self, |s| s.new_at(place, f, tx));
     }
@@ -393,6 +407,11 @@ impl App {
         Some(id)
     }
 
+    /// The same, over the page of an app when one is open, so that nobody loses their place there.
+    pub fn begin_note(&mut self, place: Place, blocks: Vec<crate::doc::Data>, f: impl FnOnce(&mut Head), tx: &mut Tx) -> Option<u64> {
+        if self.peeks() { Some(self.over_with(place, blocks, f, tx)) } else { self.note_with(place, blocks, f, tx) }
+    }
+
     /// Opens a note from an app, in a list that has it.
     pub fn read_note(&mut self, id: u64, tx: &mut Tx) {
         let Some((space, folder)) = self.note(id).map(|h| (h.space, h.folder)) else { return };
@@ -419,6 +438,7 @@ pub fn view(s: &App, t: Theme, page: Page, narrow: bool, win: (f32, f32)) -> El 
         Page::Plug(n) => crate::plug::view::page(s, t, n, room),
         Page::Project(id) => crate::project::view(s, t, id, room),
         Page::Projects => crate::project::overview(s, t, room),
+        Page::Today => crate::today::view(s, t, room),
         Page::One(id) => crate::plug::view::page(s, t, crate::plug::of_app(id).map_or(0, crate::plug::num), room),
     };
     col().key("app").instant_changes().grow(1.0).min_w(0.0).h_full().child(bar(s, t, page, narrow)).child(body)
@@ -454,9 +474,9 @@ fn bar(s: &App, t: Theme, page: Page, narrow: bool) -> El {
         return bar.children(crate::plug::view::bar(s, t, n));
     }
     let Page::One(id) = page else {
-        let name = match page { Page::Agents => "Agents", Page::Projects => "Projects", Page::Project(_) => "", _ => "Apps" };
-        let tools = if let Page::Project(id) = page { crate::project::tools(s, t, id) } else { None };
-        return bar.children(tools.map(|b| row().grow(1.0).justify_end().child(b))).child(row().px(if name.is_empty() { 0.0 } else { 6.0 }).child(text(name).font(theme::UI_HEAD).color(t.ink)));
+        let name = match page { Page::Agents => "Agents", Page::Projects => "Projects", Page::Today => "Today", Page::Project(_) => "", _ => "Apps" };
+        let tools = match page { Page::Project(id) => crate::project::tools(s, t, id), Page::Projects if s.projects().next().is_some() => Some(crate::project::new_button(s, t)), _ => None };
+        return bar.child(row().px(if name.is_empty() { 0.0 } else { 6.0 }).child(text(name).font(theme::UI_HEAD).color(t.ink))).children(tools.map(|b| row().grow(1.0).justify_end().child(b)));
     };
     let info = id.info();
     let name = if id == Id::Calendar { calendar::name_of(s) } else { info.name.to_owned() };
@@ -468,6 +488,7 @@ fn bar(s: &App, t: Theme, page: Page, narrow: bool) -> El {
     let views = s.page_folder().filter(|_| !t.phone && VIEWS.iter().any(|v| v.0 == id)).and_then(|f| views(s, t, f, s.pane.get() < 780.0));
     bar.child(row().key("bar-lead").grow(1.0).min_w(0.0).items_center().child(head(info.logo, name)).children(folder.map(|f| row().key("bar-folder").min_w(0.0).shrink().items_center().child(f))).children(views.map(|v| el().key("bar-views").ml(10.0).child(v))))
         .children(kit.and_then(|n| crate::plug::view::tail(s, t, n)))
+        .children(if id == Id::Calendar { kit.and_then(|n| calendar::button(s, t, n)) } else { None })
         .children(calendar::more(s, t))
         .children(if id == Id::Canvas { crate::beside::faces(s, t, narrow) } else { None })
         .children(if id == Id::Canvas { crate::remarks::button(s, t) } else { None })
@@ -541,7 +562,7 @@ pub(crate) fn folders_menu(s: &App, t: Theme, now: Option<u64>, f: impl Fn(&mut 
         let over = many.then(|| row().w_full().h(30.0).px(9.0).items_center().child(text(s.space_name(space).to_owned()).font(theme::UI_LABEL).color(t.soft)));
         let rows: Vec<El> = s.tree_in(space, true).into_iter().filter_map(|(id, depth)| {
             let f = s.folder(id)?;
-            Some(one(format!("wh{id:x}"), &icons::FOLDER, f.color.as_deref().and_then(hex), &f.name, depth, Some(id)))
+            Some(one(format!("wh{id:x}"), s.folder_icon(id), f.color.as_deref().and_then(hex), &f.name, depth, Some(id)))
         }).collect();
         over.filter(|_| !rows.is_empty()).into_iter().chain(rows)
     });
@@ -549,7 +570,7 @@ pub(crate) fn folders_menu(s: &App, t: Theme, now: Option<u64>, f: impl Fn(&mut 
     popup::list(t, "Folder").w(260.0)
         .child(one("wh-all".into(), &icons::LAYERS, None, "All folders", 0, None))
         .children((!rows.is_empty()).then(|| line(t)))
-        .child(col().key("wh-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+        .child(col().key("wh-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
 }
 
 /// What a folder can be seen as.

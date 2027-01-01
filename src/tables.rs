@@ -451,7 +451,7 @@ pub fn menu(s: &App, t: Theme) -> Option<El> {
         .child(add("t-before", &icons::COL_BEFORE, "Add column before", |d, now| d.add_col(false, now)))
         .child(add("t-after", &icons::COL_AFTER, "Add column after", |d, now| d.add_col(true, now)))
         .child(line(t))
-        .child(add("t-heads", if at.side { &icons::ROW_ABOVE } else { &icons::COL_BEFORE }, if at.side { "Headings on top" } else { "Headings on the left" }, |d, now| d.turn_heads(now)))
+        .child(add("t-heads", &icons::HEAD, if at.side { "Headings on top" } else { "Headings on the left" }, |d, now| d.turn_heads(now)))
         .child(line(t))
         .child(gone("t-row", "Remove row", "Row removed", |d, now| d.remove_row(now)))
         .child(gone("t-col", "Remove column", "Column removed", |d, now| d.remove_col(now)))

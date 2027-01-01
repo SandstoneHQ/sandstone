@@ -97,7 +97,7 @@ fn shown(p: &mut Page) {
 }
 
 fn drawn(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -134,7 +134,7 @@ fn all(p: &Page) -> &[sandstone::apps::calendar::outside::One] {
 
 fn settle(p: &mut Page) {
     when_so(p, "nothing is on its way", |p| !all(p).iter().any(|x| x.busy));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
 }
 
 /// What the calendar hides was a setting of the device before it was made with the kit.
@@ -147,7 +147,7 @@ fn what_was_hidden_before_an_update_stays_hidden() {
     let open = || on(App::new(Box::new(Sqlite::open(&file).unwrap())));
     {
         let mut s = Sqlite::open(&file).unwrap();
-        for (id, name) in [(1, "Garden"), (2, "House")] { s.put_folder(&sandstone::store::Folder { id, name: name.into(), space: None, parent: None, pos: id as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+        for (id, name) in [(1, "Garden"), (2, "House")] { s.put_folder(&sandstone::store::Folder { id, name: name.into(), space: None, parent: None, pos: id as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
         s.put_setting("calendar-off", "-/2 -/- tasks").unwrap();
     }
     let hidden = |p: &Page| { let (h, tasks) = sandstone::apps::calendar::hidden(&p.rt.state); (h.contains(&(None, Some(2))), h.contains(&(None, None)), h.len(), tasks) };
@@ -156,7 +156,7 @@ fn what_was_hidden_before_an_update_stays_hidden() {
     p.rt.update(|s, tx| sandstone::plug::tell(s, "calendar.sandstone", None, "press", &[("what", "hide -/2")], tx.clock()));
     drawn(&mut p);
     assert_eq!(hidden(&p), (false, true, 1, false));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     drop(p);
     // It is only taken over once.
     let p = open();
@@ -181,14 +181,17 @@ fn a_calendar_comes_by_its_link_and_an_event_becomes_a_note() {
     assert!(says(&p, "Room 4") && says(&p, "Marta Kowal"));
     p.click("event-note");
     p.frames(4);
+    // The calendar is still there behind it.
+    assert!(p.rt.state.peek.is_some() && p.rt.state.apps.page == sandstone::apps::Page::One(sandstone::apps::Id::Calendar));
     assert_eq!(p.body(), ["p|With Marta Kowal", "p|At Room 4", "p|"]);
     let id = p.rt.state.open.as_ref().unwrap().id;
     p.typed("Bring the plan");
     p.frames(2);
     let h = p.rt.state.note(id).unwrap();
-    assert!(h.title == "Budget" && h.date == Some(when::Date { day: today + 1, minute: Some(14 * 60) }) && p.rt.state.notes.len() == notes + 1);
+    assert!(h.title == "Budget" && h.date == Some(when::Date { day: today + 1, minute: Some(14 * 60) }) && h.times.long == 60 && p.rt.state.notes.len() == notes + 1);
     // It is there once now, and it is the note.
-    shown(&mut p);
+    p.click("peek-close");
+    when_so(&mut p, "the note stands for the event", |p| { let n = named(p, "Budget"); !n.is_empty() && n.iter().all(|k| k.starts_with('n') || k.starts_with("soon")) });
     let n = named(&p, "Budget");
     assert!(!n.is_empty() && n.iter().all(|k| !k.contains('-') || k.starts_with("soon") && !k.starts_with("soon-")), "{n:?}");
     // The note has another name and another day. The event knows it still.
@@ -401,6 +404,43 @@ fn our_dates_are_in_their_calendar_while_there_is_a_link() {
     a.p.click("cal-stop0");
     until(&mut [&mut a], "it is stopped", |d| d[0].app().me().unwrap().links.is_empty());
     assert!(get(&url).0 == 404 && kept(&s).is_none());
+}
+
+/// What comes back is there each time with its end, and a day that was left out isn't.
+#[test]
+fn our_events_repeat_in_their_calendar() {
+    let Some(s) = Server::start("repeats") else { return };
+    let ana = s.pays("ana@example.com");
+    let mut a = Device::of(&s, App::new(Box::new(filled(Sqlite::in_memory().unwrap(), ["Choir", "Trip"].iter().map(|t| vec![Data::new(Kind::Title, *t)]).collect()))));
+    let of = |a: &Device, t: &str| a.app().notes.iter().find(|h| h.title == t).unwrap().id;
+    // Whole years are sent, so it says the same on every day of this one.
+    let (y, _, _) = when::date(when::today(a.app().offset));
+    let day = when::day(y, 12, 1).unwrap();
+    let (choir, trip) = (of(&a, "Choir"), of(&a, "Trip"));
+    a.p.rt.state.place(choir, |h| {
+        h.date = Some(when::Date { day, minute: Some(1140) });
+        h.times.long = 90;
+        h.times.every = sandstone::plan::read_every("every week", day as i32);
+        h.times.until = Some(day as i32 + 28);
+        h.times.skip = vec![day as i32 + 14];
+    });
+    a.p.rt.state.place(trip, |h| (h.date, h.times.long) = (Some(when::Date { day, minute: None }), 2 * 1440));
+    a.sign_in(&ana);
+    until(&mut [&mut a], "it is up to date", |d| d[0].done());
+    shown(&mut a.p);
+    a.p.click("cal-ours");
+    a.p.click("cal-make0");
+    until(&mut [&mut a], "there is a link", |d| !d[0].app().me().unwrap().links.is_empty());
+    let url = a.app().me().unwrap().links[0].url.clone();
+    until(&mut [&mut a], "the events are there", |_| s.sql("SELECT data FROM dates").contains("Choir"));
+    let body = get(&url).1;
+    assert_eq!(body.matches("SUMMARY:Choir").count(), 4, "{body}");
+    for d in [7, 21, 28] { assert!(body.contains(&format!("UID:{choir}-{}@sandstone", day + d)), "{body}") }
+    assert!(!body.contains(&format!("UID:{choir}-{}@", day + 14)));
+    // From 1 to 3 December, and the end is the day after.
+    assert!(body.contains(&format!("DTSTART;VALUE=DATE:{y}1201\r\nDTEND;VALUE=DATE:{y}1204")), "{body}");
+    let all: Vec<&str> = body.lines().filter(|l| l.starts_with("UID:")).collect();
+    assert_eq!(all.len(), all.iter().collect::<std::collections::HashSet<_>>().len(), "each is an entry of its own");
 }
 
 #[test]

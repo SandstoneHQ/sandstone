@@ -100,6 +100,12 @@ pub static NOTES: Icon = Icon {
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></g>"##,
 };
 
+pub static TEMPLATE: Icon = Icon {
+    name: "template",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="7" x="3" y="3" rx="1"/><rect width="9" height="7" x="3" y="14" rx="1"/><rect width="5" height="7" x="16" y="14" rx="1"/></g>"##,
+};
+
 pub static FOLDER: Icon = Icon {
     name: "folder",
     view: 24.0,
@@ -615,4 +621,10 @@ pub static POINTER: Icon = Icon {
     name: "pointer",
     view: 24.0,
     body: r##"<path fill="currentColor" d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z"/>"##,
+};
+
+pub static FOLDER_LOCK: Icon = Icon {
+    name: "folder-lock",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="5" x="14" y="17" rx="1"/><path d="M10 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v2.5"/><path d="M20 17v-2a2 2 0 1 0-4 0v2"/></g>"##,
 };

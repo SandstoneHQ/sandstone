@@ -49,6 +49,37 @@ fn a_shorthand_can_be_taken_back() {
     assert_eq!(p.body(), ["p|# "]);
 }
 
+/// As in Markdown, and only when both signs belong to the words between them.
+#[test]
+fn signs_around_words_make_them_bold() {
+    let of = |typed: &str| {
+        let mut p = page(vec![text("")], 1);
+        p.typed(typed);
+        (p.body().join(" "), marks(&p, 1))
+    };
+    let high = Mark::Color(sandstone::doc::HIGHLIGHT.into());
+    assert_eq!(of("a **bold** b"), ("p|a bold b".into(), vec![(2, 6, Mark::Bold)]));
+    assert_eq!(of("*šta* b"), ("p|šta b".into(), vec![(0, 4, Mark::Italic)]));
+    assert_eq!(of("(_so_)"), ("p|(so)".into(), vec![(1, 3, Mark::Italic)]));
+    assert_eq!(of("~~old~~ new"), ("p|old new".into(), vec![(0, 3, Mark::Strike)]));
+    assert_eq!(of("==here== b"), ("p|here b".into(), vec![(0, 4, high)]));
+    assert_eq!(of("run `ls -a` now"), ("p|run ls -a now".into(), vec![(4, 9, Mark::Code)]));
+    for same in ["2 * 3 * 4", "5*3*2", "one_two_", "a ** b **", "****", "a == b == c", "https://a.example/_b_/", "**not yet*", "__init__", "- "] {
+        let (words, on) = of(&format!("x {same} y"));
+        assert_eq!((words, on), (format!("p|x {same} y"), Vec::new()));
+    }
+    // In code they are code.
+    let mut p = page(vec![text("")], 1);
+    p.typed("```**a** `b`");
+    assert!(p.body()[0].ends_with("**a** `b`") && marks(&p, 1).is_empty());
+    // Taken back, they are there as they were typed, and stay.
+    let mut p = page(vec![text("")], 1);
+    p.typed("**bold**").ctrl('z');
+    assert_eq!((p.body(), marks(&p, 1)), (vec!["p|**bold**".to_owned()], Vec::new()));
+    p.typed(" and");
+    assert_eq!((p.body(), marks(&p, 1)), (vec!["p|**bold** and".to_owned()], Vec::new()));
+}
+
 #[test]
 fn return_splits_and_backspace_joins() {
     let mut p = page(vec![text("Hello world")], 1);
@@ -346,6 +377,28 @@ fn plain_text_pastes_as_lines_with_their_markdown() {
     p.rt.paste("intro\n\n# Head\n- a\n  - b\n1. n\n- [x] t\n```\nlet x;\n```\n");
     p.frames(1);
     assert_eq!(p.body(), ["p|intro", "h2|Head", "ul0|a", "ul1|b", "ol0|n", "done0|t", "code|let x;"]);
+}
+
+/// What an agent answers is copied as Markdown, and the stars were left in the note.
+#[test]
+fn pasted_markdown_is_read_inside_of_lines_too() {
+    let link = |to: &str| Mark::Link(to.into());
+    let of = |words: &str| { let mut p = page(vec![text("")], 1); p.rt.paste(words); p.frames(1); p };
+    let p = of("## The *plan*\n- **First:** do `a_b * c` and [look](https://a.example/b_c_(d))\n- 2 * 3 * 4, one_two_three, <name>, C:\\dir\\_x\n\n| **Name** | Cost |\n|---|---|\n| ~~Old~~ | 3 |");
+    assert_eq!(p.body()[..3], ["h2|The plan", "ul0|First: do a_b * c and look", "ul0|2 * 3 * 4, one_two_three, <name>, C:\\dir\\_x"]);
+    assert_eq!(marks(&p, 1), [(4, 8, Mark::Italic)]);
+    assert_eq!(marks(&p, 2), [(0, 6, Mark::Bold), (10, 17, Mark::Code), (22, 26, link("https://a.example/b_c_(d)"))]);
+    assert!(marks(&p, 3).is_empty());
+    let b = p.rt.state.doc.blocks();
+    assert_eq!(b[4..].iter().take(4).map(|b| b.edit.text.to_string()).collect::<Vec<_>>(), ["Name", "Cost", "Old", "3"]);
+    // One line, into a sentence. And a picture or a place that isn't on the web is left alone.
+    assert_eq!(of("so **very** good").body(), ["p|so very good"]);
+    for same in ["![a](https://a.example/b.png)", "[a](b.md)", "[a](javascript:b)", "def f(*args, **kwargs):"] { assert_eq!(of(same).body(), [format!("p|{same}")]) }
+    // Without formatting, every sign is there.
+    let mut p = page(vec![text("")], 1);
+    assert_eq!(sandstone::clip::from_plain("so **very** good")[0].text, "so **very** good");
+    p.typed("[look](https://a.example/b) b");
+    assert_eq!((p.body(), marks(&p, 1)), (vec!["p|look b".to_owned()], vec![(0, 4, link("https://a.example/b"))]));
 }
 
 #[test]

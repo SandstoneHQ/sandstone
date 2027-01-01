@@ -151,19 +151,25 @@ fn is_name(s: &str) -> bool {
     (1..=4).contains(&all.len()) && all.iter().all(|w| w.starts_with(char::is_uppercase) && !w.contains(|c: char| c.is_ascii_digit()))
 }
 
-/// Who `@` and these letters can stand for. A task can be for those in the space, and everything can name one with a card.
+/// Who `@` and these letters can stand for: first those who can open the note, who are told, then those with a card, and somebody new last.
 pub fn find(s: &App, typed: &str, task: bool) -> Found {
-    let (terms, typed) = (words::terms(typed), typed.trim());
+    let (terms, raw, typed) = (words::terms(typed), typed, typed.trim());
     let same = words::fold(typed);
     let open = s.open.as_ref();
     let mut team: Vec<i64> = Vec::new();
     let mut exact = false;
-    if task && let Some(h) = open {
-        for (id, name) in s.names(Some(h.id), h.space) {
+    if let Some(h) = open {
+        let all = s.names(Some(h.id), h.space);
+        exact = all.iter().any(|(id, name)| (task || !s.is_me(*id)) && words::fold(name) == same);
+        if task {
             // "@me" is for whoever writes it, and is offered by their name.
-            exact |= words::fold(&name) == same;
-            let hit = terms.iter().all(|t| !words::find(&name, std::slice::from_ref(t)).is_empty());
-            if hit && !team.contains(&id) { team.push(id) }
+            for (id, name) in all {
+                let hit = terms.iter().all(|t| !words::find(&name, std::slice::from_ref(t)).is_empty());
+                if hit && !team.contains(&id) { team.push(id) }
+            }
+        } else {
+            // Nobody has to be told what they write themselves.
+            team = crate::mention::hits(s, &all, raw);
         }
     }
     let space = open.and_then(|h| h.space);
@@ -171,13 +177,13 @@ pub fn find(s: &App, typed: &str, task: bool) -> Found {
         .map(|h| (words::fold(h.title.trim()) == same, h.space == space, words::score(&h.title, &terms), h)).collect();
     hits.sort_by_key(|h| std::cmp::Reverse((h.0, h.1, h.2)));
     // The name is whole, and what stands beside the task says so.
-    if exact && hits.is_empty() {
-        return Found { at: true, ..Found::default() };
+    if task && exact && hits.is_empty() {
+        return Found { at: true, task, ..Found::default() };
     }
     let new = (is_name(typed) && !exact && !hits.iter().any(|h| h.0)).then(|| typed.to_owned());
     team.truncate(MOST);
     let left = MOST - team.len();
-    Found { notes: hits.into_iter().take(left).map(|h| h.3.id).collect(), new, team, at: true }
+    Found { notes: hits.into_iter().take(left).map(|h| h.3.id).collect(), new, team, at: true, task }
 }
 
 /// Where somebody new goes: into the space of the open note, and not into its folder, because a guest may see that.
@@ -221,7 +227,7 @@ pub fn add(s: &mut App, tx: &mut Tx) {
 pub(crate) fn add_at(s: &mut App, at: crate::apps::Place, tx: &mut Tx) {
     begin(s);
     s.note_at(at, |h| h.card = Some(Box::default()), tx);
-    if at.1.is_none() {
+    if at.1.is_none() && s.notes_page() {
         // The Inbox doesn't show it.
         s.look_in(Scope::All);
     }
@@ -369,7 +375,7 @@ pub fn collected(s: &App, t: Theme) -> Option<El> {
             let first = last.replace(h.id) != Some(h.id);
             line(s, t, h, n, first)
         }).collect::<Vec<_>>();
-        out = out.child(part("Where they come up")).child(col().w_full().children(rows));
+        out = out.child(part("Notes that mention them")).child(col().w_full().children(rows));
     }
     Some(out)
 }
@@ -399,15 +405,15 @@ pub(crate) fn face(h: &Head, size: f32) -> El {
 pub fn rows(s: &App, t: Theme, h: &Head, at: &At) -> Vec<El> {
     let (id, at) = (h.id, at.clone());
     if h.card.is_none() {
-        return vec![act("m-person", &icons::USER, "Make it a person", t, move |s, tx| turn(s, id, true, tx))];
+        return vec![act("m-person", &icons::USER, "Turn into a person", t, move |s, tx| turn(s, id, true, tx))];
     }
     let edit_at = at.clone();
     let mut out = vec![
         act("m-card", &icons::USER, "Phone, email and what they do", t, move |s, tx| edit(s, id, edit_at.clone(), tx)),
-        act("m-no-person", &icons::NOTES, "Make it only a note", t, move |s, tx| turn(s, id, false, tx)),
+        act("m-no-person", &icons::NOTES, "Turn into a plain note", t, move |s, tx| turn(s, id, false, tx)),
     ];
     if s.may_edit(h) {
-        out.push(act("m-forget-them", &icons::X, "Forget them everywhere", t, move |s, tx| ask_forget(s, id, at.clone(), tx)));
+        out.push(act("m-forget-them", &icons::X, "Delete them everywhere", t, move |s, tx| ask_forget(s, id, at.clone(), tx)));
     }
     out
 }
@@ -424,7 +430,7 @@ pub struct Going {
 pub(crate) fn ask_forget(s: &mut App, id: u64, at: At, tx: &mut Tx) {
     s.save_now();
     let hand = s.saver.hand();
-    let Ok(ids) = hand.with(move |s| s.mentions(id)) else { return s.say("Where they come up could not be read", None, tx) };
+    let Ok(ids) = hand.with(move |s| s.mentions(id)) else { return s.say("The notes that mention them could not be read", None, tx) };
     let mut g = Going::default();
     for n in ids {
         let Some(h) = s.note(n) else { continue };
@@ -474,25 +480,25 @@ pub fn forget(s: &mut App, tx: &mut Tx) {
     s.delete_for_good(Some(id), tx);
     // It was asked for by name, so there is no way back that keeps them a little longer.
     s.forget_going();
-    s.say(format!("{name} is forgotten"), None, tx);
+    s.say(format!("{name} is deleted"), None, tx);
 }
 
 pub fn forget_menu(s: &App, t: Theme, id: u64, g: &Going) -> Option<El> {
     let name = title(s.note(id)?).to_owned();
     let n = g.rows.len();
     let first = match n {
-        0 => "Their page is deleted for good. No other note links to them.".to_owned(),
-        1 => "Their page is deleted for good, and the one note that links to them says \u{201c}somebody\u{201d} instead.".to_owned(),
-        n => format!("Their page is deleted for good, and the {n} notes that link to them say \u{201c}somebody\u{201d} instead."),
+        0 => "Their page is deleted forever. No other note links to them.".to_owned(),
+        1 => "Their page is deleted forever, and the one note that links to them says \u{201c}somebody\u{201d} instead.".to_owned(),
+        n => format!("Their page is deleted forever, and the {n} notes that link to them say \u{201c}somebody\u{201d} instead."),
     };
     let rest = if n > 0 { "This can\u{2019}t be undone. A name that was only typed stays, and older versions of those notes still have it." } else { "This can\u{2019}t be undone. A name that was only typed stays." };
     let locked = (g.locked > 0).then(|| format!("{} can\u{2019}t be changed by you and will still name them.", if g.locked == 1 { "One more note".to_owned() } else { format!("{} more notes", g.locked) }));
     let say = |w: String| text(w).font(theme::UI).color(t.soft).w_full().wrap();
-    Some(sheet(t).w(320.0).px(16.0).py(16.0).gap(8.0).role("dialog").label(format!("Forget {name}"))
-        .child(text(format!("Forget {name}?")).font(theme::UI_PART_SMALL).color(t.ink).w_full().wrap())
+    Some(sheet(t).w(320.0).px(16.0).py(16.0).gap(8.0).role("dialog").label(format!("Delete {name} everywhere"))
+        .child(text(format!("Delete {name} everywhere?")).font(theme::UI_PART_SMALL).color(t.ink).w_full().wrap())
         .child(say(first)).children(locked.map(say)).child(say(rest.to_owned()))
-        .child(row().w_full().pt(8.0).gap(8.0).justify_end().child(ui::plain(t, "forget-no", "Keep").on_press(popup::close))
-            .child(ui::primary(t, "forget-yes", "Forget").fill(t.red).hover_fill(t.red.alpha(0.88)).label(format!("Forget {name}")).on_press(forget))))
+        .child(row().w_full().pt(8.0).gap(8.0).justify_end().child(ui::plain(t, "forget-no", "Cancel").on_press(popup::close))
+            .child(ui::primary(t, "forget-yes", "Delete").fill(t.red).hover_fill(t.red.alpha(0.88)).label(format!("Delete {name} everywhere")).on_press(forget))))
 }
 
 // Contacts from a file.
@@ -594,10 +600,10 @@ pub fn contacts(s: &App, w: &Contacts, t: Theme, win: (f32, f32)) -> El {
         });
     let go = ui::primary(t, "take-contacts", &match n { 0 => "Add".to_owned(), 1 => "Add 1 person".to_owned(), n => format!("Add {n} people") }).h(t.tall(36.0));
     let page = col().w_full().h_full().px(if t.phone { 20.0 } else { 26.0 }).pt(24.0).pb(20.0).gap(8.0)
-        .child(text("Who should come along?").font(theme::UI_PAGE).color(t.ink).w_full().pr(40.0).wrap())
+        .child(text("Who do you want to add?").font(theme::UI_PAGE).color(t.ink).w_full().pr(40.0).wrap())
         .child(text("Only those you tick are added. The rest of the file isn\u{2019}t kept.").font(theme::UI).color(t.soft).w_full().wrap())
         .child(el().w_full().pt(8.0).child(ui::boxed(t, Some(&icons::SEARCH), w.find.focused, field)))
-        .child(if len == 0 { col().w_full().grow(1.0).pt(20.0).child(ui::small(t, "Nobody like that")) } else { ui::scroll("contacts-scroll", list) })
+        .child(if len == 0 { col().w_full().grow(1.0).pt(20.0).child(ui::small(t, format!("Nobody in the file matches \u{201c}{}\u{201d}", w.find.text.trim())).truncate()) } else { ui::scroll("contacts-scroll", list) })
         .child(row().w_full().pt(8.0).items_center().child(ui::small(t, format!("{} in the file", w.all.len())).grow(1.0)).child(if n > 0 { go.on_press(take) } else { go.opacity(0.5) }));
     ui::window(t, win, (480.0, 620.0), true, "Add people from a file", page)
 }

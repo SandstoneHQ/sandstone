@@ -5,6 +5,18 @@ use rune::{Align, Color, Cursor, El, Icon, TextEdit, Transition, Tx, col, el, ic
 use crate::app::App;
 use crate::theme::{self, Theme};
 
+/// For a list inside a window, the sidebar or a menu. Where there is more of it, its edge is soft, so that a row that is half in sight
+/// doesn't look broken off.
+pub trait SoftEdge {
+    fn soft_edge(self) -> Self;
+}
+
+impl SoftEdge for El {
+    fn soft_edge(self) -> El {
+        self.scroll_edge_fade(24.0).scroll_margin(20.0)
+    }
+}
+
 /// Buttons side by side, of which one is pressed: its key, its name, whether it is on, and what it does.
 pub fn seg<const N: usize>(t: Theme, label: &str, all: [(&'static str, &'static str, bool, fn(&mut App, &mut Tx)); N]) -> El {
     sides(t, label).children(all.into_iter().map(|(key, name, on, f)| side(t, key, name, on, f)))
@@ -40,7 +52,7 @@ pub fn knob(t: Theme, on: bool) -> El {
     el().size(34.0, 20.0).radius(10.0).fill(if on { t.ink } else { t.line }).child(knob)
 }
 
-fn button(t: Theme, key: impl Into<String>, name: &str) -> El {
+pub fn button(t: Theme, key: impl Into<String>, name: &str) -> El {
     row().key(key.into()).h(t.tall(32.0)).px(if t.phone { 16.0 } else { 12.0 }).gap(8.0).radius(if t.phone { 10.0 } else { 8.0 }).center().role("button").label(name.to_owned()).focusable(true).focus_ring(2.0, 1.0, t.ink)
 }
 
@@ -56,6 +68,14 @@ pub fn outline(t: Theme, key: impl Into<String>, name: &str) -> El {
 pub fn outline_with(t: Theme, key: impl Into<String>, i: &'static Icon, name: &str) -> El {
     button(t, key, name).border(1.0, t.line).hover_fill(t.wash).child(icon(i, 16.0).color(t.ink))
         .child(text(name.to_owned()).font(theme::UI_ON).color(t.ink))
+}
+
+/// Something that an empty page can begin with, and a few words about it. All of the line takes the press.
+pub fn first(t: Theme, key: &'static str, i: &'static Icon, name: &'static str, about: &'static str) -> El {
+    row().key(key).w_full().px(12.0).py(if t.phone { 12.0 } else { 10.0 }).gap(14.0).items_center().radius(10.0).hover_fill(t.wash).press_fill(t.chosen).cursor(Cursor::Pointer)
+        .role("button").label(name).focusable(true).focus_ring(2.0, 0.0, t.ink)
+        .child(icon(i, 20.0).color(t.soft).shrink_by(0.0))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(name).font(theme::UI_ON).color(t.ink)).child(text(about).font(theme::UI).color(t.soft).w_full().wrap()))
 }
 
 pub fn plain(t: Theme, key: impl Into<String>, name: &str) -> El {
@@ -96,16 +116,16 @@ pub fn label(t: Theme, s: impl Into<String>) -> El {
     text(s.into()).font(theme::UI_LABEL).color(t.soft)
 }
 
-/// A window over the app. Pressing beside it, or Escape, closes it.
+/// A window over the app, with a button to close it in the corner. Pressing beside it, or Escape, closes it too.
 pub fn window(t: Theme, win: (f32, f32), size: (f32, f32), shade: bool, name: &str, body: El) -> El {
     let edge = if t.phone { 24.0 } else { 40.0 };
     let (at, free) = t.room.free(win);
     let w = size.0.min(free.0 - edge);
     let least = below_lights(t, win, w);
     let h = size.1.min(free.1 - edge.max(least + 20.0));
-    // Beside it is too little to press on a phone.
-    let close = t.phone.then(|| el().absolute(w - 48.0, 5.0).child(crate::list::tool("window-close", &crate::icons::X, "Close", t).on_press(crate::over::close)));
-    let body = if t.phone { el().child(body.w(w).h(h)).children(close) } else { body };
+    let at_x = if t.phone { (w - 48.0, 5.0) } else { (w - 46.0, 14.0) };
+    let close = el().absolute(at_x.0, at_x.1).child(crate::list::tool("window-close", &crate::icons::X, "Close", t).help_keys(["Esc"]).on_press(crate::over::close));
+    let body = el().child(body.w(w).h(h)).child(close);
     shaded(t, win, shade).child(sheet(t, body.w(w).h(h), name).absolute((at.0 + (free.0 - w) / 2.0).floor(), (at.1 + (free.1 - h) / 2.0).floor().max(least)))
 }
 
@@ -132,10 +152,20 @@ fn below_lights(t: Theme, win: (f32, f32), w: f32) -> f32 {
 
 /// The same, as tall as what is in it. It scrolls when there is no room for that, and has a button to close it.
 pub fn window_around(t: Theme, win: (f32, f32), w: f32, name: &str, page: El) -> El {
+    window_with(t, win, w, name, page, None)
+}
+
+/// The same, with something under the page that never scrolls away: the button that does what the window is for.
+pub fn window_with(t: Theme, win: (f32, f32), w: f32, name: &str, page: El, end: Option<El>) -> El {
     let free = t.room.free(win).1;
     let w = w.min(free.0 - if t.phone { 24.0 } else { 40.0 });
     let least = below_lights(t, win, w);
-    let body = col().key("window-scroll").w_full().max_h(free.1 - if t.phone { 26.0 } else { 42.0f32.max(least + 22.0) }).scroll(rune::ScrollSpec { stick_bottom: false }).child(page);
+    let most = free.1 - if t.phone { 26.0 } else { 42.0f32.max(least + 22.0) };
+    let scrolls = col().key("window-scroll").w_full().scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(page);
+    let body = match end {
+        None => scrolls.max_h(most),
+        Some(e) => col().w_full().max_h(most).child(scrolls.shrink().min_h(0.0)).child(e.shrink_by(0.0)),
+    };
     let close = el().absolute(if t.phone { w - 50.0 } else { w - 46.0 }, if t.phone { 6.0 } else { 14.0 }).child(crate::list::tool("window-close", &crate::icons::X, "Close", t).on_press(crate::over::close));
     shaded(t, win, true).pt(t.room.top + least).pr(t.room.right).pb(t.room.bottom).pl(t.room.left).center().child(sheet(t, col().w(w).child(body).child(close), name))
 }
@@ -172,5 +202,5 @@ pub fn hair(t: Theme) -> El {
 }
 
 pub fn scroll(key: &'static str, body: El) -> El {
-    col().key(key).w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(body)
+    col().key(key).w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(body)
 }

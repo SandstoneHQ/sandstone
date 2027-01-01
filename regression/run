@@ -4,6 +4,7 @@
   regression/run              everything
   regression/run LIB WIN-03   only scenarios whose code starts with one of these
   regression/run --changed    only what the files changed since the last commit can break, for a quick look while working
+  regression/run --sync       all of syncing, sharing and encryption, the server's own tests too, for whenever that code changes
   regression/run --release    everything, then the tests again at five hours of the day, before a new version goes out
   regression/run --windows  only the scenes in a real window, with SANDSTONE_BIN=… for a packed program
   regression/run --list       checks that the list and the tests agree, and runs nothing
@@ -28,20 +29,23 @@ ROW = re.compile(r"^\| ([A-Z]+-\d+) \| (.+?) \| (.+?) \| (.+?) \| (.+?) \|$")
 # What else to play when a file changes. A file that isn't here plays everything.
 GROUPS = {
     "vim motion": "VIM KEY WRITE", "seek": "FIND VIM", "way": "WAY KEY PH PROJ", "find words": "FIND", "tags when": "TAG FIND", "links": "LINK FIND",
-    "pictures": "PIC FILE VIM", "files see read office old rtf xml pages": "FILE PIC BRING", "tables": "TABLE VIM MOVE", "code": "FORMAT WRITE", "carry": "MOVE", "past": "PAST",
-    "web": "READ", "trash": "TRASH LIB", "spaces shelf sections side": "SPACE FOLD SEC LIB", "quick": "QUICK", "update": "UPD", "edges": "EDGE",
-    "themes theme looks": "LOOK DRAW", "shortcuts keys walk": "KEY VIM", "drag tray fingers": "FOLD MOVE LIB PH TASK", "plan planned plans": "TASK KAN AG OUT SY PH REM", "remind reminders later kotlin": "REM TASK", "starter starters": "NEXT", "project projects": "PROJ", "who vcf": "WHO LINK TASK", "bring html md evernote apple zip view export": "BRING OUT HELLO",
-    "ics outside ours connect calendars": "CAL SAVE",
+    "peek": "POP WAY", "pictures": "PIC FILE VIM", "files see read office old rtf xml pages": "FILE PIC BRING", "tables": "TABLE VIM MOVE", "code": "FORMAT WRITE", "carry": "MOVE", "past": "PAST",
+    "web": "READ", "trash back undo": "TRASH LIB", "spaces shelf sections side": "SPACE FOLD SEC LIB", "quick": "QUICK", "update": "UPD", "edges": "EDGE",
+    "themes theme looks": "LOOK DRAW", "shortcuts keys walk": "KEY VIM", "drag tray fingers": "FOLD MOVE LIB PH TASK", "plan planned plans": "TASK KAN AG OUT SY PH REM", "remind reminders later kotlin": "REM TASK", "starter starters": "NEXT", "project projects": "PROJ", "template templates": "TPL NEXT PROJ", "who vcf": "WHO LINK TASK", "bring html md evernote apple zip view export": "BRING OUT HELLO",
+    "ics outside ours connect calendars event events": "CAL SAVE", "times": "CAL REM OUT BRING AG SY",
     "mod shop kanban calendar tasks table stage inset": "APP KAN CAL TASK ROWS CV NB",
     "agents acts mcp ops setup wire write": "AG FAR", "client far key elsewhere": "FAR AG",
     "canvas hand route shapes thing words view": "CV NB APP",
-    "sync book line http shape server": "SY SH NEW ARR FAR",
-    "account share people public": "SH SY SPACE", "given": "TAG KAN AG SH", "news": "NEW CM SY", "locks beside": "SH LIB CV",
+    "sync book line http shape server syncing arriving collide matrix backs": "SY SH NEW ARR FAR LOCK", "lock safe sealed attack thief later frozen words keys": "LOCK SY SH FAR",
+    "account share people public emails company private": "SH SY SPACE EMAIL BILL MEM PRIV", "given": "TAG KAN AG SH", "today": "DAY TASK CAL NEW", "news": "NEW CM SY", "locks beside": "SH LIB CV",
     "remarks": "CM SH FORMAT", "dashboards": "DASH", "plugins": "PLUG", "count counting": "COUNT", "tell telling": "TELL", "brands": "BRING", "phone": "PH LIB APP",
 }
 
+# What `--sync` plays.
+SYNC = "SY SH LOCK FAR NEW ARR CM EMAIL BILL MEM PRIV".split()
+
 # Whole folders, before the names of files are looked at.
-FOLDERS = {"src/dash/": "DASH", "src/pieces/": "DASH PLUG", "src/plug/": "PLUG", "kit/": "PLUG"}
+FOLDERS = {"src/sync/keys.rs": "LOCK SY SH FAR", "src/sync/words.rs": "LOCK SY SH FAR", "tests/data/before/": "LOCK", "tests/data/messy/": "LOCK", "tests/data/sealed/": "LOCK", "src/dash/": "DASH", "src/pieces/": "DASH PLUG", "src/plug/": "PLUG", "kit/": "PLUG"}
 
 
 def alive(pid):
@@ -56,13 +60,14 @@ def alive(pid):
 
 def tidy():
     """One folder for everything temporary, gone at the end. /tmp is often memory, so what a killed run left goes too."""
+    # The path of a socket has to stay under 108 letters, and what is in here adds to it.
     top = Path(tempfile.gettempdir())
+    if len(str(top)) > 20: top = Path("/tmp")
     for d in top.glob("sandstone-[0-9]*"):
         pid = d.name.rsplit("-", 1)[1]
         if pid.isdigit() and not alive(int(pid)):
             shutil.rmtree(d, ignore_errors=True)
     mine = top / f"sandstone-{os.getpid()}"
-    # A short name, because the path of a socket has to stay under 108 letters.
     mine.mkdir()
     atexit.register(shutil.rmtree, mine, True)
     os.environ["TMPDIR"] = tempfile.tempdir = str(mine)
@@ -97,14 +102,34 @@ def in_order(program):
 
 
 def run_tests(name, program, only):
-    r = subprocess.run([program, "--test-threads", "4", *(["--exact", *only] if only else [])], capture_output=True, text=True,
-                       cwd=APP, env=os.environ | {"RUST_BACKTRACE": "0"})
-    got = {}
-    for m in re.finditer(r"^test (\S+)(?: - .*)? \.\.\. (ok|FAILED|ignored)", r.stdout, re.M):
+    out, late = "", False
+    try:
+        out = subprocess.run([program, "--test-threads", "4", *(["--exact", *only] if only else [])], capture_output=True, text=True,
+                             cwd=APP, env=os.environ | {"RUST_BACKTRACE": "0"}, timeout=PATIENCE).stdout
+    except subprocess.TimeoutExpired as e:
+        out, late = (e.stdout or b"").decode(errors="replace"), True
+    # What stands still is said and gets its second try like everything else, instead of holding up all others for ever.
+    got = {f"{name}::{t}": f"It wasn't done after {PATIENCE} s" for t in only or in_order(program)} if late else {}
+    for m in re.finditer(r"^test (\S+)(?: - .*)? \.\.\. (ok|FAILED|ignored)", out, re.M):
         got[f"{name}::{m[1]}"] = "" if m[2] == "ok" else "failed"
-    for m in re.finditer(r"^---- (\S+) stdout ----\n(.*?)(?=^---- |^failures:|\Z)", r.stdout, re.M | re.S):
+    for m in re.finditer(r"^---- (\S+) stdout ----\n(.*?)(?=^---- |^failures:|\Z)", out, re.M | re.S):
         got[f"{name}::{m[1]}"] = m[2].strip()
     return got
+
+
+# Each of its tests draws all screens in eight threads, and every screen starts its plugins. In one process they wait for
+# each other over its memory: five minutes, and in processes of their own a minute and a half.
+APART = {"whole"}
+
+# Seconds for one program. The slowest needs less than half of it on a busy computer.
+PATIENCE = int(os.environ.get("PATIENCE_RUN", 600))
+
+
+def calls(name, program, only):
+    """What `run_tests` is called with, so that nothing slow waits for something else that is slow."""
+    if name not in APART:
+        return [(name, program, only)]
+    return [(name, program, [t]) for t in only or in_order(program)]
 
 
 def play(name):
@@ -127,10 +152,27 @@ def play(name):
             shutil.rmtree(w.dir, ignore_errors=True)
 
 
+def server():
+    """The server's own tests. SANDSTONE_SERVER_CODE is another folder than the one beside the app."""
+    at = Path(os.environ.get("SANDSTONE_SERVER_CODE") or APP.parent / "server").expanduser()
+    if not at.exists():
+        print("The server's own tests were not played, because its code isn't here.")
+        return 0
+    r = subprocess.run(["go", "test", "-count=1", "./..."], cwd=at, capture_output=True, text=True)
+    print(f"The server's own tests in {at}: " + ("all pass" if r.returncode == 0 else "FAILED\n" + "\n".join(l for l in r.stdout.splitlines() if "no test files" not in l)[:4000]))
+    return int(r.returncode != 0)
+
+
 def main():
     began, args = time.monotonic(), sys.argv[1:]
-    only_list, changed, release, windows = ("--" + x in args for x in ("list", "changed", "release", "windows"))
+    only_list, changed, release, windows, sync = ("--" + x in args for x in ("list", "changed", "release", "windows", "sync"))
     args = [a for a in args if not a.startswith("--")]
+    if sync:
+        args += SYNC
+    # Everything two people can do at the same time is over 2,000 cases, so each day has another part of them, and a release has all.
+    parts = 1 if release else 8 if sync else 24
+    os.environ.setdefault("PARTS", str(parts))
+    os.environ.setdefault("PART", str(time.localtime().tm_yday % parts))
     listed = scenarios()
     programs = build()
     tests = {f"{n}::{t}" for n, p in programs.items() for t in in_order(p)}
@@ -161,9 +203,11 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     got = {}
     # Windows mostly wait, so there are more of them than would fit if they worked.
-    with ThreadPoolExecutor(max(4, min(8, (os.cpu_count() or 4) // 2))) as pool:
-        jobs = [pool.submit(run_tests, n, p, [t.split("::", 1)[1] for t in want if t.startswith(n + "::")] if args else [])
-                for n, p in programs.items() if any(t.startswith(n + "::") for t in want)]
+    # The heavy ones have a queue of their own. More than three at once leave the windows without a turn.
+    with ThreadPoolExecutor(max(4, min(8, (os.cpu_count() or 4) // 2))) as pool, ThreadPoolExecutor(3) as heavy:
+        jobs = [(heavy if n in APART else pool).submit(run_tests, *part) for n, p in programs.items()
+                if any(t.startswith(n + "::") for t in want)
+                for part in calls(n, p, [t.split("::", 1)[1] for t in want if t.startswith(n + "::")] if args else [])]
         jobs += [pool.submit(play, t.split("::", 1)[1]) for t in sorted(want) if t.startswith("window::")]
         for j in jobs:
             got |= j.result()
@@ -172,9 +216,17 @@ def main():
     once = sorted(t for t in want if got.get(t))
     for t in once[:15]:
         group, test = t.split("::", 1)
-        print(f"Once more, with {os.getloadavg()[0]:.0f} programs busy on {os.cpu_count()} cores: {t}\n    " + (got[t].splitlines() or [""])[0][:200])
+        # All of it is kept, because the second try writes over it, and what went wrong once is worth knowing.
+        kept = OUT / "first-tries" / (t.replace("::", ".") + ".txt")
+        kept.parent.mkdir(exist_ok=True)
+        kept.write_text(got[t])
+        lines = got[t].splitlines() or [""]
+        at = next((i for i, l in enumerate(lines) if "panicked at" in l), 0)
+        print(f"Once more, with {os.getloadavg()[0]:.0f} programs busy on {os.cpu_count()} cores: {t}\n    " + "\n    ".join(l[:300] for l in lines[at:at + 4]) + f"\n    All of it is in {kept}")
         got |= play(test) if group == "window" else run_tests(group, programs[group], [test])
     failed = 0
+    if sync:
+        failed += server()
     for code, (name, by) in picked.items():
         bad = [(t, got.get(t, "didn't run")) for t in by if got.get(t, "didn't run")]
         failed += bool(bad)
@@ -190,7 +242,7 @@ def main():
             os.environ["TZ"] = zone
             time.tzset()
             with ThreadPoolExecutor(4) as pool:
-                bad = [f"{t}: {why}" for r in pool.map(lambda x: run_tests(*x, []), programs.items()) for t, why in r.items() if why]
+                bad = [f"{t}: {why}" for r in pool.map(lambda x: run_tests(*x), [y for n, p in programs.items() for y in calls(n, p, [])]) for t, why in r.items() if why]
             late += bool(bad)
             print(f"At {time.strftime('%H:%M')}: " + ("\n  ".join(["FAILED", *bad]) if bad else "all pass"))
     print(f"{len(picked) - failed} of {len(picked)} scenarios passed in {time.monotonic() - began:.0f} s. Pictures: {OUT}")

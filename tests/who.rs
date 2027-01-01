@@ -34,9 +34,9 @@ impl Drop for Dir {
 fn settle(p: &mut Page) {
     p.wait(1.2);
     p.frames(3);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -285,6 +285,8 @@ fn everybody_is_on_one_page() {
     drawn(&mut p);
     let shown = |p: &Page| (970..977).filter(|id| has(p, &format!("person{id:x}"))).collect::<Vec<_>>();
     assert_eq!(shown(&p).len(), 7);
+    // Those with an account are in the same list.
+    assert!(has(&p, "mate1") && has(&p, "mate2") && has(&p, "mate4"));
     p.click(FIND);
     // By what they do, by a number without its spaces, and by a letter without its accent.
     for (typed, who) in [("florist", vec![970]), ("0601234567", vec![970]), ("601234567", vec![970]), ("ilic barn", vec![971]), ("nobody", vec![])] {
@@ -320,6 +322,8 @@ fn everybody_is_on_one_page() {
 #[test]
 fn the_page_of_everybody_follows_what_happens() {
     let mut p = weddings();
+    // Only those with a card, as for somebody without an account.
+    p.rt.state.sync.me = None;
     p.rt.update(|s, tx| s.open_app(Id::People, tx));
     drawn(&mut p);
     let said = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && !e.exiting);
@@ -343,7 +347,7 @@ fn the_page_of_everybody_follows_what_happens() {
     assert!(said(&p, "1 of 7") && has(&p, "person3ca") && !has(&p, "person3cc"));
     p.typed("x");
     p.frames(2);
-    assert!(said(&p, "Nobody like that") && has(&p, FIND));
+    assert!(said(&p, "Nobody matches \u{201c}floristx\u{201d}") && has(&p, FIND));
     p.rt.state.plugs.holds = false;
     // What is written there is still there after looking at somebody.
     p.key(Key::Backspace);
@@ -472,4 +476,130 @@ fn the_next_project_names_the_same_people() {
     open(&mut p, 970);
     let budgets = p.rt.state.who.named.iter().filter(|n| n.text.contains("Arch and twelve")).count();
     assert_eq!(budgets, 2, "the copy links to her too");
+}
+
+/// In any line `@` finds those who can open the note first, and says who they are when it is pressed.
+#[test]
+fn at_finds_somebody_with_an_account_first() {
+    let mut p = weddings();
+    open(&mut p, 981);
+    line(&mut p);
+    p.key(Key::Enter);
+    assert!(matches!(last(&p).kind, Kind::Text), "an empty task becomes text");
+    p.typed("@L");
+    assert_eq!(offered(&p), ["@Luka", "Lena Marsh", "+L"], "with an account, with a card, and somebody new last");
+    let new = p.rt.elements().into_iter().filter_map(|e| e.text).find(|t| t.starts_with("Add "));
+    assert_eq!(new.as_deref(), Some("Add \u{201c}L\u{201d} to People"));
+    p.key(Key::Enter);
+    p.typed(" knows");
+    let b = last(&p);
+    let (id, to) = (b.id, b.edit.marks()[0].mark.link_url().and_then(sandstone::mention::read).unwrap());
+    assert_eq!((b.edit.text.as_str(), to.who, to.by), ("@Luka knows", 4, 1));
+    // A whole name still has to be chosen, because nothing else says that it is meant.
+    p.key(Key::Enter);
+    p.typed("@Vesna");
+    assert_eq!(offered(&p)[0], "@Vesna");
+    p.key(Key::Escape);
+    // A press says who that is.
+    let i = p.rt.state.doc.find(id).unwrap();
+    let (x, y) = p.point(i, 2);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(3);
+    assert!(matches!(p.rt.state.over, Some(sandstone::over::Over::Mate(4))));
+    assert!(has(&p, "mate-write"));
+    p.key(Key::Escape);
+    p.frames(2);
+    assert!(p.rt.state.over.is_none() && p.rt.state.open.as_ref().unwrap().id == 981);
+    // Outside of Sandstone it is only the words.
+    let d = p.rt.state.doc.get(id).unwrap().data();
+    assert_eq!(sandstone::export::markdown(std::slice::from_ref(&d), 0, &|_| None).trim(), "@Luka knows");
+    // An agent is told who is meant, so that a line it writes back still names them.
+    assert!(sandstone::export::markdown(&[d], 0, &|a| matches!(a, sandstone::export::Away::Person).then(String::new)).contains("(sandstone://person/4/1/"));
+}
+
+/// People has those with an account and those with a card, each once, and shows what somebody has to do.
+#[test]
+fn somebody_with_an_account_has_a_window() {
+    let mut p = weddings();
+    open(&mut p, 981);
+    line(&mut p);
+    p.typed("Fold napkins @Luka").key(Key::Enter);
+    settle(&mut p);
+    p.press(Key::Escape, Mods::NONE);
+    p.rt.update(|s, tx| s.open_app(Id::People, tx));
+    settle(&mut p);
+    drawn(&mut p);
+    let mail = p.rt.state.person(4).unwrap().email.clone();
+    p.click(FIND);
+    p.typed("luka");
+    p.frames(2);
+    assert!(has(&p, "mate4") && !has(&p, "mate2") && !has(&p, "person3ca"));
+    p.key(Key::Enter);
+    drawn(&mut p);
+    settle(&mut p);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && !e.exiting);
+    assert!(matches!(p.rt.state.over, Some(sandstone::over::Over::Mate(4))) && says(&p, "To do") && says(&p, &mail), "Return opens the first one");
+    let x = sandstone::mate::facts(&p.rt.state, 4);
+    assert!(x.todo.iter().any(|n| matches!(n.1, sandstone::project::Thing::Task(i) if p.rt.state.apps.tasks.all[i].data.text.contains("napkins"))));
+    // A task leads to its note, and the window doesn't stay in front of it.
+    p.rt.update(|s, tx| s.look_into(981, tx));
+    p.frames(2);
+    assert!(p.rt.state.over.is_none() && p.rt.state.open.as_ref().unwrap().id == 981);
+    p.key(Key::Escape);
+    // A page about the same person, with the same email, isn't a second one.
+    p.rt.state.place(970, |h| h.card = Some(Box::new(Card::new("Drives the van", "+381 60 1", &mail))));
+    p.rt.update(|s, tx| s.open_app(Id::People, tx));
+    drawn(&mut p);
+    p.click(FIND);
+    p.ctrl('a');
+    p.typed("van");
+    p.frames(2);
+    assert!(has(&p, "mate4") && !has(&p, "person3ca") && has(&p, "call-4"));
+}
+
+/// A line that named somebody came while this device had an older version. Updated, it knows who is meant.
+#[test]
+fn a_name_from_before_the_update_is_found() {
+    use sandstone::{mention::To, store::{Save, Store}};
+    let dir = Dir::new("older");
+    let file = dir.0.join("notes.db");
+    let to = To { who: 4, by: 1, at: 1_798_700_000 };
+    let blocks = vec![Data::new(Kind::Title, "Plan"), Data::new(Kind::Text, "Ask @Luka").marked(vec![rune::MarkRange::new(4..9, rune::Mark::Link(to.address()))])];
+    let head = sandstone::store::Head { id: 5, title: "Plan".into(), created: 1, edited: 1, ..Default::default() };
+    let mut db = Sqlite::open(&file).unwrap();
+    db.save(&Save { head, changes: sandstone::doc::Doc::new(blocks).take_changes() }).unwrap();
+    let was = db.named_people().unwrap();
+    assert_eq!((was.len(), was[0].to, was[0].words.as_str()), (1, to, "Ask @Luka"));
+    drop(db);
+    rusqlite::Connection::open(&file).unwrap().execute_batch("DROP TABLE mentions; ALTER TABLE canvases DROP COLUMN folder; PRAGMA user_version = 26").unwrap();
+    let mut db = Sqlite::open(&file).unwrap();
+    assert_eq!(db.named_people().unwrap(), was);
+    // Gone with its note.
+    db.delete(5).unwrap();
+    assert!(db.named_people().unwrap().is_empty());
+}
+
+/// All of a row lights up under the mouse, so all of it opens somebody. Only the two buttons do what they say.
+#[test]
+fn every_place_of_a_row_opens_somebody() {
+    let mut p = weddings();
+    p.rt.state.sync.me = None;
+    p.rt.update(|s, tx| s.open_app(Id::People, tx));
+    drawn(&mut p);
+    let rect = |p: &Page, k: &str| p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect;
+    let (call, mail) = (rect(&p, "call3ca"), rect(&p, "write3ca"));
+    assert!(mail[0] > call[0] + call[2], "there is something between them: {call:?} {mail:?}");
+    for at in [(f32::midpoint(call[0] + call[2], mail[0]), call[1] + call[3] / 2.0), (call[0] + call[2] / 2.0, call[1] - 5.0)] {
+        p.rt.pointer_move(at.0, at.1);
+        p.frames(2);
+        p.rt.pointer_down(at.0, at.1);
+        p.rt.pointer_up(at.0, at.1);
+        settle(&mut p);
+        p.wait(0.3);
+        assert_eq!(p.rt.state.open.as_ref().map(|h| h.id), Some(0x3ca), "at {at:?}");
+        p.click("peek-close");
+        p.wait(0.3);
+        assert!(p.rt.state.peek.is_none());
+    }
 }

@@ -7,6 +7,6 @@ dashboard "Pipeline" {
   number "Changed this week" { show count(cards, edited >= date(-7)); width 4 }
   number "New this week" { show count(cards, created >= date(-7)); width 4 }
 
-  bar "By column" { rows group(cards, status); x name; y "Notes" count; empty "Give a note a status to see it here" }
+  bar "By status" { rows group(cards, status); x name; y "Notes" count; empty "Give a note a status to see it here" }
   list "Longest without a change" { rows sort(cards, edited); most 6; show title, edited; link link; empty "Nothing is on the board" }
 }

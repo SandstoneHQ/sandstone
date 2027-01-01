@@ -45,6 +45,15 @@ pub fn tile(a: &About, size: f32) -> El {
         .child(icon(i, size * 0.56).color(if light { Color::srgb_u8(0x16, 0x16, 0x16) } else { Color::WHITE }))
 }
 
+/// The words of every line that says something, without the signs of a list before them.
+pub(crate) fn lines_of(text: &str) -> Vec<String> {
+    if text.lines().take(2).count() < 2 { return Vec::new() }
+    crate::clip::from_text(text).into_iter().map(|d| d.text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).take(MOST_LINES).collect()
+}
+
+/// So many things can be made with one paste.
+const MOST_LINES: usize = 200;
+
 /// Empties the fields that Return sends, once the plugin has what was in them.
 fn cleared(s: &mut App, e: &Ear, what: &str) {
     let Some(p) = s.plugs.of(&e.id) else { return };
@@ -89,6 +98,10 @@ impl Ear {
         s.apps.tasks.place(id).filter(|i| self.may_read(s, s.apps.tasks.all[*i].note)).map_or_else(el, |i| tasks::one(s, t, i, level, from, !self.deaf))
     }
 
+    fn a_card(&self, s: &App, t: Theme, note: u64, from: bool) -> El {
+        s.note(note).filter(|h| self.may_read(s, h.id)).map_or_else(el, |h| tasks::card(s, t, h, from, !self.deaf))
+    }
+
     fn a_name(&self, s: &App, t: Theme, note: u64) -> El {
         if self.may_read(s, note) { tasks::name(s, t, note, !self.deaf) } else { el() }
     }
@@ -96,6 +109,7 @@ impl Ear {
     fn a_row(&self, s: &App, t: Theme, r: &Rows, i: usize, w: f32) -> El {
         match r.all.get(i) {
             Some(Row::Task { id, level, from }) => self.a_task(s, t, *id, *level, *from),
+            Some(Row::Todo { note, from }) => self.a_card(s, t, *note, *from),
             Some(Row::Name(id, above)) => col().w_full().pt(*above).child(self.a_name(s, t, *id)),
             Some(Row::Own(n)) => draw::view(s, t, &r.own[*n], w, self),
             None => el(),
@@ -141,6 +155,25 @@ impl Ears for Ear {
             _ => false,
         });
         if many { f = f.return_inserts_newline(true) }
+        // A list that somebody copied is one thing for each line of it, where a field makes one and is empty again.
+        if p.clears && !many && !p.press.is_empty() && !self.deaf {
+            let (me, key, what) = (self.clone(), p.key.clone(), p.press.clone());
+            f = f.on_input_paste(move |s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| {
+                let mut all = lines_of(c.text());
+                if all.len() < 2 { return false }
+                // What was typed already is the beginning of the first.
+                let had = s.plugs.get(&me.id).and_then(|p| p.fields.get(&(me.at, key.clone()))).map(|x| x.text.trim().to_owned()).unwrap_or_default();
+                if !had.is_empty() { all[0] = format!("{had} {}", all[0]) }
+                for line in &all {
+                    let Some(x) = s.plugs.of(&me.id).and_then(|p| p.fields.get_mut(&(me.at, key.clone()))) else { break };
+                    *x = ui::typing(line);
+                    me.pressed(s, &what, tx);
+                }
+                let what = if super::app_of(&me.id) == Some(crate::apps::Id::Tasks) { " tasks" } else { "" };
+                s.say(format!("{}{what} added", all.len()), None, tx);
+                true
+            });
+        }
         if p.plain {
             if !many { f = f.single_line() }
             if !many && !p.press.is_empty() && !self.deaf { let (me, what) = (self.clone(), p.press.clone()); f = f.on_submit(move |s: &mut App, tx: &mut Tx| me.pressed(s, &what, tx)) }
@@ -185,6 +218,7 @@ impl Ears for Ear {
     fn task(&self, s: &App, t: Theme, p: &Piece) -> El {
         match p.is {
             Is::Task { id, level, from } => self.a_task(s, t, id, level, from),
+            Is::Todo { note, from } => self.a_card(s, t, note, from),
             Is::Name(id) => self.a_name(s, t, id),
             _ => el(),
         }
@@ -201,8 +235,9 @@ impl Ears for Ear {
         let (tick, name) = (tasks::tall(t), tasks::head_h(t));
         // Long ones are drawn as far as they show.
         col().key(Ears::key(self, &p.key)).w_full().growth(rune::GrowthSpec { spring: rune::Spring::NONE, ..rune::GrowthSpec::default() })
-            .virtual_rows(rows.all.len(), tick, move |_: &App, i| match a.all.get(i) {
+            .scroll_anchor_off_top().virtual_rows(rows.all.len(), tick, move |_: &App, i| match a.all.get(i) {
                 Some(Row::Task { id, .. }) => format!("tk{id:x}").into(),
+                Some(Row::Todo { note, .. }) => format!("tc{note:x}").into(),
                 Some(Row::Name(id, _)) => format!("n{id:x}").into(),
                 Some(Row::Own(n)) => { let k = &a.own[*n].key; if k.is_empty() { format!("{place}:row{i}").into() } else { format!("{place}:{k}").into() } }
                 None => String::new().into(),
@@ -219,6 +254,7 @@ impl Ears for Ear {
         match p.is {
             Is::Month { .. } => calendar::inside(s, t, p, w, self),
             Is::Coming => calendar::coming(s, t, p, x.month(self.at).unwrap_or(p), self, false),
+            Is::Undated(of) => calendar::week::undated(s, t, of, self),
             Is::Calendars if x.may(&super::about::Want::Calendars) && !self.deaf => col().w_full().children(calendar::connect::list(s, t)),
             _ => el(),
         }
@@ -244,6 +280,10 @@ impl Ears for Ear {
     fn cover(&self, s: &App, t: Theme, note: &str, w: f32, h: f32) -> Option<El> {
         let n = s.note(u64::from_str_radix(note, 16).ok()?).filter(|n| s.note_level(&super::who(&self.id), n) >= crate::agents::Level::Read)?;
         Some(pictures::filling(s, t, n.picture?, w, h))
+    }
+
+    fn lying(&self, s: &App, t: Theme, file: u64, w: f32, h: f32) -> Option<El> {
+        s.plugs.get(&self.id)?.given.contains(&file).then(|| pictures::lying(s, t, file, w, h))
     }
 
     fn keys(&self, s: &App, what: &str) -> Vec<String> {
@@ -323,7 +363,7 @@ pub fn aim(s: &mut App, n: u64, x: f32, y: f32, all: &[ElementInfo]) {
 pub fn dropped(s: &mut App, n: u64, tx: &mut Tx) {
     match s.apps.drop.take() {
         Some(crate::apps::Drop::Lane(i, before)) => return lanes::put(s, s.apps.over, n, i, before, tx),
-        Some(crate::apps::Drop::Day(d)) => {
+        Some(crate::apps::Drop::Day(d) | crate::apps::Drop::Hour(d, _)) => {
             if let Some((e, what)) = dragged(s, n) { s.plugs.put_on(&e.id, e.at, &what, d as i32); tell(s, &e.id, e.at, "drop", &[("what", &what), ("on", &super::date(d))], tx.clock()) }
             return;
         }
@@ -396,6 +436,8 @@ pub fn lead(s: &App, t: Theme, n: u64) -> Option<El> {
 pub fn tail(s: &App, t: Theme, n: u64) -> Option<El> {
     let p = s.plugs.by(n).filter(|p| p.stop.is_none())?;
     let ear = Ear::new(p.about.id.clone(), None, false);
+    // A board and a table have them over their columns there.
+    if t.phone && (p.board(None).is_some() || p.notes(None).is_some()) { return None }
     let of: Vec<&Piece> = p.drawn(None)?.piece.kids.iter().filter(|k| k.is == Is::Bar && k.align == crate::pieces::Align::End).flat_map(|b| &b.kids).take(24).collect();
     if of.is_empty() { return None }
     // On a phone what is beside the name needs the room more. The rest comes from the side.
@@ -582,9 +624,10 @@ pub fn rows(s: &App, t: Theme) -> Vec<El> {
 
 fn line_of(t: Theme, a: &About, from: From, wide: f32, end: El, press: impl Fn(&mut App, &mut Tx) + 'static) -> El {
     let about = if a.about.is_empty() { a.name.clone() } else { a.about.clone() };
-    row().w(wide).min_h(76.0).px(14.0).py(13.0).gap(13.0).items_center().radius(12.0).fill(t.lift).border(1.0, t.hair).hover_border(t.line)
-        .child(row().key(format!("plug-card-{}", a.id)).grow(1.0).min_w(0.0).gap(13.0).items_center().role("button").label(format!("About {}", a.name)).cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 4.0, t.ink).radius(8.0)
-            .on_press(move |s: &mut App, tx: &mut Tx| press(s, tx))
+    // All of it is one press, and only what is at its end does something else.
+    row().key(format!("plug-card-{}", a.id)).w(wide).min_h(76.0).px(14.0).py(13.0).gap(13.0).items_center().radius(12.0).fill(t.lift).border(1.0, t.hair).hover_border(t.line)
+        .role("button").label(format!("About {}", a.name)).cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 0.0, t.ink).on_press(move |s: &mut App, tx: &mut Tx| press(s, tx))
+        .child(row().grow(1.0).min_w(0.0).gap(13.0).items_center()
             .child(tile(a, 40.0))
             .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(a.name.clone()).font(theme::UI_PART_SMALL).color(t.ink).truncate()).child(ui::small(t, about).w_full().max_lines(2)).child(label(t, from, &a.by))))
         .child(el().shrink_by(0.0).child(end))
@@ -634,7 +677,7 @@ pub fn shelf(s: &App, t: Theme, w: f32) -> El {
         s.say("Copied. Paste it to your AI and say what you want", None, tx);
     });
     col().w_full()
-        .child(title("Plugins")).child(ui::small(t, "Small programs that add something new. Each runs in a sealed box and can only do what you allow.").w_full().wrap().pb(12.0))
+        .child(title("Plugins")).child(ui::small(t, "Small programs that add something new. Each can only do what you allow.").w_full().wrap().pb(12.0))
         .child(row().w_full().flex_wrap().gap(18.0).children(all))
         .child(col().w_full().mt(18.0).px(18.0).py(16.0).gap(12.0).radius(12.0).fill(t.wash)
             .child(col().w_full().gap(3.0).child(text("Make your own").font(theme::UI_PART_SMALL).color(t.ink))

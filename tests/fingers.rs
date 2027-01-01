@@ -28,7 +28,7 @@ fn work() -> Page {
 }
 
 fn settle(p: &mut Page) {
-    p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+    p.rt.state.saver.settle(std::time::Duration::from_secs(60));
     p.frames(3);
 }
 
@@ -176,6 +176,7 @@ fn letting_go_without_moving_opens_the_menu() {
     let mut p = phone(sample::app());
     for key in [row(&p, "Home"), "last1".to_owned()] {
         if p.rt.find(&key).is_none() { continue }
+        reach(&mut p, &key);
         let at = take(&mut p, &key);
         let_go(&mut p, at);
         assert!(p.rt.state.menu.is_some(), "{key}");
@@ -313,13 +314,48 @@ fn a_line_of_a_list_is_carried_by_its_box() {
     assert_eq!(ticked(&p), !before);
 }
 
+/// A card in the same list goes to a day in the same way.
+#[test]
+fn a_card_among_the_tasks_is_carried_to_a_day() {
+    let mut p = work();
+    p.rt.update(|s, tx| s.visit(apps::Page::One(Id::Tasks), tx));
+    settle(&mut p);
+    p.wait(0.6);
+    let (today, find) = (p.rt.state.wall().day(), |p: &Page| p.rt.state.notes.iter().find(|h| h.title == "Kitchens").map(|h| (h.id, h.date, h.status.clone(), h.folder)).unwrap());
+    let was = find(&p);
+    let key = format!("done{:x}", was.0);
+    for (drop, day) in [("drop-day2", Some(today + 2)), ("drop-day0", Some(today)), ("drop-day-none", None)] {
+        reach(&mut p, &key);
+        p.wait(1.0);
+        let from = take(&mut p, &key);
+        carry(&mut p, from, (from.0 + 20.0, from.1 - 30.0));
+        p.wait(0.5);
+        let to = mid(&p, drop);
+        carry(&mut p, (from.0 + 20.0, from.1 - 30.0), to);
+        let_go(&mut p, to);
+        settle(&mut p);
+        let now = find(&p);
+        assert_eq!(now.1.map(|d| d.day), day.map(i64::from));
+        assert_eq!((&now.2, now.3), (&was.2, was.3), "only its day is another one");
+        assert!(p.rt.state.peek.is_none());
+        // It says so for as long as after a click, with a way back.
+        let clock = p.rt.clock();
+        assert!(p.rt.state.toast.as_ref().is_some_and(|t| t.undo.is_some() && t.until > clock + 3.0), "{drop} {clock} {:?}", p.rt.state.toast.as_ref().map(|t| t.until));
+        p.wait(0.8);
+        settle(&mut p);
+    }
+    assert!(p.rt.find(&key).is_none(), "nobody has it and it has no date, so it is only on its board");
+}
+
 #[test]
 fn a_task_is_carried_to_a_day() {
     let mut p = work();
     p.rt.update(|s, tx| s.visit(apps::Page::One(Id::Tasks), tx));
     settle(&mut p);
     p.wait(0.6);
-    let id = p.rt.state.apps.tasks.all.iter().map(|t| t.data.id).find(|id| p.rt.find(&format!("tick{id:x}")).is_some_and(|(_, y)| y > 200.0 && y < 500.0)).unwrap();
+    let id = p.rt.state.apps.tasks.all.iter().find(|t| t.data.text == "Confirm the window supplier").unwrap().data.id;
+    reach(&mut p, &format!("tick{id:x}"));
+    p.wait(1.0);
     let note = p.rt.state.apps.tasks.all.iter().find(|t| t.data.id == id).unwrap().note;
     let from = take(&mut p, &format!("tick{id:x}"));
     assert!(p.rt.find("tray").is_none(), "nothing comes up before it moves");

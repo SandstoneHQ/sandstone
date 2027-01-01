@@ -13,6 +13,7 @@
     { "id": "shape", "name": "Add a shape", "key": "s" },
     { "id": "card", "name": "Add a card", "key": "c" },
     { "id": "note", "name": "Add a note", "key": "n" },
+    { "id": "picture", "name": "Add a picture", "key": "p" },
     { "id": "area", "name": "Add an area", "key": "z" },
     { "id": "text", "name": "Add from text", "key": "t" },
     { "id": "link", "name": "Draw an arrow", "key": "a" },

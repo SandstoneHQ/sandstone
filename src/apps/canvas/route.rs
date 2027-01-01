@@ -315,7 +315,7 @@ mod tests {
     use super::*;
 
     fn at(id: u64, x: f32, y: f32) -> Thing {
-        Thing { id, pos: id as f64, what: What::Shape { at: [x, y], key: "service".into(), name: String::new(), sub: String::new() } }
+        Thing { id, pos: id as f64, what: What::Shape { at: [x, y], key: "service".into(), name: String::new(), sub: String::new(), room: None } }
     }
 
     fn arrow(id: u64, from: u64, to: u64) -> Thing {

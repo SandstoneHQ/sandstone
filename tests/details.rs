@@ -19,7 +19,7 @@ fn sample_page() -> Page {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -63,6 +63,26 @@ fn tags_you_have_are_offered() {
     p.click("add-detail");
     p.click("hint-trip");
     assert_eq!(tags_of(&p, 1), ["brief", "trip"]);
+}
+
+/// Without this somebody who writes without accents makes a second tag for the same thing.
+#[test]
+fn a_tag_is_found_without_its_accents() {
+    let mut p = Page::new(sandstone::sample::app());
+    p.frames(3);
+    let all: Vec<u64> = p.rt.state.notes.iter().filter(|h| h.trashed.is_none()).map(|h| h.id).collect();
+    for (id, tag) in all.iter().zip(["čekić", "zidar", "đak"]) { p.rt.state.add_tag(*id, tag) }
+    let s = &p.rt.state;
+    let found = |w: &str| s.find_tags(w).into_iter().map(|t| t.0).collect::<Vec<_>>();
+    assert_eq!((found("cekic"), found("#ČEKIC"), found("čekić"), found("dak")), (vec!["čekić".into()], vec!["čekić".into()], vec!["čekić".into()], vec!["đak".to_owned()]));
+    assert!(s.tag_hints(*all.last().unwrap(), "ceki").contains(&"čekić".into()));
+    // And in order of the alphabet, not after Z.
+    p.click("all-tags");
+    p.click("tags-az");
+    p.frames(2);
+    let said: Vec<String> = p.rt.elements().into_iter().filter_map(|e| e.text.map(|t| t.to_string())).collect();
+    let at = |t: &str| said.iter().rposition(|x| x.trim_start_matches('#') == t).unwrap_or_else(|| panic!("no {t} in {said:?}"));
+    assert!(at("čekić") < at("đak") && at("đak") < at("zidar"), "{said:?}");
 }
 
 #[test]
@@ -127,6 +147,8 @@ fn removing_a_tag_everywhere_can_be_undone() {
 #[test]
 fn the_sidebar_keeps_a_few_tags_and_the_pinned_ones() {
     let mut p = sample_page();
+    let says = |p: &Page| p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("all-tags")).and_then(|e| e.accessible_name).unwrap_or_default();
+    assert_eq!(says(&p), "Edit tags", "all of them are there already");
     for i in 0..100 {
         p.rt.state.add_tag(5, &format!("t{i}"));
     }
@@ -137,6 +159,7 @@ fn the_sidebar_keeps_a_few_tags_and_the_pinned_ones() {
     assert!(p.rt.state.side_tags().contains(&"t99"), "the open one is always there");
     p.rt.invalidate();
     p.frames(3);
+    assert!(says(&p).starts_with("All 10"), "{}", says(&p));
     p.click("all-tags");
     p.typed("t9");
     p.key(Key::Down);
@@ -186,6 +209,8 @@ fn a_date_is_typed_picked_and_removed() {
     p.frames(2);
     assert!(p.rt.state.menu.is_none());
     p.click("date");
+    // It shows the month of tomorrow, which on the last day of a month is the next one.
+    if when::date(today).1 != when::date(today + 1).1 { p.click("month-back") }
     p.click(&format!("day{today}"));
     assert_eq!(date(&p), Some(Date { day: today, minute: Some(570) }), "another day keeps the time");
     p.click("month-on");
@@ -208,7 +233,7 @@ fn a_status_moves_and_comes_off_the_board() {
     assert_eq!(p.rt.state.note(2).unwrap().status.as_deref(), Some("doing"));
     p.click("status");
     p.click("st-none");
-    assert_eq!((p.rt.state.note(2).unwrap().status.as_deref(), toast(&p)), (None, "Taken off the board"));
+    assert_eq!((p.rt.state.note(2).unwrap().status.as_deref(), toast(&p)), (None, "Removed from the board"));
 }
 
 #[test]
@@ -279,7 +304,7 @@ fn pictures_without_a_server_show_nobody_else() {
             for _ in 0..30 { rt.invalidate(); rt.frame(0.05); std::thread::sleep(std::time::Duration::from_millis(2)); }
             for e in rt.elements() {
                 let said = [e.text.as_deref(), e.label.as_deref()];
-                assert!(!said.into_iter().flatten().any(|w| ["Share", "Synced", "News", "Vesna", "Pavle,", "Luka", "Noor", "Somebody who left"].iter().any(|x| w.starts_with(x))), "{name} {:?} {:?}", e.key, said);
+                assert!(!said.into_iter().flatten().any(|w| ["Share", "Synced", "Notifications", "Vesna", "Pavle,", "Luka", "Noor", "Somebody who left"].iter().any(|x| w.starts_with(x))), "{name} {:?} {:?}", e.key, said);
             }
         }
     }

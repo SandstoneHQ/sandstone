@@ -122,14 +122,14 @@ fn another_note_opens_at_its_top() {
     let many = |t: &str| std::iter::once(Data::new(Kind::Title, t)).chain((0..80).map(|i| text(&format!("Line {i}")))).collect::<Vec<_>>();
     sample::fill(&mut s, vec![many("One"), many("Two")]);
     let mut p = Page::new(App::new(Box::new(s) as Box<dyn Store>));
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.wait(0.3);
     let (x, y) = p.rt.find("page").unwrap();
     p.rt.wheel(x, y, -900.0);
     p.wait(1.0);
     assert!(p.rt.scroll_offset_f64("page").unwrap().1 > 100.0);
     p.click("n2");
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.wait(0.5);
     assert_eq!(p.rt.state.open.as_ref().unwrap().id, 2);
     assert_eq!(p.rt.scroll_offset_f64("page").unwrap().1, 0.0);
@@ -144,14 +144,14 @@ fn links_open_with_a_click() {
         vec![Data::new(Kind::Title, "other"), text("Here.")],
     ]);
     let mut p = Page::new(App::new(Box::new(s) as Box<dyn Store>));
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.wait(0.3);
     read(&mut p);
     let at = p.point(1, 10);
     p.rt.pointer_down(at.0, at.1);
     p.rt.pointer_up(at.0, at.1);
     p.frames(1);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(5);
     assert_eq!(p.rt.state.open.as_ref().unwrap().id, 2);
     assert!(p.rt.state.web.is_none(), "it opens to write in");

@@ -68,13 +68,14 @@ fn three(s: &Server) -> (Device, Device, Device) {
         a.p.rt.update(move |s, tx| s.move_note_to(n, Some(studio), None, tx));
     }
     until(&mut [&mut a, &mut b], "both are done", |d| d.iter().all(|d| d.done()));
-    a.ask("POST", &format!("/spaces/{studio}/invites"), Some(&rune_json::json!({ "email": "bo@example.com" }))).unwrap();
+    a.invites(server::What::Space(studio as u64), server::Level::Edit, "bo@example.com");
     until(&mut [&mut a, &mut b], "Bo is asked", |d| d[1].app().me().unwrap().invites.len() == 1);
-    b.ask("POST", &format!("/invites/{}", b.app().me().unwrap().invites[0].id), None).unwrap();
+    let i = b.app().me().unwrap().invites[0].id;
+    b.joins(i);
     until(&mut [&mut a, &mut b], "Bo has the notes", |d| d[1].app().notes.len() == 3 && d.iter().all(|d| d.done()));
     let mut c = Device::of(s, App::new(Box::new(Sqlite::in_memory().unwrap())));
     c.sign_in(&s.again("bo@example.com"));
-    until(&mut [&mut c], "the other one has them too", |d| d[0].app().notes.len() == 3 && d[0].done());
+    until(&mut [&mut b, &mut c], "the other one has them too", |d| d[1].app().notes.len() == 3 && d[1].done());
     for d in [&mut a, &mut b, &mut c] {
         let own = d.app().notes.iter().find(|h| h.space.is_none()).unwrap().id;
         look(d, own);
@@ -167,13 +168,13 @@ fn the_list_of_news() {
     assert!(!news::unread(a.app()));
     b.p.click("news");
     b.p.wait(0.3);
-    assert!(b.says("gave you") && b.says("Is it two?") && b.says("Changed since you looked"));
+    assert!(b.says("assigned you") && b.says("Is it two?") && b.says("Notes that changed since your last visit"));
     until(&mut [&mut b, &mut c], "read on both", |d| d.iter().all(|d| !news::unread(d.app())));
     // To the thread it is about.
     let at = if b.p.rt.elements().iter().any(|e| e.key.as_deref() == Some("news0") && e.label.as_deref().is_some_and(|l| l.contains("gave"))) { "news1" } else { "news0" };
     b.p.click(at);
     until(&mut [&mut b], "the thread is open", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().remarks.open.is_some());
-    assert!(b.says("Is it two?") && !is_new(&b, ours));
+    until(&mut [&mut b], "it shows, and the note isn\u{2019}t new any more", |d| d[0].says("Is it two?") && !is_new(d[0], ours));
     // The other notes are marked as seen without opening them.
     let plan = named(&a, "Plan");
     write(&mut a, plan, 1, "?");
@@ -221,8 +222,183 @@ fn a_task_that_is_done_is_told_to_who_gave_it() {
     a.p.click("news");
     a.p.wait(0.3);
     let row = a.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
-    assert_eq!(row, "New. bo did one");
+    assert_eq!(row, "New. bo completed one");
     assert!(a.says("In Ours") && !news::unread(a.app()));
     a.p.click("news0");
     until(&mut [&mut a], "at the task", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(d[0].app().doc.blocks()[1].id));
+}
+
+#[test]
+fn a_task_given_to_somebody_is_told_to_them() {
+    use sandstone::doc::Data;
+    let Some(s) = Server::start("news-task") else { return };
+    let (mut a, mut b, mut c) = three(&s);
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.remind.trying = true }
+    let (ours, bo) = (named(&a, "Ours"), b.app().me().unwrap().id);
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.rt.state.open_note(ours);
+    until(&mut [&mut a], "it is open", |d| d[0].app().doc.len() == 4 && d[0].app().open.as_ref().unwrap().id == ours);
+    a.p.rt.update(move |s, tx| {
+        let id = s.doc.blocks()[1].id;
+        s.doc.set_kinds(&[(id, Data::new(Kind::Todo { level: 0, done: false, plan: sandstone::plan::Plan::NONE }, "").kind)], tx.clock());
+        s.changed(tx);
+        s.save_now();
+    });
+    let has = |d: &Device| d.app().apps.tasks.all.iter().any(|t| t.note == ours);
+    until(&mut [&mut a, &mut b, &mut c], "all have the task", |d| d.iter().all(|d| has(d)));
+    let block = a.app().apps.tasks.all.iter().find(|t| t.note == ours).unwrap().data.id;
+    // Nobody looks at Sandstone on Bo's two computers.
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(bo, true); }));
+    until(&mut [&mut a, &mut b, &mut c], "Bo hears of it on both", |d| d[1..].iter().all(|d| !d.app().news.said.is_empty()));
+    assert_eq!(b.app().news.said, [("ana assigned you a task".to_owned(), "one\nIn Ours".to_owned())]);
+    assert_eq!([&a, &b, &c].map(|d| (news::unread(d.app()), d.app().news.said.len())), [(false, 0), (true, 1), (true, 1)]);
+    // One more person gets it, which isn't new for Bo.
+    let at = |d: &Device, who: i64| match d.app().apps.tasks.all.iter().find(|t| t.data.id == block).unwrap().data.kind { Kind::Todo { plan, .. } => plan, _ => panic!("a task") }.got(who);
+    let first = at(&b, bo).expect("the time is kept");
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(999, true); }));
+    until(&mut [&mut a, &mut b, &mut c], "somebody else has it too", |d| d.iter().all(|d| at(d, 999).is_some_and(|x| x > first)));
+    assert_eq!((at(&b, bo), b.app().news.said.len()), (Some(first), 1));
+    // In the list, which counts for both computers, and from there to the task.
+    b.p.click("news");
+    b.p.wait(0.3);
+    let row = b.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
+    assert_eq!(row, "New. ana assigned you the task one");
+    b.p.click("news0");
+    until(&mut [&mut b, &mut c], "at the task", |d| !news::unread(d[1].app()) && d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
+    // Pop-ups are turned off on one of them, where the bell still has it.
+    c.p.click("news");
+    c.p.wait(0.3);
+    c.p.click("news-system");
+    c.p.key(Key::Escape);
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(bo, false); }));
+    until(&mut [&mut a, &mut b, &mut c], "it is taken back", |d| d.iter().all(|d| at(d, bo).is_none()));
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.rt.update(move |s, tx| s.replan(ours, block, tx, |p| { p.give(bo, true); }));
+    until(&mut [&mut a, &mut b, &mut c], "given again", |d| d[1].app().news.said.len() == 2 && news::unread(d[2].app()));
+    assert_eq!(c.app().news.said.len(), 1);
+    // A pop-up leads to the task as well.
+    c.p.rt.update(move |s, tx| { news::answer(s, &format!("news.task.{ours:x}.{block:x}"), tx); });
+    until(&mut [&mut c], "at the task too", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
+}
+
+/// What somebody writes about a project is told to everybody in it, and its due date is the same for all.
+#[test]
+fn an_update_on_a_project_is_told_to_everybody_in_it() {
+    use sandstone::project::Health;
+    let Some(s) = Server::start("news-update") else { return };
+    let (mut a, mut b, mut c) = three(&s);
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.remind.trying = true }
+    std::thread::sleep(Duration::from_millis(1100));
+    let ours = named(&a, "Ours");
+    let space = a.app().note(ours).unwrap().space;
+    // What was there before isn't said, so all of them have looked once.
+    a.p.rt.state.open_note(ours);
+    until(&mut [&mut a], "it is open", |d| d[0].app().doc.len() == 4 && d[0].app().open.as_ref().unwrap().id == ours);
+    a.p.rt.update(|s, tx| {
+        let id = s.doc.blocks()[1].id;
+        s.doc.set_kinds(&[(id, sandstone::doc::Data::new(Kind::Todo { level: 0, done: false, plan: sandstone::plan::Plan::NONE }, "").kind)], tx.clock());
+        s.changed(tx);
+        s.save_now();
+    });
+    until(&mut [&mut a, &mut b, &mut c], "all have the task", |d| d.iter().all(|d| d.app().apps.tasks.all.iter().any(|t| t.note == ours)));
+    let folder = a.p.rt.state.add_folder_to("Website", None, space);
+    a.p.rt.update(move |s, _| s.change_folder(folder, |f| (f.project, f.due) = (Some(Health::Unsaid), Some(30_000))));
+    until(&mut [&mut a, &mut b, &mut c], "all have the project", |d| d.iter().all(|d| d.app().folder(folder).is_some_and(|f| f.project == Some(Health::Unsaid) && f.due == Some(30_000))));
+    a.p.rt.update(move |s, tx| sandstone::updates::open(s, folder, tx));
+    a.p.frames(3);
+    a.p.click("say-stuck");
+    a.p.click("update-words");
+    a.p.typed("The texts are missing");
+    a.p.click("update-go");
+    until(&mut [&mut a, &mut b, &mut c], "Bo hears of it on both", |d| d[1..].iter().all(|d| !d.app().news.said.is_empty()));
+    assert_eq!(b.app().news.said, [("ana wrote an update on Website".to_owned(), "Blocked. The texts are missing".to_owned())]);
+    assert_eq!([&a, &b, &c].map(|d| (news::unread(d.app()), d.app().news.said.len())), [(false, 0), (true, 1), (true, 1)]);
+    let ana = a.app().me().unwrap().id;
+    until(&mut [&mut a, &mut b, &mut c], "the project says so too", |d| d.iter().all(|d| {
+        let all = sandstone::updates::of(d.app(), folder);
+        d.app().folder(folder).unwrap().project == Some(Health::Stuck) && all.len() == 1 && (all[0].1.by, all[0].1.health) == (ana, Health::Stuck)
+    }));
+    // From the list to the page of the project, which has it on top.
+    b.p.click("news");
+    b.p.wait(0.3);
+    let row = b.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
+    assert_eq!(row, "New. ana wrote an update on Website");
+    b.p.click("news0");
+    until(&mut [&mut b, &mut c], "at the project", |d| d[0].app().apps.page == sandstone::apps::Page::Project(folder) && !news::unread(d[1].app()));
+    b.p.wait(0.4);
+    assert!(b.says("Latest update") && b.says("The texts are missing"));
+    // The due date is taken away by the other one.
+    b.p.rt.update(move |s, _| s.change_folder(folder, |f| f.due = None));
+    until(&mut [&mut a, &mut b, &mut c], "gone for all", |d| d.iter().all(|d| d.app().folder(folder).unwrap().due.is_none()));
+}
+
+/// Naming somebody with an `@` tells them, in a line as in a comment, and leads them there.
+#[test]
+fn a_name_in_a_line_and_in_a_comment_is_told_to_them() {
+    use sandstone::doc::{Pos, Sel};
+    let Some(s) = Server::start("news-named") else { return };
+    let (mut a, mut b, mut c) = three(&s);
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.remind.trying = true }
+    let (ours, bo) = (named(&a, "Ours"), b.app().me().unwrap().id);
+    // What was there when Sandstone was opened isn't told, so everything has to be read once before.
+    for d in [&mut a, &mut b, &mut c] { d.p.rt.state.ask_tasks() }
+    until(&mut [&mut a, &mut b, &mut c], "read once", |d| d.iter().all(|d| d.app().apps.tasks.read));
+    std::thread::sleep(Duration::from_millis(1100));
+    look(&mut a, ours);
+    let (x, y) = a.p.point(1, 1);
+    a.p.rt.pointer_down(x, y);
+    a.p.rt.pointer_up(x, y);
+    a.p.frames(2);
+    a.p.key(Key::End).typed(" @b");
+    let f = a.app().slash.as_ref().and_then(|m| m.notes.clone()).expect("a menu");
+    assert_eq!((f.team, f.task), (vec![bo], false), "Bo is found first");
+    a.p.key(Key::Enter);
+    a.p.typed(" please look");
+    let block = a.app().doc.blocks()[1].id;
+    assert_eq!(a.app().doc.blocks()[1].edit.text, "one @bo please look");
+    until(&mut [&mut a, &mut b, &mut c], "Bo hears of it on both", |d| d[1..].iter().all(|d| !d.app().news.said.is_empty()));
+    assert!(b.app().news.said[0].0 == "ana mentioned you in Ours" && b.app().news.said[0].1.starts_with("one @bo"), "{:?}", b.app().news.said);
+    assert_eq!([&a, &b, &c].map(|d| news::unread(d.app())), [false, true, true]);
+    // The rest of the line goes on being written, and that is told once.
+    until(&mut [&mut a, &mut b, &mut c], "all of it is there", |d| d[1..].iter().all(|d| d.app().news.named.iter().any(|m| m.words == "one @bo please look")));
+    assert_eq!((b.app().news.said.len(), c.app().news.said.len()), (1, 1));
+    b.p.click("news");
+    b.p.wait(0.3);
+    let row = b.p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("news0")).unwrap().label.unwrap();
+    assert_eq!(row, "New. ana mentioned you in Ours");
+    b.p.click("news0");
+    until(&mut [&mut b, &mut c], "at the line", |d| !news::unread(d[1].app()) && d[0].app().open.as_ref().is_some_and(|h| h.id == ours) && d[0].app().doc.focus() == Some(block));
+    let own = named(&b, "Own");
+    look(&mut b, own);
+    std::thread::sleep(Duration::from_millis(1100));
+    // A comment.
+    a.p.rt.update(move |s, tx| {
+        let id = s.doc.blocks()[2].id;
+        s.doc.select(Sel { anchor: Pos { id, at: 0 }, head: Pos { id, at: 3 } }, false);
+        remarks::start(s, tx);
+    });
+    a.p.wait(0.3);
+    a.p.typed("Is it two, @");
+    a.p.frames(2);
+    assert!(there(&a, "say-name0") && !there(&a, "say-name1"), "only Bo is there to be named");
+    a.p.key(Key::Enter);
+    a.p.typed("?");
+    assert_eq!(a.app().remarks.open.as_ref().unwrap().edit.text, "Is it two, @bo ?");
+    a.p.key(Key::Enter);
+    until(&mut [&mut a, &mut b, &mut c], "and of that", |d| d[1..].iter().all(|d| d.app().news.said.len() == 2));
+    assert_eq!(b.app().news.said[1], ("ana mentioned you in a comment on Ours".to_owned(), "Is it two, @bo ?".to_owned()));
+    // One that names nobody only says that there is one.
+    std::thread::sleep(Duration::from_millis(1100));
+    a.p.typed("Or three").key(Key::Enter);
+    until(&mut [&mut a, &mut b, &mut c], "the next one", |d| d[1..].iter().all(|d| d.app().news.said.len() == 3));
+    assert_eq!(b.app().news.said[2].0, "ana replied in Ours");
+    // Taken out of the line, it is no news any more.
+    a.p.rt.update(move |s, tx| {
+        s.doc.select(Sel { anchor: Pos { id: block, at: 3 }, head: Pos { id: block, at: 19 } }, false);
+        s.doc.type_text(".", tx.clock());
+        s.changed(tx);
+        s.save_now();
+    });
+    until(&mut [&mut a, &mut b, &mut c], "nobody is named there", |d| d.iter().all(|d| d.app().news.named.is_empty()));
 }

@@ -11,6 +11,7 @@ use crate::over::{self, Over};
 use crate::side::thousands;
 use crate::store::{Head, Write};
 use crate::theme::{self, Theme};
+use crate::words::fold;
 use crate::{icons, ui};
 
 /// A tag as it is kept: small letters, no `#`, and `-` where there were spaces.
@@ -80,12 +81,12 @@ impl App {
         out
     }
 
-    /// Tags with `word` in them: those that begin with it first, then the most used.
+    /// Tags with `word` in them, also without its accents: those that begin with it first, then the most used.
     pub fn find_tags(&self, word: &str) -> Vec<(String, usize)> {
-        let w = name(word);
-        let mut out: Vec<(String, usize)> = self.tags.iter().filter(|t| t.0.contains(&w)).cloned().collect();
-        out.sort_by_key(|t| std::cmp::Reverse((t.0.starts_with(&w), t.1)));
-        out
+        let w = fold(&name(word));
+        let mut out: Vec<(bool, (String, usize))> = self.tags.iter().filter_map(|t| { let at = crate::words::inside(&t.0, &w); (w.is_empty() || !at.is_empty()).then(|| (w.is_empty() || at[0].start == 0, t.clone())) }).collect();
+        out.sort_by_key(|t| std::cmp::Reverse((t.0, t.1.1)));
+        out.into_iter().map(|t| t.1).collect()
     }
 
     /// Tags to offer for note `id` while `word` is typed: at first those used last.
@@ -99,7 +100,9 @@ impl App {
     pub fn add_tag(&mut self, id: u64, tag: &str) {
         let tag = name(tag);
         if !tag.is_empty() && self.note(id).is_some_and(|h| !h.tags.contains(&tag)) {
-            self.place(id, |h| h.tags.push(tag));
+            let words = format!("#{tag} added");
+            let was = self.place(id, |h| h.tags.push(tag));
+            crate::back::note(self, was, words);
         }
     }
 
@@ -121,7 +124,7 @@ impl App {
     pub fn retag(&mut self, from: &str, to: Option<&str>, tx: &mut Tx) {
         let joins = to.is_some_and(|to| self.tags.iter().any(|t| t.0 == to));
         let pins = self.pins.clone();
-        let within = self.within;
+        let within = self.shown();
         let was = self.place_many(|h| within.has(h.space) && h.tags.iter().any(|t| t == from), |h| {
             let at = h.tags.iter().position(|t| t == from).expect("just found");
             match to {
@@ -194,7 +197,7 @@ fn listed(s: &App, w: &Tags) -> Vec<(String, usize)> {
     let mut all = s.find_tags(&w.edit.text);
     if name(&w.edit.text).is_empty() {
         if w.a_to_z {
-            all.sort();
+            all.sort_by_cached_key(|t| (fold(&t.0), t.0.clone()));
         }
         all.sort_by_key(|t| !s.pins.contains(&t.0));
     }
@@ -250,7 +253,7 @@ pub fn view(s: &App, w: &Tags, t: Theme, win: (f32, f32)) -> El {
         }));
     let n = s.tags.len();
     let body = col()
-        .child(row().w_full().h(t.row(52.0)).pl(16.0).pr(if t.phone { 52.0 } else { 16.0 }).gap(12.0).items_center().child(icon(&icons::SEARCH, 18.0).color(t.soft)).child(field))
+        .child(row().w_full().h(t.row(58.0)).pl(16.0).pr(52.0).gap(12.0).items_center().child(icon(&icons::SEARCH, 18.0).color(t.soft)).child(field))
         .child(ui::hair(t))
         .child(row().w_full().pl(18.0).pr(14.0).pt(12.0).pb(8.0).items_center()
             .child(text(if n == 1 { "1 tag".into() } else { format!("{} tags", thousands(n)) }).font(theme::UI_STRONG).color(t.ink).grow(1.0))

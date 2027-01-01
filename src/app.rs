@@ -2,7 +2,6 @@
 
 use std::path::Path;
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -18,6 +17,7 @@ use crate::over::Over;
 use crate::phone::Stop;
 use crate::popup::Menu;
 use crate::prefs::Prefs;
+use crate::private::Shown;
 use crate::spaces::{Space, Within};
 use crate::store::{Answer, Folder, Head, Save, Saver, Sqlite, Store, Write};
 use crate::format::Slash;
@@ -28,6 +28,8 @@ use crate::{actions, agents, beside, bring, carry, drag, editor, export, files, 
 /// Written this long after the last keystroke, and at least this often while typing goes on.
 pub const SAVE_AFTER: f64 = 0.3;
 pub const SAVE_WITHIN: f64 = 1.0;
+/// So many seconds without a letter or a click are a pause.
+const PAUSE: f64 = 2.0;
 
 /// The field for a link's address.
 pub struct LinkBar {
@@ -37,6 +39,8 @@ pub struct LinkBar {
     pub had_link: bool,
     /// The note it leads to. It is then opened or removed here, not written.
     pub note: Option<u64>,
+    /// Or somebody with an account, by their number.
+    pub mate: Option<i64>,
 }
 
 /// How far the page of a note has moved under the bar.
@@ -56,6 +60,12 @@ pub struct App {
     pub folders: Vec<Folder>,
     /// The spaces beside Personal.
     pub spaces: Vec<Space>,
+    /// Private folders, each a space of its own in one of those.
+    pub private: Vec<Space>,
+    /// Those with nothing in them that this device asked our server to take away.
+    pub(crate) tidied: HashSet<u64>,
+    /// Private folders that this device saw something in, and since when there is nothing in them.
+    pub(crate) filled: HashMap<u64, Option<f64>>,
     /// The one that is shown, or all of them.
     pub within: Within,
     /// What the list showed in each when it was left.
@@ -82,6 +92,7 @@ pub struct App {
     pub updates: Option<update::Updates>,
     pub count: crate::count::Count,
     pub tell: crate::tell::Tell,
+    pub safe: crate::safe::Doing,
     /// When the window goes, once somebody has closed it.
     closing: Option<f64>,
     /// Folders whose folders are shown.
@@ -140,6 +151,10 @@ pub struct App {
     /// Whether the window has the keyboard, as last drawn.
     pub focused: Cell<bool>,
     pub toast: Option<Toast>,
+    /// What can be undone after its message is gone.
+    pub back: crate::back::Back,
+    /// When it last looked, for `now`.
+    pub(crate) looked: f64,
     /// Somebody tried to change what they may only read.
     pub(crate) refused: bool,
     pub find: Option<Find>,
@@ -152,7 +167,7 @@ pub struct App {
     pub drop_space: Option<crate::spaces::Id>,
     /// The day a task would go to, or none.
     pub drop_day: Option<Option<i32>>,
-    /// Notes deleted for good, on the disk until `going_at`.
+    /// Notes deleted forever, on the disk until `going_at`.
     pub going: Vec<Head>,
     pub going_at: f64,
     /// Where a dragged folder would go between the others.
@@ -182,6 +197,10 @@ pub struct App {
     pub web: Option<Doc>,
     /// How far the page has moved under its bar.
     pub under: Under,
+    /// A note over the page of an app.
+    pub peek: Option<crate::peek::Peek>,
+    /// Of an event that comes back: the day on which the time begins that is looked at.
+    pub time: Option<(u64, i64)>,
     /// The same in points, to come back to.
     pub page_y: f32,
     /// The list has moved under its heading.
@@ -201,6 +220,7 @@ pub struct App {
     pub copying: Option<Receiver<ClipboardContent>>,
     pub saver: Saver,
     pub offset: i64,
+    pub seen: crate::clock::Seen,
     pub prefs: Prefs,
     /// As they were last written.
     kept_prefs: Prefs,
@@ -235,6 +255,8 @@ pub struct App {
     pub goal: Option<f32>,
     /// When the oldest unsaved change was made, and the newest.
     pub(crate) unsaved: Option<(f64, f64)>,
+    /// When something was last written in a note.
+    pub(crate) wrote: Option<std::time::Instant>,
     /// A note asked for but not read yet.
     pub(crate) loading: Option<u64>,
 }
@@ -259,7 +281,7 @@ impl App {
             notes.retain(|h| !trash::old(h, now) || store.delete(h.id).is_err());
         }
         let (sections, folders): (Vec<_>, Vec<_>) = store.folders().unwrap_or_default().into_iter().partition(|f| f.section);
-        let spaces = store.spaces().unwrap_or_default();
+        let (private, spaces): (Vec<Space>, Vec<Space>) = store.spaces().unwrap_or_default().into_iter().partition(|x| x.within.is_some());
         let within = Within::read(&store.setting("space").ok().flatten().unwrap_or_default());
         let within = if spaces.is_empty() || matches!(within, Within::Only(Some(id)) if spaces.iter().all(|x| x.id != id)) { Within::All } else { within };
         let hide = store.setting("hide").ok().flatten().and_then(|h| h.parse().ok()).unwrap_or(0).min(2);
@@ -275,7 +297,8 @@ impl App {
         let remind = crate::remind::Remind::read(store.setting("remind").ok().flatten().as_deref());
         let prefs = store.setting("prefs").ok().flatten().map(|p| Prefs::read(&p)).unwrap_or_default();
         // The first note is read here, before there is a window to hold up.
-        let first = notes.iter().find(|h| h.trashed.is_none() && within.has(h.space)).cloned().and_then(|h| store.load(h.id).ok().map(|rows| (h, Doc::load(rows))));
+        let shown = Shown::of(within, &private);
+        let first = notes.iter().find(|h| h.trashed.is_none() && shown.has(h.space)).cloned().and_then(|h| store.load(h.id).ok().map(|rows| (h, Doc::load(rows))));
         let mentioned = first.as_ref().and_then(|f| store.mentions(f.0.id).ok()).unwrap_or_default();
         let kept = |k: &str, store: &mut Box<dyn Store>| store.setting(k).ok().flatten();
         let mut apps = Apps::read(kept("apps", &mut store), &kept("app-folders", &mut store).unwrap_or_default());
@@ -292,13 +315,16 @@ impl App {
             if new.map(|o| store.put_own(&o)).collect::<Result<Vec<_>, _>>().is_ok() { let _ = store.put_setting("calendar-off", ""); }
         }
         let plugs = crate::plug::Plugs::new(store.plugins().unwrap_or_default(), store.own().unwrap_or_default(), kept("plugins-list", &mut store));
-        let count = crate::count::read(kept("count", &mut store), kept("counted", &mut store));
+        let count = crate::count::read(kept("count", &mut store), kept("counted", &mut store), kept("used", &mut store));
         let tell = crate::tell::read(kept("feedback", &mut store));
         let saver = Saver::new(store);
         let mut app = App {
             notes,
             folders,
             spaces,
+            private,
+            tidied: HashSet::new(),
+            filled: HashMap::new(),
             within,
             kept_scopes: HashMap::new(),
             scope: Scope::All,
@@ -318,6 +344,7 @@ impl App {
             updates: None,
             count,
             tell,
+            safe: crate::safe::Doing::default(),
             closing: None,
             unfolded,
             sections,
@@ -352,6 +379,8 @@ impl App {
             sync,
             focused: Cell::new(true),
             toast: None,
+            back: Default::default(),
+            looked: 0.0,
             refused: false,
             find: None,
             quick: quick::Quick::default(),
@@ -374,6 +403,8 @@ impl App {
             dropping: None,
             code: RefCell::default(),
             under: Under::default(),
+            peek: None,
+            time: None,
             page_y: 0.0,
             list_under: false,
             past: None,
@@ -387,6 +418,7 @@ impl App {
             copying: None,
             saver,
             offset: crate::store::local_offset(),
+            seen: crate::clock::Seen::now(),
             themes: themes(&prefs),
             kept_prefs: prefs.clone(),
             prefs,
@@ -406,6 +438,7 @@ impl App {
             press: None,
             goal: None,
             unsaved: None,
+            wrote: None,
             loading: None,
         };
         if let Some((h, doc)) = first {
@@ -417,7 +450,7 @@ impl App {
             (app.open, app.doc) = (None, Doc::empty());
             app.agents.client = Some(agents::client::Client::new(since));
         }
-        if !client { app.join_folders() }
+        if !client { app.join_folders(|_| false) }
         app.relist();
         remarks::again(&mut app);
         app.saver.index();
@@ -457,10 +490,17 @@ impl App {
         t.phone = self.phone.get();
         t.lights = self.lights.get() > 0.0;
         t.room = self.room.get();
-        (t.look.size, _) = self.size_here();
+        (t.look.size, _) = if self.peek.is_some() { self.size_of_page() } else { self.size_here() };
         if self.web.is_some() {
             (t.look.size, t.look.wide) = (theme::Size::PAGE, false);
         }
+        t
+    }
+
+    /// The same for a note over the page of an app, which can have another size.
+    pub fn note_theme(&self) -> Theme {
+        let mut t = self.theme();
+        (t.look.size, _) = self.size_here();
         t
     }
 
@@ -505,11 +545,9 @@ impl App {
         let now = when::now();
         let head = Head { id: new_id(), title: String::new(), preview: String::new(), created: now, edited: now, folder: self.new_goes_to(), space: self.new_space(), tags: self.new_has_tags(), ..Head::default() };
         self.doc = Doc::new(blocks);
-        self.mentioned.clear();
-        self.open = Some(head.clone());
         self.step(Stop::Note(head.id));
         let (space, folder) = (head.space, head.folder);
-        self.notes.insert(0, head);
+        self.put_new(head);
         if self.scope == Scope::Trash || matches!(self.scope, Scope::Folder(f) if folder != Some(f)) {
             self.scope = Scope::Inbox;
         }
@@ -517,6 +555,13 @@ impl App {
         self.relist();
         self.closed_note();
         self.changed(tx);
+    }
+
+    /// Its words are on the page already.
+    pub(crate) fn put_new(&mut self, head: Head) {
+        self.mentioned.clear();
+        self.open = Some(head.clone());
+        self.notes.insert(0, head);
     }
 
     /// There is nothing to show yet.
@@ -527,8 +572,9 @@ impl App {
     pub fn new_note(&mut self, tx: &mut Tx) {
         self.welcome = false;
         // From the page of an app there is no list beside it that shows where that was.
-        let app = !self.in_notes();
+        let app = !self.notes_page();
         if app { crate::way::leave(self, false, tx) }
+        self.peek = None;
         self.apps.page = Page::Notes;
         (self.find, self.menu, self.over, self.drawer) = (None, None, None, false);
         self.keep_prefs();
@@ -578,6 +624,7 @@ impl App {
 
     /// Opens a note, wherever one is.
     pub fn open_note(&mut self, id: u64) {
+        self.peek = None;
         self.apps.page = Page::Notes;
         self.step(Stop::Note(id));
         self.show_note(id);
@@ -585,6 +632,8 @@ impl App {
 
     /// The same for one that comes in place of another, which may be behind the page of an app.
     pub(crate) fn show_note(&mut self, id: u64) {
+        self.time = None;
+        self.peek = None;
         if let Some(space) = self.note(id).map(|h| h.space) {
             self.reach(space);
         }
@@ -642,10 +691,12 @@ impl App {
         }
         // The Undo in a message is for the change it tells of, not for one made since.
         self.toast.take_if(|t| matches!(t.undo, Some(crate::library::Undo::Words)));
+        self.back.wrote = true;
         seek::again(self);
         let now = tx.clock();
         let first = self.unsaved.map_or(now, |u| u.0);
         self.unsaved = Some((first, now));
+        self.wrote = Some(std::time::Instant::now());
         let (after, within) = self.save_after();
         tx.wake_at((now + after).min(first + within));
         beside::follow(self);
@@ -671,6 +722,12 @@ impl App {
         }
     }
 
+    /// Whether somebody is writing in a note right now.
+    pub fn is_writing(&self) -> bool { self.wrote.is_some_and(|t| t.elapsed().as_secs_f64() < PAUSE) }
+
+    /// The same, or clicking, so that nothing opens under their hands by itself.
+    pub fn is_busy(&self) -> bool { self.is_writing() || rune::last_input().is_some_and(|t| t.elapsed().as_secs_f64() < PAUSE) }
+
     pub fn save_now(&mut self) {
         let waits = self.unsaved.take().is_some();
         let Some(open) = &self.open else { return };
@@ -679,7 +736,13 @@ impl App {
         }
     }
 
+    /// The time that everything waits by. A finger that lets go says 0, and what begins then would be over at once.
+    pub fn now(&self, tx: &Tx) -> f64 {
+        tx.clock().max(self.looked)
+    }
+
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        self.looked = clock;
         let mut shown = false;
         if let Some(at) = self.closing {
             if clock + 1e-4 >= at { tx.close_window() } else { tx.wake_at(at) }
@@ -694,18 +757,21 @@ impl App {
             if clock + 1e-4 >= due { self.save_now() } else { tx.wake_at(due) }
         }
         shown |= self.say_refused(tx);
+        shown |= crate::clock::poll(self, clock, tx);
         crate::project::poll(self, tx);
         crate::who::poll(self);
         apps::canvas::ask(self);
         shown |= agents::poll(self, clock, tx);
         shown |= sync::poll(self, clock, tx);
         shown |= beside::poll(self, clock, tx);
+        apps::lanes::poll(self);
         shown |= apps::tasks::poll(self, clock, tx);
         shown |= apps::calendar::outside::poll(self, clock, tx);
         apps::calendar::ours::poll(self, clock, tx);
+        shown |= apps::calendar::week::poll(self, clock, tx);
         shown |= crate::dash::feed::poll(self, clock, tx);
         shown |= crate::plug::poll(self, clock, tx);
-        shown |= crate::news::poll(self, tx);
+        shown |= crate::news::poll(self, tx) | remarks::wanted(self, tx);
         shown |= crate::remind::poll(self, clock, tx);
         shown |= crate::count::poll(self, clock, tx) | crate::sample::alone(self);
         crate::tell::poll(self, clock, tx);
@@ -719,7 +785,7 @@ impl App {
         }
         if let Some(t) = &self.toast {
             if clock + 1e-4 >= t.until {
-                self.toast = None;
+                crate::back::put_by(self);
                 shown = true;
             } else {
                 tx.wake_at(t.until);
@@ -756,7 +822,7 @@ impl App {
                     self.trouble = Some(format!("That note could not be opened: {e}"));
                     shown = true;
                 }
-                Answer::Ticks(n, all) => shown |= self.tasks_came(n, all),
+                Answer::Ticks(n, all, named) => shown |= self.tasks_came(n, all, named),
                 Answer::Named(id, all) => shown |= self.named_came(id, all),
                 Answer::Attached(n, all) => shown |= self.attached_came(n, all),
                 Answer::Things(id, all) => shown |= apps::canvas::came(self, id, all),
@@ -790,7 +856,7 @@ impl App {
     /// Somebody closed the window. Letters typed in the same instant are still on their way here, so it goes a moment later.
     pub fn close_soon(&mut self, tx: &mut Tx) -> CloseResponse {
         if self.closing.is_none() { crate::plug::closes(self, tx.clock()) }
-        let at = *self.closing.get_or_insert(tx.clock() + 0.06);
+        let at = *self.closing.get_or_insert(tx.clock().max(self.looked) + 0.06);
         tx.wake_at(at);
         CloseResponse::Defer
     }
@@ -802,7 +868,7 @@ impl App {
         self.keep_quick();
         self.forget_going();
         self.keep_prefs();
-        if !self.saver.settle(Duration::from_secs(20)) {
+        if !self.saver.settle(crate::store::PATIENCE) {
             eprintln!("sandstone: the last change may not have been saved");
         }
     }
@@ -884,25 +950,26 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     if s.web.is_some() {
         s.pane.set(win.0);
         return row().key("root").w_full().h_full().fill(t.paper).child(web::view(s, t, win))
-            .children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(popup::toast(s, t, win))
+            .children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win))
             .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win));
     }
     if s.first() {
-        return bring::view::welcome(s, t, win).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(popup::toast(s, t, win))
+        return bring::view::welcome(s, t, win).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win))
             .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win));
     }
     let sheet = row().key("sheet").grow(1.0).min_w(0.0).h_full().radius(12.0).clip_corners([12.0; 4]).fill(t.paper).border(1.0, t.hair)
         .children(list.then(|| list::view(s, t, !side).opacity(dim)))
-        .child(if s.in_notes() { editor::view(s, t, narrow, dim) } else { apps::view(s, t, s.apps.page, narrow, win) });
+        .child(if s.notes_page() { editor::view(s, t, narrow, dim) } else { apps::view(s, t, s.apps.page, narrow, win) });
+    let peeks = s.peek.is_some();
     let mut root = row().key("root").w_full().h_full().pt(room.top).pr(room.right).pb(room.bottom).pl(room.left).fill(t.bg)
-        .children(side.then(|| side::view(s, t).opacity(dim)))
-        .child(row().grow(1.0).min_w(0.0).h_full().pt(8.0).pr(8.0).pb(8.0).pl(if side { 0.0 } else { 8.0 }).child(sheet));
+        .children(side.then(|| still(side::view(s, t).opacity(dim), peeks)))
+        .child(row().grow(1.0).min_w(0.0).h_full().pt(8.0).pr(8.0).pb(8.0).pl(if side { 0.0 } else { 8.0 }).child(still(sheet, peeks)));
     root = root.on_button(crate::way::mouse);
     if s.letters > 0 {
         root = root.on_pointer_move(|s: &mut App, _| s.letters = 0);
     }
     if crate::plug::stage::is_page(s) {
-        root = root.on_paste(|s: &mut App, text, tx| { crate::plug::stage::paste(s, text, tx); });
+        root = root.on_paste_content(|s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| crate::plug::stage::paste(s, c, tx));
     }
     if side {
         root = root.child(edges::edge(s, t, false, room.left + wide.side, win.1));
@@ -915,11 +982,17 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             .shadow(0.0, 36.0, Color::BLACK.alpha(0.18)).modal(true, |s: &mut App| s.drawer = false)
             .child(col().h_full().child(side::view(s, t))));
     }
+    root = root.children(crate::peek::view(s, win));
     if let Some(bar) = &s.link {
         root = root.child(editor::link_bar(s, bar, t));
     }
-    root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win)).children(popup::view(s, t)).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(popup::toast(s, t, win)).children(crate::tray::view(s, t, win)).children(drag::view(s, t, win))
+    root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win)).children(popup::view(s, t)).children(over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win)).children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win)).children(crate::tray::view(s, t, win)).children(drag::view(s, t, win))
         .children(walk::next_view(s, t, win)).children(walk::letters_view(s, win))
+}
+
+/// What is behind a note stays as it is, and nothing in it can be pressed.
+fn still(e: El, on: bool) -> El {
+    if on { e.inert() } else { e }
 }
 
 /// The window's settings, with the state filled in by `init`.

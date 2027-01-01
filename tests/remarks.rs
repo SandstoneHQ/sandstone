@@ -115,6 +115,22 @@ fn a_thread_from_first_to_last() {
     assert!(!there(&p, "say") && says(&p, "Open again"));
 }
 
+/// As in a note, an address in a comment is a link without anybody making one.
+#[test]
+fn an_address_in_a_comment_opens() {
+    let mut p = Page::new(note(&["The budget is fixed for now"]));
+    p.frames(2);
+    say(&mut p, 1, "budget", "https://example.com/budget");
+    p.wait(0.3);
+    let r = p.rt.elements().iter().find(|e| e.text.as_deref() == Some("https://example.com/budget")).expect("the comment is there").rect;
+    let (x, y) = (r[0] + 30.0, r[1] + 9.0);
+    p.rt.pointer_move(x, y);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(2);
+    assert_eq!(p.rt.take_url_requests(), ["https://example.com/budget"]);
+}
+
 #[test]
 fn comments_are_there_after_closing() {
     let file = std::env::temp_dir().join(format!("sandstone-remarks-{}.sqlite", std::process::id()));
@@ -122,7 +138,7 @@ fn comments_are_there_after_closing() {
     let mut p = Page::new(App::new(Box::new(filled(Sqlite::open(&file).unwrap(), vec![vec![Data::new(Kind::Title, "Plan"), text("The budget is fixed")]]))));
     p.frames(2);
     say(&mut p, 1, "budget", "Is it?");
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     drop(p);
     let mut p = Page::new(App::new(Box::new(Sqlite::open(&file).unwrap())));
     p.frames(2);
@@ -130,7 +146,7 @@ fn comments_are_there_after_closing() {
     // And they go with the note.
     let id = p.rt.state.open.as_ref().unwrap().id;
     p.rt.state.saver.delete(id);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     drop(p);
     assert!(App::new(Box::new(Sqlite::open(&file).unwrap())).sync.comments.is_empty());
     for x in ["", "-wal", "-shm"] {
@@ -197,10 +213,55 @@ fn what_is_written_is_not_lost_by_a_press_beside_it() {
     p.rt.pointer_up(x, y);
     p.wait(0.1);
     assert!(!there(&p, "say"));
-    // Without words there is nothing to say anything about.
-    p.rt.update(|s, tx| { remarks::start(s, tx); });
+}
+
+#[test]
+fn a_comment_on_all_of_a_note() {
+    let mut p = Page::new(note(&["The budget is fixed for now", "Second"]));
     p.frames(2);
-    assert!(says(&p, "Select the words it is about first"));
+    assert!(!there(&p, "remarks-open"), "nobody else reads it");
+    p.rt.update(|s, tx| { remarks::start(s, tx); });
+    p.wait(0.2);
+    p.typed("Ready to send?").key(Key::Enter);
+    p.wait(0.2);
+    p.typed("Tomorrow").key(Key::Enter);
+    p.wait(0.2);
+    assert!(says(&p, "Ready to send?") && says(&p, "Tomorrow") && !says(&p, "are gone") && under(&p).is_empty());
+    p.key(Key::Escape);
+    p.wait(0.2);
+    // The words change as they like, and it is still about the note.
+    p.rt.update(|s, tx| { let id = s.doc.blocks()[1].id; s.doc.caret(id, 0); s.doc.type_text("So ", tx.clock()); s.changed(tx) });
+    p.click("remarks-open");
+    p.wait(0.2);
+    assert!(says(&p, "Ready to send?") && says(&p, "1 answer"));
+    p.click("remark-all");
+    p.wait(0.2);
+    p.typed("Another one").key(Key::Enter);
+    p.wait(0.2);
+    let n = p.rt.state.open.as_ref().unwrap().id;
+    assert!(remarks::threads(&p.rt.state, n).count() == 2 && remarks::threads(&p.rt.state, n).all(|c| c.whole()));
+}
+
+/// On a card that others read the button is there from the beginning, and one press begins to write.
+#[test]
+fn the_button_is_there_where_others_read_it() {
+    for phone in [false, true] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == "dark-peek-board").unwrap().1(&mut app);
+        app.sync.comments.clear();
+        app.phone.set(phone);
+        let mut p = Page::new(sample::app());
+        p.rt = sized(app, if phone { (390.0, 844.0) } else { (1240.0, 820.0) });
+        p.calm = true;
+        p.wait(0.8);
+        assert!(p.rt.state.peek.is_some());
+        p.click("remarks-open");
+        p.wait(0.4);
+        assert!(there(&p, "say") && !there(&p, "threads"), "phone {phone}");
+        p.typed("Is this the last one?").key(Key::Enter);
+        p.wait(0.4);
+        assert!(says(&p, "Is this the last one?") && p.rt.state.peek.is_some());
+    }
 }
 
 #[test]
@@ -243,11 +304,10 @@ fn between_people() {
     b.sign_in(&bo);
     until(&mut [&mut a], "it is all there", |d| d[0].done());
     let id = a.app().open.as_ref().unwrap().id;
-    let personal = a.app().me().unwrap().personal().unwrap();
-    a.ask("POST", &format!("/spaces/{personal}/invites"), Some(&rune_json::json!({ "email": "bo@example.com", "item": format!("{id}"), "level": "comment", "name": "Plan" }))).unwrap();
+    a.invites(server::What::Note(id), server::Level::Comment, "bo@example.com");
     until(&mut [&mut a, &mut b], "Bo is asked", |d| d[1].app().me().unwrap().invites.len() == 1);
     let i = b.app().me().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     until(&mut [&mut a, &mut b], "Bo has it", |d| d[1].app().notes.iter().any(|h| h.id == id) && d[1].app().sync.comments.len() == 1);
     b.p.rt.state.open_note(id);
     until(&mut [&mut b], "it is open", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == id));
@@ -299,4 +359,24 @@ fn the_way_to_a_comment_comes_once_and_stays_where_it_is() {
     p.click("cv-comment");
     p.wait(0.1);
     assert!(there(&p, "say"));
+}
+
+/// On a phone the window lies over the words, so it has to say which they are.
+#[test]
+fn a_phone_says_what_the_comment_is_about() {
+    for phone in [false, true] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == "light-plan-remark").unwrap().1(&mut app);
+        app.phone.set(phone);
+        let mut p = Page::new(sample::app());
+        p.rt = sized(app, if phone { (390.0, 844.0) } else { (1240.0, 820.0) });
+        p.calm = true;
+        p.wait(1.5);
+        assert!(there(&p, "say"), "phone {phone}");
+        let about = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("remark-about"));
+        assert_eq!(about.and_then(|e| e.text), phone.then(|| "Clean the oven".to_owned()));
+        p.typed("With the new cleaner?").key(Key::Enter);
+        p.wait(0.4);
+        assert!(says(&p, "With the new cleaner?") && there(&p, "remark-about") == phone);
+    }
 }

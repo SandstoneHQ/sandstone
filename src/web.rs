@@ -13,6 +13,7 @@ use crate::{editor, icons, when};
 pub const PAGE: &str = "web-page";
 
 pub fn open(s: &mut App, tx: &mut Tx) {
+    crate::peek::whole(s, tx);
     if s.web.is_some() || s.open.is_none() {
         return;
     }

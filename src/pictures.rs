@@ -122,13 +122,22 @@ fn insert(s: &mut App, new: Vec<Data>, tx: &mut Tx) {
 
 /// Asks for files. The ones chosen go where the caret is.
 pub fn choose(pictures: bool, tx: &mut Tx) {
+    chosen(pictures, tx, |s, paths, tx| add_files(s, &paths, tx));
+}
+
+/// Asks for pictures, for somewhere else than the open note.
+pub fn ask(tx: &mut Tx, then: impl FnOnce(&mut App, Vec<PathBuf>, &mut Tx) + Send + 'static) {
+    chosen(true, tx, then);
+}
+
+fn chosen(pictures: bool, tx: &mut Tx, then: impl FnOnce(&mut App, Vec<PathBuf>, &mut Tx) + Send + 'static) {
     let options = FileDialogOptions {
         title: if pictures { "Add a picture" } else { "Add a file" }.into(),
         filters: if pictures { vec![("Pictures".into(), ENDS.iter().map(|e| (*e).to_owned()).collect())] } else { Vec::new() },
         ..FileDialogOptions::default()
     };
     tx.open_files(options, |s: &mut App, answer, tx| match answer {
-        Ok(Some(paths)) => add_files(s, &paths, tx),
+        Ok(Some(paths)) => then(s, paths, tx),
         Ok(None) => {}
         Err(_) => s.say("The window for choosing files did not open", None, tx),
     });
@@ -164,12 +173,12 @@ pub fn dropped(s: &mut App, paths: &[PathBuf], tx: &mut Tx) {
 
 /// The width of the words on the page.
 pub fn column(s: &App, t: Theme) -> f32 {
-    (s.pane.get().min(t.page_w()) - 2.0 * t.pad()).max(80.0)
+    (s.paper_w().min(t.page_w()) - 2.0 * t.pad()).max(80.0)
 }
 
 /// The width of the page's column, of a picture on it, and the picture's height.
 fn sizes(s: &App, t: Theme, p: Pic) -> (f32, f32, f32) {
-    let pane = s.pane.get();
+    let pane = s.paper_w();
     let column = column(s, t);
     // A small picture stays small: made larger it only shows its pixels.
     let own = p.w as f32;
@@ -284,6 +293,30 @@ pub fn filling(s: &App, t: Theme, file: u64, w: f32, h: f32) -> El {
     }
 }
 
+/// On a canvas. One that isn't on this device yet says so, when there is room for it.
+pub fn lying(s: &App, t: Theme, file: u64, w: f32, h: f32) -> El {
+    let shown = image(s, file, w.max(h));
+    let wrong = shown.as_ref().and_then(|i| i.error()).map(|e| if e.0 == MISSING { s.not_here(true) } else { "This picture could not be read" });
+    let e = filling(s, t, file, w, h).radius(8.0);
+    let e = if wrong.is_some() { e.fill(theme::solid(t.wash, t.paper)) } else { e };
+    match wrong {
+        Some(words) if w > 120.0 && h > 50.0 => e.center().px(10.0).child(text(words).font(theme::UI_SMALL).color(t.soft).wrap().align(rune::Align::Center)),
+        _ => e,
+    }
+}
+
+/// The same over the words of a card, with round corners above.
+pub fn cover(s: &App, t: Theme, file: u64, w: f32, h: f32, r: f32) -> El {
+    let e = el().w(w).h(h).corners([r, r, 0.0, 0.0]).fill(t.wash);
+    match image(s, file, w.max(h)) {
+        Some(i) if i.error().is_none() => {
+            let e = e.pixels_fit(i.pixels(), SurfaceFit::Fill);
+            if t.dark { e.child(el().absolute(0.0, 0.0).w(w).h(h).corners([r, r, 0.0, 0.0]).fill(Color::BLACK.alpha(0.08))) } else { e }
+        }
+        _ => e,
+    }
+}
+
 /// Bright pictures are a little quieter on a dark page.
 pub fn dim(e: El, t: Theme, w: f32, h: f32, r: f32) -> El {
     if t.dark { e.child(el().absolute(0.0, 0.0).w(w).h(h).radius(r).fill(Color::BLACK.alpha(0.08))) } else { e }
@@ -311,6 +344,7 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, p: Pic, caption: El) -> El {
         .child(pic);
     if s.web.is_none() {
         hold = hold.cursor(Cursor::Pointer).focusable(true).on_press(move |s: &mut App, tx: &mut Tx| pick(s, id, tx))
+            .on_secondary_press(move |s: &mut App, _, tx| pick(s, id, tx))
             .on_key(move |s: &mut App, ev, tx| on_key(s, id, ev, tx));
     }
     if !s.reads() {

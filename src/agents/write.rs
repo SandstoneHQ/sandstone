@@ -23,6 +23,7 @@ pub fn out(blocks: &[Data], now: Now) -> String {
     let body = if blocks.first().is_some_and(|d| d.kind == Kind::Title) { &blocks[1..] } else { blocks };
     markdown(body, now.offset, &|to| match to {
         Away::Note(id) => Some(links::address(id)),
+        Away::Person => Some(String::new()),
         Away::File(file) => find(&|k| match k { Kind::Picture(p) => p.file == file, Kind::File(a) => a.file == file, _ => false }).map(|id| format!("{BLOCK}{id:x}")),
         Away::Inset(x) => find(&|k| k == Kind::Inset(x)).map(|id| format!("[{}]({BLOCK}{id:x})", x.words(None))),
     }).trim_end().to_owned()
@@ -86,7 +87,7 @@ fn keep_plans(old: &[Data], new: &mut [Data], now: Now, me: i64) {
         let Some((Kind::Todo { done: had, plan: w, .. }, shown)) = was.get(&d.id).copied() else { continue };
         let Kind::Todo { level, done, plan: mut p } = d.kind else { continue };
         if done && !shown { (p.every, p.day) = (p.every.or(w.every), p.day.or(w.day)) }
-        (p.who, p.by, p.done) = (w.who, w.by, w.done);
+        (p.who, p.given, p.by, p.done) = (w.who, w.given, w.by, w.done);
         if done != shown { press.push((i, done)) }
         d.kind = Kind::Todo { level, done: had, plan: p };
     }

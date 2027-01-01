@@ -15,12 +15,15 @@ use crate::app::App;
 use crate::apps::{Id, Place, canvas, kanban};
 use crate::doc::{Data, Kind, new_id};
 use crate::library::title;
-use crate::spaces::{self, Within};
+use crate::spaces;
 use crate::stage::{Column, STAGES, Stage};
 use crate::store::{Folder, Given, Head};
+use crate::times::Times;
 use crate::when::{self, Date};
 use crate::{links, plan, planned, tags};
 use crate::apps::tasks as page;
+
+mod projects;
 
 /// How much one answer says. Agents cut off what is much longer.
 const LONG: usize = 60_000;
@@ -46,6 +49,9 @@ pub struct Tool {
 
 const NOTES: &str = r#""notes":{"type":"array","items":{"type":"string"},"description":"Ids of notes"}"#;
 
+/// The fields of an event that `read_times` understands.
+macro_rules! times { () => { r#""ends":{"type":"string","description":"14:30, 90 minutes, or a last day such as 2027-01-03"},"repeats":{"type":"string","description":"every day, every monday, every 2 weeks, every month"},"until":{"type":"string","description":"The last day it can repeat on"},"except":{"type":"array","items":{"type":"string"},"description":"Days on which it doesn't happen"},"reminder":{"type":"string","description":"How long before, such as 10 minutes or 1 day, or none"}"# } }
+
 /// `$notes` in the fields stands for [`NOTES`].
 pub static ALL: &[Tool] = &[
     Tool { id: "notes_search", name: "Search", line: "Find notes by their words, folder, tag or date", app: None, changes: false,
@@ -56,7 +62,7 @@ pub static ALL: &[Tool] = &[
         takes: r#"$notes,"from":{"type":"integer","description":"For a very long note: the letter to go on from"}"#, needs: &["notes"] },
     Tool { id: "notes_create", name: "New note", line: "Make a note in a folder you may change", app: None, changes: true,
         tells: "Make a note. The title is not part of the text.",
-        takes: r#""title":{"type":"string"},"text":{"type":"string","description":"Markdown"},"folder":{"type":"string","description":"Name, path or id. The Inbox of Personal if you leave it out"},"tags":{"type":"array","items":{"type":"string"}},"date":{"type":"string","description":"2026-12-30 or 2026-12-30 14:00"}"#, needs: &["title"] },
+        takes: concat!(r#""title":{"type":"string"},"text":{"type":"string","description":"Markdown"},"folder":{"type":"string","description":"Name, path or id. The Inbox of Personal if you leave it out"},"tags":{"type":"array","items":{"type":"string"}},"date":{"type":"string","description":"2026-12-30 or 2026-12-30 14:00"},"#, times!()), needs: &["title"] },
     Tool { id: "notes_write", name: "Write in a note", line: "Add to a note, or change its words. The old ones stay as a version", app: None, changes: true,
         tells: "Change what a note says. Do one of these: `append` adds Markdown at the end; `old` and `new` replace a piece of the text exactly as notes_read shows it, which has to be there once; `text` replaces all of it, so read the note first and keep what should stay, also the sandstone://block/ links. `title` changes the title and can go with any of them.",
         takes: r#""note":{"type":"string"},"append":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"text":{"type":"string"},"title":{"type":"string"}"#, needs: &["note"] },
@@ -64,12 +70,12 @@ pub static ALL: &[Tool] = &[
         tells: "Move notes to another folder, or to an Inbox.", takes: r#"$notes,"folder":{"type":"string","description":"Name, path or id, or Inbox"}"#, needs: &["notes", "folder"] },
     Tool { id: "notes_tag", name: "Add or remove tags", line: "On one note or many", app: None, changes: true,
         tells: "Add tags to notes, or take them off.", takes: r#"$notes,"add":{"type":"array","items":{"type":"string"}},"remove":{"type":"array","items":{"type":"string"}}"#, needs: &["notes"] },
-    Tool { id: "notes_people", name: "Give notes to people", line: "Whose a card is", app: None, changes: true,
+    Tool { id: "notes_people", name: "Give notes to people", line: "Say who a note or a card is for", app: None, changes: true,
         tells: "Say who notes are for, or take people off. Their faces are on the cards of the board. Only people who can open the notes. Give names or email addresses, or `me` for the person whose notes these are.", takes: r#"$notes,"add":{"type":"array","items":{"type":"string"}},"remove":{"type":"array","items":{"type":"string"}}"#, needs: &["notes"] },
     Tool { id: "notes_pin", name: "Pin or unpin", line: "Keep a note at the top of its folder", app: None, changes: true,
         tells: "Pin notes to the top of the list, or unpin them with `on` false.", takes: r#"$notes,"on":{"type":"boolean"}"#, needs: &["notes"] },
     Tool { id: "notes_trash", name: "Move to Trash", line: "It can be put back. Agents can\u{2019}t empty the Trash", app: None, changes: true,
-        tells: "Move notes to the Trash. The person can put them back. You can't delete anything for good.", takes: "$notes", needs: &["notes"] },
+        tells: "Move notes to the Trash. The person can put them back. You can't delete anything permanently.", takes: "$notes", needs: &["notes"] },
     Tool { id: "notes_versions", name: "Older versions", line: "What a note said before", app: None, changes: false,
         tells: "The older versions of a note: a list of when they were written, or with `at` from that list, what the note said then.",
         takes: r#""note":{"type":"string"},"at":{"type":"integer"}"#, needs: &["note"] },
@@ -79,24 +85,38 @@ pub static ALL: &[Tool] = &[
         tells: "Every space and folder you may see, how many notes are in each, and what you may do there. A good first call.", takes: "", needs: &[] },
     Tool { id: "folders_create", name: "New folder", line: "Make a folder inside another", app: None, changes: true,
         tells: "Make a folder, in another folder or at the top of a space.", takes: r#""name":{"type":"string"},"in":{"type":"string","description":"The folder or space it goes in. Personal if you leave it out"}"#, needs: &["name"] },
-    Tool { id: "kanban_read", name: "Look at Kanban", line: "The columns of a folder and the cards in them", app: Some(Id::Kanban), changes: false,
+    Tool { id: "projects_read", name: "Look at projects", line: "Status, due date, what is late, and updates", app: None, changes: false,
+        tells: "The projects there are, with their status, due date and how much is done. With `folder`, one of them: what is late, what comes next, and the updates people wrote.",
+        takes: r#""folder":{"type":"string","description":"The folder of a project: its name, path or id"}"#, needs: &[] },
+    Tool { id: "projects_set", name: "Set up a project", line: "Give a folder a project page and a due date", app: None, changes: true,
+        tells: "Give a folder a project page, and set the day it is due. An empty `due` takes the day off. `page` false takes the project page off again; everything in the folder stays.",
+        takes: r#""folder":{"type":"string"},"due":{"type":"string","description":"2026-12-30"},"page":{"type":"boolean"}"#, needs: &["folder"] },
+    Tool { id: "projects_update", name: "Post an update", line: "Say how a project goes. Everybody in it is told", app: None, changes: true,
+        tells: "Post an update on a project: its status and a few sentences. Everybody in the project is told, so read the project first and write only what is true.",
+        takes: r#""folder":{"type":"string"},"status":{"type":"string","enum":["On track","At risk","Blocked"]},"text":{"type":"string","description":"Markdown, a few sentences"}"#, needs: &["folder", "status", "text"] },
+    Tool { id: "templates_list", name: "List templates", line: "Notes and projects to start from", app: None, changes: false,
+        tells: "Templates for notes and for whole projects: those that people saved, and ready-made ones.", takes: "", needs: &[] },
+    Tool { id: "templates_use", name: "Start from a template", line: "Make a note or a project from one", app: None, changes: true,
+        tells: "Start a note or a project from a template. A project gets its folder, notes, cards and tasks, with their days counted back from `due`. Without `due` they have no days.",
+        takes: r#""template":{"type":"string","description":"Its name, or its id from templates_list"},"name":{"type":"string","description":"What the new note or project is called"},"in":{"type":"string","description":"The folder or space it goes in. Personal if you leave it out"},"due":{"type":"string","description":"For a project: 2026-12-30"}"#, needs: &["template"] },
+    Tool { id: "kanban_read", name: "Look at Board", line: "The statuses of a folder and the cards in them", app: Some(Id::Kanban), changes: false,
         tells: "The board of a folder: its columns in order, and the notes that are cards in them.", takes: r#""folder":{"type":"string"}"#, needs: &["folder"] },
-    Tool { id: "kanban_add", name: "New card", line: "Make a card in a column", app: Some(Id::Kanban), changes: true,
+    Tool { id: "kanban_add", name: "New card", line: "Make a card with a status", app: Some(Id::Kanban), changes: true,
         tells: "Make a note that is a card on the board of a folder. It goes last in its column.",
         takes: r#""folder":{"type":"string"},"column":{"type":"string","description":"The first one if you leave it out"},"title":{"type":"string"},"text":{"type":"string","description":"Markdown"}"#, needs: &["folder", "title"] },
-    Tool { id: "kanban_move", name: "Move a card", line: "Put cards in another column, or in another place in it", app: Some(Id::Kanban), changes: true,
+    Tool { id: "kanban_move", name: "Move a card", line: "Give cards another status, or another place under it", app: Some(Id::Kanban), changes: true,
         tells: "Put notes in a column of the board of the folder they are in. They go last there, or above the card `before`.",
         takes: r#"$notes,"column":{"type":"string"},"before":{"type":"string","description":"The id of a card in that column"}"#, needs: &["notes", "column"] },
-    Tool { id: "kanban_columns", name: "Change columns", line: "Add, rename, reorder or remove a column. No card is lost", app: Some(Id::Kanban), changes: true,
+    Tool { id: "kanban_columns", name: "Change statuses", line: "Add, rename, reorder or remove a status. No card is lost", app: Some(Id::Kanban), changes: true,
         tells: "Set the columns of a folder's board: all their names, in order. A name that is missing removes that column, and its cards go to the one beside it. Give new names of columns that stay in `rename`, as old name to new name.",
         takes: r#""folder":{"type":"string"},"columns":{"type":"array","items":{"type":"string"}},"rename":{"type":"object","additionalProperties":{"type":"string"}}"#, needs: &["folder", "columns"] },
     Tool { id: "calendar_read", name: "Look at Calendar", line: "Notes with a date, between two days", app: Some(Id::Calendar), changes: false,
         tells: "Notes with a date between two days, both included. From today for 30 days if you leave them out.",
         takes: r#""from":{"type":"string","description":"2026-12-01"},"to":{"type":"string"},"folder":{"type":"string"}"#, needs: &[] },
     Tool { id: "calendar_set", name: "Set the date", line: "Give notes a day and a time, or take them off", app: Some(Id::Calendar), changes: true,
-        tells: "Give notes a date, such as 2026-12-30 or 2026-12-30 14:00. An empty date takes it off.", takes: r#"$notes,"date":{"type":"string"}"#, needs: &["notes", "date"] },
+        tells: "Give notes a date, such as 2026-12-30 or 2026-12-30 14:00. An empty date takes it off. An event can also have an end, repeat, and remind. What you leave out stays, and an empty value takes it off. To take out single days of one that repeats, give them in `except`.", takes: concat!(r#"$notes,"date":{"type":"string"},"#, times!()), needs: &["notes"] },
     Tool { id: "calendar_free", name: "Find free time", line: "Gaps between dated notes", app: Some(Id::Calendar), changes: false,
-        tells: "Free time between two days: the gaps between dated notes from 9:00 to 18:00. Notes have a start and no end, so each counts as an hour.",
+        tells: "Free time between two days: the gaps between dated notes from 9:00 to 18:00. A note without an end counts as an hour.",
         takes: r#""from":{"type":"string"},"to":{"type":"string"}"#, needs: &[] },
     Tool { id: "tasks_read", name: "Look at Tasks", line: "Every checkbox, with the note it is in", app: Some(Id::Tasks), changes: false,
         tells: "Checkboxes in all notes that are still open, with who each is for, its day, how it comes back, the note it is in and its id. `done` true gives the ticked ones too.",
@@ -118,7 +138,7 @@ pub static ALL: &[Tool] = &[
         takes: r#""canvas":{"type":"string","description":"Name or id"}"#, needs: &[] },
     Tool { id: "canvas_draw", name: "Add from text", line: "Place shapes and arrows from a few lines of text", app: Some(Id::Canvas), changes: true,
         tells: "Draw on a canvas from lines of text, below what is there. One line for each connection: `Phone app -> API -> PostgreSQL: saves`. `-->` is dashed and `<->` points both ways. `Name (details)` adds a smaller line. `[Our servers]` on a line of its own begins an area, and a blank line ends it. Known names such as PostgreSQL, Redis, S3 or Stripe get their logo. A canvas that isn't there is made.",
-        takes: r#""canvas":{"type":"string","description":"Name or id"},"text":{"type":"string"},"space":{"type":"string","description":"For a new canvas: the space it goes in, Personal if you leave it out"}"#, needs: &["canvas", "text"] },
+        takes: r#""canvas":{"type":"string","description":"Name or id"},"text":{"type":"string"},"folder":{"type":"string","description":"For a new canvas: the folder it goes in"},"space":{"type":"string","description":"For a new canvas in no folder: the space it goes in, Personal if you leave it out"}"#, needs: &["canvas", "text"] },
 ];
 
 pub fn get(id: &str) -> Option<&'static Tool> {
@@ -131,6 +151,10 @@ pub fn with(has: impl Fn(Id) -> bool) -> impl Iterator<Item = &'static Tool> {
 }
 
 impl Tool {
+    pub(crate) fn of_projects(&self) -> bool {
+        matches!(self.id.split_once('_'), Some(("projects" | "templates", _)))
+    }
+
     /// What its fields are, as JSON Schema.
     pub fn schema(&self) -> String {
         let takes = self.takes.replace("$notes", NOTES);
@@ -440,6 +464,59 @@ fn date_words(d: Date) -> String {
     d.minute.map_or(day_words(d.day), |m| format!("{} {}", day_words(d.day), when::clock(m)))
 }
 
+/// Its end and how it comes back, after a date in a line.
+fn more_words(s: &App, h: &Head, by: &str) -> String {
+    let end = crate::event::next(s, h).and_then(|d| h.times.end(d)).map(|e| format!(" to {}", date_words(e)));
+    let every = h.times.every_words(when::today(s.offset)).map(|e| format!("{by}{}", crate::times::small(&e)));
+    end.into_iter().chain(every).collect()
+}
+
+/// What an agent says about the end and the repeating of an event, put on what it is.
+fn read_times(a: &Args, d: Date, was: &Times, today: i64) -> Yes<Times> {
+    let mut t = was.clone();
+    for (key, how) in TIMES {
+        let value = match a.0.get(key) {
+            Some(Value::Array(_)) => a.list(key).join(", "),
+            _ => match a.str(key) { Some(v) => v.trim().to_owned(), None => continue },
+        };
+        if value.is_empty() {
+            match key { "ends" => t.long = 0, "repeats" => (t.every, t.until, t.skip) = (None, None, Vec::new()), "until" => t.until = None, "except" => t.skip.clear(), _ => t.remind = crate::times::Remind::Usual }
+        } else if !t.read_line(key, &value, d, today) {
+            return Err(format!("{key} can't be {value}. {how}").into());
+        }
+    }
+    if t.every.is_none() && (t.until.is_some() || !t.skip.is_empty()) { return Err("It doesn't repeat, so `until` and `except` say nothing".into()) }
+    Ok(t)
+}
+
+/// What can be said about them, and how.
+const TIMES: [(&str, &str); 5] = [("ends", "Write 14:30, 90 minutes or 2027-01-03, after the start"), ("repeats", "Write every day, every monday, every 2 weeks, every month or every year"), ("until", "Write a day, such as 2027-06-30"), ("except", "Write days, such as 2027-01-14"), ("reminder", "Write 10 minutes, 1 day or none")];
+
+fn set_dates(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
+    if a.str("date").is_some_and(|d| d.trim().is_empty()) || !TIMES.iter().any(|t| a.0.get(t.0).is_some()) { return set_values(s, who, a, "calendar") }
+    let ids = find_notes(s, who, a)?;
+    let today = when::today(s.offset);
+    let date = a.str("date").map(|d| read_date(d, today)).transpose()?.flatten();
+    let mut new: HashMap<u64, (Date, Times)> = HashMap::new();
+    for id in &ids {
+        let Some(h) = s.note(*id) else { continue };
+        let Some(d) = date.or(h.date) else { return Err(format!("{} has no date yet. Give a `date` too", title(h)).into()) };
+        let by = h.date.map_or(0, |was| d.day - was.day);
+        let mut t = read_times(a, d, &if by == 0 { h.times.clone() } else { h.times.moved(by as i32, d.day) }, today)?;
+        // The first is on a day that fits.
+        let day = t.every.and_then(|e| Some(i64::from(e.first(i32::try_from(d.day).ok()?)))).unwrap_or(d.day);
+        t.skip.sort_unstable();
+        new.insert(*id, (Date { day, ..d }, t));
+    }
+    let all = heads(s, &ids, |h, f| if let Some((d, t)) = new.get(&h.id) { (f.date, f.times) = (Some(*d), t.clone()) });
+    if all.is_empty() { return Err(nothing("They are like that already")) }
+    let n = called(s, &all.iter().map(|x| x.0).collect::<Vec<_>>(), "note");
+    let says = |d: Date, t: &Times| { let w = t.words(d, today); t.every_words(today).map_or(w.clone(), |e| format!("{w}, {}", crate::times::small(&e))) };
+    let end = new.get(&all[0].0).map(|(d, t)| says(*d, t)).unwrap_or_default();
+    let say = (format!("set when {n} is"), format!("Set {n} to {end}"));
+    Ok(of_heads(s, all, Vec::new(), say, move |h| Line::Row(title(h).to_owned(), new.get(&h.id).map(|(d, t)| says(*d, t)).unwrap_or_default())))
+}
+
 fn read_date(s: &str, today: i64) -> Yes<Option<Date>> {
     let s = s.trim().replace('T', " ");
     if s.is_empty() {
@@ -497,6 +574,10 @@ fn place_path(s: &App, (space, folder): Place) -> String {
     if s.spaces.is_empty() { path } else { format!("{} / {path}", s.space_name(space)) }
 }
 
+fn canvas_path(s: &App, c: &canvas::Canvas) -> String {
+    if c.folder.is_none() { s.space_name(c.space).to_owned() } else { place_path(s, (c.space, c.folder)) }
+}
+
 /// The same with only the folders around it that somebody may know of.
 fn seen_path(s: &App, who: &str, (space, folder): Place) -> String {
     let Some(f) = folder else { return place_path(s, (space, folder)) };
@@ -513,7 +594,7 @@ fn find_place(s: &App, who: &str, said: &str, whole: bool) -> Yes<Where> {
         }
         return Err(off_place(s, who, said, (f.space, Some(f.id))));
     }
-    let all: Vec<Place> = s.all_spaces().flat_map(|x| std::iter::once((x, None)).chain(s.folders.iter().filter(move |f| f.space == x).map(move |f| (x, Some(f.id))))).collect();
+    let all: Vec<Place> = s.all_spaces().flat_map(|x| std::iter::once((x, None)).chain(s.folders.iter().filter(move |f| s.around(f.space) == x).map(move |f| (f.space, Some(f.id))))).collect();
     let paths: Vec<(Place, String)> = all.into_iter().map(|p| {
         let path = p.1.map(|f| s.path(f).iter().map(|f| s.folder_name(Some(*f)).to_owned()).collect::<Vec<_>>().join("/")).unwrap_or_else(|| "Inbox".into());
         (p, format!("{}/{path}", s.space_name(p.0)))
@@ -565,6 +646,11 @@ fn within(s: &App, who: &str, h: &Head, at: Option<(Where, &HashSet<u64>)>) -> b
     }
 }
 
+/// Templates are nobody's work, unless an agent asks for the folder they are in.
+fn aside(s: &App, folder: Option<&str>) -> crate::templates::Aside {
+    if folder.is_some() { crate::templates::Aside::default() } else { s.left_out(None) }
+}
+
 /// Every note in the folder an agent named, or everywhere it can see.
 fn notes_in<'a>(s: &'a App, who: &str, folder: Option<&str>) -> Yes<Vec<&'a Head>> {
     let at = folder.map(|f| find_place(s, who, f, true)).transpose()?;
@@ -573,7 +659,7 @@ fn notes_in<'a>(s: &'a App, who: &str, folder: Option<&str>) -> Yes<Vec<&'a Head
 }
 
 fn find_canvas(s: &App, who: &str, said: &str) -> Yes<Option<canvas::Canvas>> {
-    let seen = |c: &&canvas::Canvas| !hidden(s, who, c.space, None);
+    let seen = |c: &&canvas::Canvas| !hidden(s, who, c.space, c.folder);
     let low = said.trim().to_lowercase();
     let id = u64::from_str_radix(said.trim(), 16).ok();
     let all: Vec<&canvas::Canvas> = s.apps.canvas.all.iter().filter(|c| Some(c.id) == id || c.name.to_lowercase() == low).collect();
@@ -589,7 +675,7 @@ fn find_canvas(s: &App, who: &str, said: &str) -> Yes<Option<canvas::Canvas>> {
 
 fn one_line(s: &App, h: &Head) -> String {
     let mut out = format!("{} [{:x}] in {}", title(h), h.id, place_path(s, (h.space, h.folder)));
-    if let Some(d) = h.date { let _ = write!(out, ", date {}", date_words(d)); }
+    if let Some(d) = crate::event::next(s, h) { let _ = write!(out, ", date {}{}", date_words(d), more_words(s, h, ", ")); }
     if let Some(c) = s.column(h) { let _ = write!(out, ", {}", c.name); }
     for t in &h.tags { let _ = write!(out, " #{t}"); }
     if !crate::given::on(s, h).is_empty() { let _ = write!(out, ", for {}", names(s, h)); }
@@ -618,6 +704,8 @@ fn read(c: &Call, t: &'static Tool) -> Yes<String> {
         "notes_versions" => versions(c)?,
         "dashboards_guide" => Read { says: crate::dash::gallery::GUIDE.into(), words: "Read how dashboards are written".into(), place: String::new(), notes: Vec::new() },
         "folders_list" => c.app(|s, who, _| Ok(Read { says: folders(s, who), words: "Looked at the folders".into(), place: String::new(), notes: Vec::new() }))?,
+        "projects_read" => projects::read(c)?,
+        "templates_list" => c.app(|s, who, _| projects::list(s, who))?,
         "kanban_read" => c.app(|s, who, a| board(s, who, a))?,
         "calendar_read" => c.app(|s, who, a| dates(s, who, a))?,
         "calendar_free" => c.app(|s, who, a| free(s, who, a))?,
@@ -639,7 +727,7 @@ fn search(c: &Call) -> Yes<Read> {
         c.app(|s, _, _| { s.save_now(); s.saver.index(); Ok(()) })?;
         let hits = c.door.hand.with(move |db| {
             while db.index()? {}
-            db.search(&w, 5000, Within::All)
+            db.search(&w, 5000, &crate::private::Shown::all())
         })?.0;
         Some(hits.into_iter().enumerate().map(|(i, h)| (h.id, (i, h.line))).collect())
     };
@@ -705,7 +793,11 @@ fn full(s: &App, p: i64) -> String {
 fn about(s: &App, h: &Head) -> String {
     let mut out = format!("title: {}\nid: {:x}\nfolder: {}\nlink: {}", title(h), h.id, place_path(s, (h.space, h.folder)), links::address(h.id));
     if !h.tags.is_empty() { let _ = write!(out, "\ntags: {}", h.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ")); }
-    if let Some(d) = h.date { let _ = write!(out, "\ndate: {}", date_words(d)); }
+    if let Some(d) = h.date {
+        let _ = write!(out, "\ndate: {}\n{}", date_words(d), h.times.lines(d));
+        out.truncate(out.trim_end().len());
+        if let Some(next) = crate::event::next(s, h).filter(|n| *n != d) { let _ = write!(out, "\nnext: {}", date_words(next)); }
+    }
     if let Some(c) = s.column(h) { let _ = write!(out, "\ncolumn: {}", c.name); }
     if !crate::given::on(s, h).is_empty() { let _ = write!(out, "\npeople: {}", names(s, h)); }
     if h.pinned { out.push_str("\npinned: yes") }
@@ -741,14 +833,15 @@ fn folders(s: &App, who: &str) -> String {
     }
     for space in s.all_spaces() {
         let top = s.level(who, space, None);
-        let tree: Vec<(u64, usize)> = s.tree_in(space, true).into_iter().filter(|(f, _)| !hidden(s, who, space, Some(*f))).collect();
+        let tree: Vec<(u64, usize)> = s.tree_in(space, true).into_iter().filter(|(f, _)| !hidden(s, who, s.kept_in(Some(*f), space), Some(*f))).collect();
         if top == Level::Off && tree.is_empty() { continue }
         if !out.is_empty() { out.push('\n') }
         let _ = writeln!(out, "{}{}", s.space_name(space), if top == Level::Off { String::new() } else { format!(" ({})", top.tells()) });
         if top != Level::Off { let _ = writeln!(out, "- Inbox, {}", some(count.get(&(space, None)).copied().unwrap_or(0), "note")); }
         for (f, depth) in tree {
-            let l = s.level(who, space, Some(f));
-            let n = some(count.get(&(space, Some(f))).copied().unwrap_or(0), "note");
+            let own = s.kept_in(Some(f), space);
+            let l = s.level(who, own, Some(f));
+            let n = some(count.get(&(own, Some(f))).copied().unwrap_or(0), "note");
             let _ = writeln!(out, "{}- {} [{f:x}], {n}{}", "  ".repeat(depth), s.folder_name(Some(f)), if l == top { String::new() } else { format!(" ({})", l.tells()) });
         }
     }
@@ -765,7 +858,7 @@ fn board(s: &App, who: &str, a: &Args) -> Yes<Read> {
         for h in cards.iter().take(200) {
             let _ = write!(says, "\n- {} [{:x}]", title(h), h.id);
             if h.folder != Some(f) { let _ = write!(says, " in {}", s.folder_name(h.folder)); }
-            if let Some(d) = h.date { let _ = write!(says, ", {}", date_words(d)); }
+            if let Some(d) = crate::event::next(s, h) { let _ = write!(says, ", {}", date_words(d)); }
         }
         if cards.len() > 200 { let _ = write!(says, "\n- and {} more", cards.len() - 200); }
     }
@@ -784,15 +877,21 @@ fn span(s: &App, a: &Args, days: i64) -> Yes<(i64, i64)> {
 }
 
 fn dates(s: &App, who: &str, a: &Args) -> Yes<Read> {
+    let aside = aside(s, a.str("folder"));
     let (from, to) = span(s, a, 30)?;
-    let mut all: Vec<(&Head, Date)> = notes_in(s, who, a.str("folder"))?.into_iter().filter_map(|h| Some((h, h.date?))).filter(|x| (from..=to).contains(&x.1.day)).collect();
+    let mut all: Vec<(&Head, Date)> = notes_in(s, who, a.str("folder"))?.into_iter().filter(|h| !aside.has(h)).flat_map(|h| {
+        let starts = h.date.map(|d| (d, h.times.starts(d, from, to)));
+        starts.into_iter().flat_map(move |(d, all)| all.into_iter().map(move |day| (h, Date { day, ..d })))
+    }).collect();
     all.sort_by_key(|x| (x.1.day, x.1.minute));
     let mut says = format!("{} from {} to {}", some(all.len(), "note"), day_words(from), day_words(to));
     let mut last = None;
     for (h, d) in all {
         if last != Some(d.day) { let _ = write!(says, "\n\n{} {}", crate::when::day_words(d.day, d.day).split(' ').next().unwrap_or_default(), day_words(d.day)); }
         last = Some(d.day);
-        let _ = write!(says, "\n- {}{} [{:x}] in {}", d.minute.map(|m| format!("{} ", when::clock(m))).unwrap_or_default(), title(h), h.id, place_path(s, (h.space, h.folder)));
+        let _ = write!(says, "\n- {}{} [{:x}] in {}", h.times.hours(d).map(|x| x + " ").unwrap_or_default(), title(h), h.id, place_path(s, (h.space, h.folder)));
+        if h.times.over(d) > 0 && let Some(e) = h.times.end(d) { let _ = write!(says, ", until {}", date_words(e)); }
+        if let Some(e) = h.times.every_words(when::today(s.offset)) { let _ = write!(says, ", {}", crate::times::small(&e)); }
     }
     Ok(Read { says: cut(&says, 0), words: "Looked at the calendar".into(), place: a.str("folder").unwrap_or_default().into(), notes: Vec::new() })
 }
@@ -800,20 +899,26 @@ fn dates(s: &App, who: &str, a: &Args) -> Yes<Read> {
 fn free(s: &App, who: &str, a: &Args) -> Yes<Read> {
     let (from, to) = span(s, a, 7)?;
     if to - from > 92 { return Err("At most three months at a time".into()) }
-    let mut says = String::from("From 9:00 to 18:00, with an hour for each note that has a time.");
+    let aside = aside(s, None);
+    let mut says = String::from("From 9:00 to 18:00, with an hour for each note that has a time and no end.");
     for day in from..=to {
-        let here: Vec<&Head> = s.notes.iter().filter(|h| within(s, who, h, None) && h.date.is_some_and(|d| d.day == day)).collect();
-        let mut taken: Vec<u16> = here.iter().filter_map(|h| h.date?.minute).collect();
+        let here: Vec<(&Head, i64)> = s.notes.iter().filter(|h| !aside.has(h) && within(s, who, h, None)).flat_map(|h| crate::times::days(h, day, day).into_iter().map(move |x| (h, x.1))).collect();
+        // From when to when, on this day.
+        let mut taken: Vec<(u16, u16)> = here.iter().filter_map(|(h, start)| {
+            let m = i64::from(h.date?.minute?) + (start - day) * 1440;
+            let to = m + if h.times.long > 0 { i64::from(h.times.long) } else { 60 };
+            Some((m.clamp(0, 1440) as u16, to.clamp(0, 1440) as u16))
+        }).collect();
         taken.sort_unstable();
         let (mut at, mut gaps) = (9 * 60, Vec::new());
-        for m in taken {
+        for (m, to) in taken {
             if m > at && at < 18 * 60 { gaps.push((at, m.min(18 * 60))) }
-            at = at.max(m + 60);
+            at = at.max(to);
         }
         if at < 18 * 60 { gaps.push((at, 18 * 60)) }
         let gaps = gaps.iter().map(|(a, b)| format!("{} to {}", when::clock(*a), when::clock(*b))).collect::<Vec<_>>().join(", ");
         let _ = write!(says, "\n- {} {}: {}", when::day_words(day, day).split(' ').next().unwrap_or_default(), day_words(day), if gaps.is_empty() { "nothing free".into() } else { gaps });
-        let whole: Vec<&str> = here.iter().filter(|h| h.date.is_some_and(|d| d.minute.is_none())).map(|h| title(h)).collect();
+        let whole: Vec<&str> = here.iter().filter(|h| h.0.date.is_some_and(|d| d.minute.is_none())).map(|h| title(h.0)).collect();
         if !whole.is_empty() { let _ = write!(says, ". Without a time: {}", whole.join(", ")); }
     }
     Ok(Read { says, words: "Looked for free time".into(), place: String::new(), notes: Vec::new() })
@@ -823,7 +928,8 @@ fn tasks(c: &Call) -> Yes<Read> {
     c.app(|s, _, _| { s.save_now(); Ok(()) })?;
     let ticks = c.door.hand.with(|db| db.ticks())?;
     c.app(move |s, who, a| {
-        let here: HashMap<u64, &Head> = notes_in(s, who, a.str("folder"))?.into_iter().map(|h| (h.id, h)).collect();
+        let aside = aside(s, a.str("folder"));
+        let here: HashMap<u64, &Head> = notes_in(s, who, a.str("folder"))?.into_iter().filter(|h| !aside.has(h)).map(|h| (h.id, h)).collect();
         let all = a.flag("done", false);
         let (mut says, mut last, mut n) = (String::new(), None, 0);
         let now = s.wall();
@@ -896,7 +1002,7 @@ fn everybody(c: &Call) -> Yes<Read> {
 fn drawing(c: &Call) -> Yes<Read> {
     let Some(said) = c.args.str("canvas").map(str::to_owned) else {
         return c.app(|s, who, _| {
-            let all: Vec<String> = s.apps.canvas.all.iter().filter(|c| !hidden(s, who, c.space, None)).map(|c| format!("- {} [{:x}] in {}", c.name, c.id, s.space_name(c.space))).collect();
+            let all: Vec<String> = s.apps.canvas.all.iter().filter(|c| !hidden(s, who, c.space, c.folder)).map(|c| format!("- {} [{:x}] in {}", c.name, c.id, canvas_path(s, c))).collect();
             Ok(Read { says: if all.is_empty() { "There are no canvases.".into() } else { all.join("\n") }, words: "Looked at the list of canvases".into(), place: String::new(), notes: Vec::new() })
         });
     };
@@ -905,7 +1011,7 @@ fn drawing(c: &Call) -> Yes<Read> {
     c.app(move |s, who, _| {
         // The title of a note it may not see is not on it either.
         let says = canvas::words::write(&things, |n| s.note(n).filter(|h| !unseen(s, who, h)).map(|h| title(h).to_owned()));
-        Ok(Read { says: if says.is_empty() { "It is empty.".into() } else { cut(&says, 0) }, words: format!("Looked at the canvas {}", k.name), place: s.space_name(k.space).to_owned(), notes: Vec::new() })
+        Ok(Read { says: if says.is_empty() { "It is empty.".into() } else { cut(&says, 0) }, words: format!("Looked at the canvas {}", k.name), place: canvas_path(s, &k), notes: Vec::new() })
     })
 }
 
@@ -921,6 +1027,9 @@ fn plan(c: &Call, t: &'static Tool) -> Yes<Plan> {
         "notes_pin" => c.app(pin_notes),
         "notes_trash" => c.app(trash_notes),
         "folders_create" => c.app(new_folder),
+        "projects_set" => c.app(projects::set),
+        "projects_update" => c.app(projects::update),
+        "templates_use" => c.app(projects::begin),
         "kanban_add" => c.app(|s, who, a| {
             let f = find_folder(s, who, a.str("folder").unwrap_or_default())?;
             let col = match a.str("column") { Some(n) => find_column(s, Some(f), n)?, None => kanban::first_column(s, Some(f)).ok_or("That board has no columns")? };
@@ -928,7 +1037,7 @@ fn plan(c: &Call, t: &'static Tool) -> Yes<Plan> {
         }),
         "kanban_move" => c.app(move_cards),
         "kanban_columns" => c.app(set_columns),
-        "calendar_set" => c.app(|s, who, a| set_values(s, who, a, "calendar")),
+        "calendar_set" => c.app(set_dates),
         "table_set" => c.app(|s, who, a| set_values(s, who, a, "table")),
         "tasks_add" => add_tasks(c),
         "tasks_tick" => tick_tasks(c),
@@ -1008,16 +1117,19 @@ fn new_note(s: &mut App, who: &str, a: &Args, column: Option<Column>) -> Yes<Pla
     links_there(s, &blocks)?;
     dashboards_right(&[], &blocks)?;
     let date = a.str("date").map(|d| read_date(d, when::today(s.offset))).transpose()?.flatten();
+    let times = match date { Some(d) => read_times(a, d, &Times::default(), when::today(s.offset))?, None if TIMES.iter().any(|t| a.0.get(t.0).is_some()) => return Err("Give a `date` too".into()), None => Times::default() };
+    let date = date.map(|d| Date { day: times.every.and_then(|e| Some(i64::from(e.first(i32::try_from(d.day).ok()?)))).unwrap_or(d.day), ..d });
     let mut tags: Vec<String> = a.list("tags").iter().map(|t| tags::name(t)).filter(|t| !t.is_empty()).collect();
     tags.dedup();
     let now = when::now();
     let place = column.as_ref().map_or(0.0, |c| kanban::last_place(s, at.1, &c.id));
-    let head = Head { id: new_id(), title: title.clone(), created: now, edited: now, folder: at.1, space: at.0, tags: tags.clone(), date, status: column.as_ref().map(|c| c.id.clone()), place, ..Head::default() };
+    let head = Head { id: new_id(), title: title.clone(), created: now, edited: now, folder: at.1, space: at.0, tags: tags.clone(), date, times: times.clone(), status: column.as_ref().map(|c| c.id.clone()), place, ..Head::default() };
     let mut show: Vec<Line> = Vec::new();
     if let Some(c) = &column { show.push(Line::Card(title.clone(), None, c.stage, c.name.clone())) }
     show.extend(blocks.iter().skip(usize::from(column.is_some())).filter(|d| !shown(d).trim().is_empty()).map(|d| Line::Added(shown(d))));
     if !tags.is_empty() { show.push(Line::Added(tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "))) }
-    if let Some(d) = date { show.push(Line::Added(when::date_words(d, when::today(s.offset)))) }
+    if let Some(d) = date { show.push(Line::Added(times.words(d, when::today(s.offset)))) }
+    if let Some(e) = times.every_words(when::today(s.offset)) { show.push(Line::Added(e)) }
     let (wants, did) = match &column {
         Some(c) => (format!("add a card to {}", c.name), format!("Added {title} to {}", c.name)),
         None => ("add a note".to_owned(), format!("Added {title}")),
@@ -1198,7 +1310,7 @@ fn new_folder(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
     if let Some(f) = s.folders.iter().find(|f| f.space == space && f.parent == parent && f.name.to_lowercase() == name.to_lowercase()) {
         return Err(format!("There is a folder {name} already, {:x}", f.id).into());
     }
-    let folder = Folder { id: new_id(), name: name.clone(), space, parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: None, columns: None, section: false, project: None };
+    let folder = Folder { id: new_id(), name: name.clone(), space, parent, pos: s.folders.last().map_or(1.0, |f| f.pos + 1.0), color: None, columns: None, section: false, project: None, due: None, templates: false };
     let inside = parent.map_or_else(|| s.space_name(space).to_owned(), |p| s.folder_name(Some(p)).to_owned());
     Ok(Plan { wants: format!("make a folder in {inside}"), did: format!("Made the folder {name}"), spots: vec![(space, parent)], show: vec![Line::Added(name)],
         says: format!("Done. The folder is {:x}", folder.id), ops: vec![Op::Folder { folder, on: true }], ..Plan::default() })
@@ -1303,8 +1415,8 @@ fn set_columns(s: &mut App, who: &str, a: &Args) -> Yes<Plan> {
     for p in places(s, &ids) { if !spots.contains(&p) { spots.push(p) } }
     let mut ops = vec![Op::Columns { folder: f, was: folder.columns.clone(), now: Some(new) }];
     ops.extend(cards.into_iter().map(|(id, was, now)| Op::Head { id, was, now }));
-    let did = format!("Changed the columns of {}", folder.name);
-    Ok(Plan { wants: format!("change the columns of {}", folder.name), says: format!("Done. {did}"), did, spots, show: few(show), ops, ..Plan::default() })
+    let did = format!("Changed the statuses of {}", folder.name);
+    Ok(Plan { wants: format!("change the statuses of {}", folder.name), says: format!("Done. {did}"), did, spots, show: few(show), ops, ..Plan::default() })
 }
 
 fn set_values(s: &mut App, who: &str, a: &Args, _from: &str) -> Yes<Plan> {
@@ -1320,7 +1432,7 @@ fn set_values(s: &mut App, who: &str, a: &Args, _from: &str) -> Yes<Plan> {
         }
     }
     let all = heads(s, &ids, |h, f| {
-        if let Some(d) = date { f.date = d }
+        if let Some(d) = date { f.times = f.times.after(f.date, d); f.date = d }
         if let Some(c) = status.get(&h.id) && c.as_ref().map(|c| &c.id) != f.status.as_ref() {
             f.status = c.as_ref().map(|c| c.id.clone());
             if let Some(c) = c { f.place = kanban::last_place(s, h.folder, &c.id) }
@@ -1350,7 +1462,7 @@ fn add_tasks(c: &Call) -> Yes<Plan> {
         if let Some(said) = plan::read(&d.text, now, &names).filter(|_| p.is_none()) {
             d.remove(said.at..d.text.len());
             p = said.plan;
-            if p.people().any(|x| x != me) { p.by = me }
+            p = p.signed(&plan::Plan::NONE, me, now.at);
         }
         d.kind = Kind::Todo { level: 0, done: false, plan: p };
         d
@@ -1416,9 +1528,13 @@ fn draw(c: &Call) -> Yes<Plan> {
             Some(x) => s.all_spaces().find(|id| s.space_name(*id).to_lowercase() == x.trim().to_lowercase()).ok_or_else(|| format!("There is no space {x}"))?,
             None => None,
         };
-        if hidden(s, who, space, None) { return Err(off_place(s, who, s.space_name(space), (space, None))) }
+        let (space, folder) = match a.str("folder").filter(|f| !f.trim().is_empty()) {
+            Some(f) => find_place(s, who, f, false).map(|w| if let Where::At(p) = w { p } else { (space, None) })?,
+            None => (space, None),
+        };
+        if hidden(s, who, space, folder) { return Err(off_place(s, who, s.space_name(space), (space, folder))) }
         let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
-        Ok((canvas::Canvas { id: new_id(), name: write::line(&said), space, pos }, true))
+        Ok((canvas::Canvas { id: new_id(), name: write::line(&said), space, folder, pos }, true))
     })?;
     let there = if new { Vec::new() } else { c.door.hand.things(canvas.id)? };
     c.app(move |s, _, a| {
@@ -1428,7 +1544,7 @@ fn draw(c: &Call) -> Yes<Plan> {
         let show = text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| Line::Added(l.into())).collect();
         let name = canvas.name.clone();
         let says = format!("Done. The canvas is {:x}", canvas.id);
-        let (id, spots) = (canvas.id, vec![(canvas.space, None)]);
+        let (id, spots) = (canvas.id, vec![(canvas.space, canvas.folder)]);
         let mut ops = Vec::new();
         if new { ops.push(Op::Canvas { canvas, on: true }) }
         ops.push(Op::Things { canvas: id, was: Vec::new(), now: put });

@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Page, sized};
-use rune::{ElementInfo, Key};
+use rune::{Color, ElementInfo, Key};
 use sandstone::app::App;
 use sandstone::sample;
 
@@ -89,6 +89,75 @@ fn spill(rt: &rune::Runtime<App>) -> Vec<String> {
     }).collect()
 }
 
+/// All of our own code but the notes of the sample.
+fn ours() -> &'static str {
+    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    fn read(dir: &std::path::Path, to: &mut String) {
+        for f in std::fs::read_dir(dir).unwrap().flatten().map(|f| f.path()) {
+            if f.is_dir() { read(&f, to) } else if f.extension().is_some_and(|x| x == "rs") && !f.ends_with("sample.rs") { to.push_str(&std::fs::read_to_string(&f).unwrap()) }
+        }
+    }
+    ALL.get_or_init(|| {
+        let mut all = String::new();
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for d in ["src", "kit/examples"] { read(&here.join(d), &mut all) }
+        all.replace("\\u{2019}", "\u{2019}")
+    })
+}
+
+type Look = (String, [u32; 3], bool);
+
+/// How wide words are as a whole. Of shortened ones the app only knows how wide the short ones are.
+fn wide(words: &str, look: &rune::ResolvedTextStyle) -> f32 {
+    thread_local! {
+        static KNOWN: std::cell::RefCell<std::collections::HashMap<Look, f32>> = std::cell::RefCell::default();
+    }
+    struct One(String, rune::TextStyle);
+    let mono = look.family.as_ref().is_some_and(|f| f.contains("Mono"));
+    let key = (words.to_owned(), [look.size, look.weight, look.tracking].map(f32::to_bits), mono);
+    if let Some(w) = KNOWN.with_borrow(|k| k.get(&key).copied()) { return w }
+    let font = rune::TextStyle::new(look.size, look.weight).tracking(look.tracking);
+    let one = One(words.to_owned(), if mono { font.mono() } else { font });
+    let spec = rune::AppSpec {
+        fonts: sandstone::FONTS,
+        families: sandstone::app::spec(sample::app).families,
+        ..rune::AppSpec::new("Words", (4000.0, 100.0), || One(String::new(), rune::TextStyle::new(14.0, 400.0)), |s: &One, _| rune::row().child(rune::text(s.0.clone()).font(s.1)))
+    };
+    let mut rt = rune::App::new(spec).init(move || one).headless_runtime((4000.0, 100.0), rune::Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    let w = rt.elements().iter().find_map(|e| e.text_size).map_or(0.0, |s| s[0]);
+    KNOWN.with_borrow_mut(|k| k.insert(key, w));
+    w
+}
+
+/// Words of ours that end in three dots because their place is too narrow. Only what people wrote may do that, and what is in the
+/// small pictures of apps and dashboards, which nobody can press. The command to copy is one long line, and a dashboard is called
+/// what somebody called it.
+fn shortened(rt: &rune::Runtime<App>) -> Vec<String> {
+    static SAMPLE: &str = include_str!("../src/sample.rs");
+    let all = rt.elements();
+    let picture = |e: &ElementInfo| {
+        // Behind an open menu the sidebar is asleep, but still there to be read.
+        if e.path.starts_with("root/side") { return false }
+        let (mut at, mut within) = (Some(e), false);
+        while let Some(x) = at {
+            // All behind a window or a menu is asleep, which says nothing about what is in it.
+            if x.inert && !within { return true }
+            within |= matches!(x.role, "dialog" | "menu");
+            at = x.parent.and_then(|i| all.get(i));
+        }
+        false
+    };
+    all.iter().filter(|e| seen(e) && !picture(e) && e.truncate).filter_map(|e| {
+        let (words, look) = (e.text.as_deref()?, e.text_style.as_ref()?);
+        (words.contains(' ') && !SAMPLE.contains(words) && ours().contains(&format!("\"{words}\"")) && !e.path.contains("dash-head") && !words.starts_with("curl ") && {
+            // Some may take two lines, which are never filled to the end.
+            let lines = (e.text_size.map_or(1.0, |s| s[1]) / look.line_height).round().max(1.0);
+            wide(words, look) > if lines > 1.0 { e.rect[2] * lines * 0.92 } else { e.rect[2] + 0.05 }
+        }).then(|| format!("ends in dots {} {words:?} at {:.0?}, needs {:.2}", e.path, e.rect, wide(words, look)))
+    }).collect()
+}
+
 const PRESSED: &[&str] = &["button", "checkbox", "switch", "radio", "textbox", "menuitem", "link", "tab", "option", "slider", "combobox"];
 
 /// What somebody who can't see the screen would only hear as "button". The name of a field for a secret is kept back by Rune.
@@ -137,7 +206,7 @@ fn sweep(sizes: &[(f32, f32)], phone: bool, system: bool, long: bool) -> Vec<Str
                         }
                     }
                     assert_eq!(rt.state.phone.get(), phone, "{size:?}");
-                    bad.extend(cut(&rt, *size, kept).into_iter().chain(spill(&rt)).chain(nameless(&rt)).chain(if phone { small(&rt) } else { Vec::new() }).map(|c| format!("{name} {:.0}: {c}", size.0)));
+                    bad.extend(cut(&rt, *size, kept).into_iter().chain(spill(&rt)).chain(nameless(&rt)).chain(if phone { small(&rt) } else { Vec::new() }).chain(if long { Vec::new() } else { shortened(&rt) }).map(|c| format!("{name} {:.0}: {c}", size.0)));
                 }
             }
             bad
@@ -172,6 +241,9 @@ fn a_hand_over_what_can_be_pressed() {
                 for e in all.iter().filter(|e| matches!(e.role, "button" | "checkbox" | "switch" | "radio" | "menuitem" | "link" | "tab" | "option" | "treeitem") && !e.inert && !e.disabled && !e.exiting && e.visible[2] > 4.0 && e.visible[3] > 4.0) {
                     // Near its left end, where nothing else lies on it.
                     let v = e.visible;
+                    // An open comment lies on what is under it.
+                    let on = |r: [f32; 4]| v[0] + 9.0 > r[0] && v[0] < r[0] + r[2] && v[1] + v[3] > r[1] && v[1] < r[1] + r[3];
+                    if !e.path.contains("/remark") && all.iter().any(|x| x.key.as_deref() == Some("remark") && on(x.rect)) { continue }
                     rt.pointer_move(v[0] + (v[2] / 2.0).min(9.0), v[1] + v[3] / 2.0);
                     if rt.cursor() != Cursor::Pointer {
                         // The words of a note find out what is under the mouse, and are drawn again.
@@ -197,6 +269,64 @@ fn a_hand_over_what_can_be_pressed() {
                     // A name that is being written lies on what has that name.
                     let own = own || c == Cursor::Text && e.path.contains(STAGE);
                     if c != Cursor::Pointer && !own { bad.push((format!("{c:?} over {} {:?}", e.role, e.path.split('/').map(|p| p.trim_end_matches(|c: char| c.is_ascii_hexdigit())).collect::<Vec<_>>().join("/")), format!("{name}: {:?} {}", e.accessible_name, e.path))) }
+                }
+            }
+            bad
+        })).collect();
+        for p in parts { bad.extend(p.join().unwrap()) }
+    });
+    assert!(bad.is_empty(), "{} kinds:\n{}", bad.len(), bad.iter().map(|(k, v)| format!("{k}   {v}")).collect::<Vec<_>>().join("\n"));
+}
+
+/// What looks like one thing to press is pressed anywhere on it: a box with a button in it that is as good as all of the box,
+/// and what changes its colour under the mouse. Somebody pressed the words of a box whose picture alone was a button.
+#[test]
+fn a_press_anywhere_on_what_lights_up() {
+    use rune::Cursor;
+    let mut bad = std::collections::BTreeMap::new();
+    std::thread::scope(|all| {
+        let parts: Vec<_> = (0..8).map(|n| all.spawn(move || {
+            let mut bad = Vec::new();
+            // The window of the themes shows the one under the mouse, so everything in its picture changes.
+            for (name, scene) in sample::SCENES.iter().skip(n).step_by(8).filter(|s| !s.0.starts_with("dark-") && s.0 != "light-themes") {
+                let mut app = sample::app();
+                scene(&mut app);
+                let mut rt = sized(app, (1120.0, 820.0));
+                for i in 1..12 {
+                    rt.frame(i as f64 / 10.0);
+                    for _ in 0..2000 {
+                        if !rt.state.plugs.busy() { break }
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        rt.invalidate();
+                        rt.frame(i as f64 / 10.0);
+                    }
+                }
+                rt.pointer_move(-10.0, -10.0);
+                rt.frame(1.3);
+                rt.frame(1.6);
+                let rest = rt.elements();
+                let look = |e: &ElementInfo| { let of = |c: Color| [c.r, c.g, c.b, c.a].map(|x| (x * 255.0).round() as i32); (of(e.fill), e.border_color.map(of)) };
+                let was: std::collections::HashMap<String, _> = rest.iter().map(|e| (e.path.clone(), look(e))).collect();
+                let mut clock = 1.6;
+                for e in rest.iter().filter(|e| !e.inert && !e.disabled && !e.exiting && e.text.as_ref().is_some_and(|t| !t.trim().is_empty()) && e.visible[2] > 1.0 && e.visible[3] > 1.0) {
+                    let v = e.visible;
+                    rt.pointer_move(v[0] + v[2] / 2.0, v[1] + v[3] / 2.0);
+                    if rt.cursor() != Cursor::Default { continue }
+                    clock += 0.3;
+                    rt.frame(clock);
+                    clock += 0.3;
+                    rt.frame(clock);
+                    if rt.cursor() != Cursor::Default { continue }
+                    // Something around these words has another look now.
+                    let now = rt.elements();
+                    let mut at = now.iter().find(|x| x.path == e.path);
+                    while let Some(x) = at {
+                        if was.get(&x.path).is_some_and(|w| *w != look(x)) {
+                            bad.push((format!("{}", x.path.split('/').map(|p| p.trim_end_matches(|c: char| c.is_ascii_hexdigit())).collect::<Vec<_>>().join("/")), format!("{name}: {:?} {:?}", e.text, e.rect)));
+                            break;
+                        }
+                        at = x.parent.and_then(|p| now.get(p));
+                    }
                 }
             }
             bad

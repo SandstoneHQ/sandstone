@@ -17,6 +17,7 @@ use crate::spaces::{self, Within};
 use crate::store::{Back, Did};
 use crate::theme::{self, Theme};
 use crate::{icons, logos, stage, ui, when};
+use crate::ui::SoftEdge;
 
 const WIDE: f32 = 820.0;
 
@@ -147,7 +148,7 @@ fn agent(s: &App, t: Theme, a: &Agent, w: f32) -> El {
         c = c.child(place(s, t, a, space, None, w));
         for (f, _) in s.tree_in(space, true) {
             if a.levels.iter().any(|l| l.0 == Spot::Folder(f)) {
-                c = c.child(place(s, t, a, space, Some(f), w));
+                c = c.child(place(s, t, a, s.kept_in(Some(f), space), Some(f), w));
             }
         }
     }
@@ -179,7 +180,7 @@ fn place(s: &App, t: Theme, a: &Agent, space: spaces::Id, folder: Option<u64>, w
             let b = tool("apart", &icons::NEWF, "Choose for one folder", t).key(key)
                 .on_press(move |s: &mut App, tx: &mut Tx| popup::open(s, Menu::AgentFolder { who: w2.clone(), space, at: At::Key(k.clone()) }, tx));
             let open = matches!(&s.menu, Some(Menu::AgentFolder { who, space: x, .. }) if *who == a.id && *x == space);
-            let has = s.folders.iter().any(|f| f.space == space);
+            let has = s.folders.iter().any(|f| s.around(f.space) == space);
             let mark = if s.spaces.is_empty() { icon(&icons::NOTES, 18.0).color(t.soft) } else { spaces::mark(s, t, Within::Only(space)) };
             let name = if s.spaces.is_empty() { "Your notes".to_owned() } else { s.space_name(space).to_owned() };
             (el().w(20.0).center().child(mark), name, if has { lit(b, open, t) } else { el().w(28.0) })
@@ -188,13 +189,16 @@ fn place(s: &App, t: Theme, a: &Agent, space: spaces::Id, folder: Option<u64>, w
             let w2 = who.clone();
             let tint = s.folder(f).and_then(|f| f.color.as_deref()).and_then(hex).unwrap_or(t.soft);
             let path = s.path(f).iter().map(|f| s.folder_name(Some(*f)).to_owned()).collect::<Vec<_>>().join(" / ");
-            let b = tool_x(format!("same-{}-{f:x}", a.id), "Same as the rest", t).on_press(move |s: &mut App, tx: &mut Tx| same(s, &w2, space, f, tx));
-            (el().w(20.0).center().child(icon(&icons::FOLDER, 16.0).color(tint)), path, b)
+            let b = tool_x(format!("same-{}-{f:x}", a.id), "Same as the space", t).on_press(move |s: &mut App, tx: &mut Tx| same(s, &w2, space, f, tx));
+            (el().w(20.0).center().child(icon(s.folder_icon(f), 16.0).color(tint)), path, b)
         }
     };
     let small = w < 620.0;
+    // The key of what is around a folder opens the folder too, so this one is only kept from an agent elsewhere by not being sent to it.
+    let inside = folder.is_some_and(|f| s.chosen_level(a, space, s.folder(f).and_then(|f| f.parent)) > Level::Off);
+    let does = if now == Level::Off && inside && a.there.is_some() { "Never sent to it. To lock it as well, move it to a space that is off" } else { now.about() };
     let about = row().grow(1.0).min_w(0.0).gap(12.0).items_center().child(mark)
-        .child(col().grow(1.0).min_w(0.0).child(text(name.clone()).font(theme::UI_ON).color(t.ink).w_full().truncate()).child(text(now.about()).font(theme::UI_SMALL).color(t.soft).w_full().wrap())).child(end);
+        .child(col().grow(1.0).min_w(0.0).child(text(name.clone()).font(theme::UI_ON).color(t.ink).w_full().truncate()).child(text(does).font(theme::UI_SMALL).color(t.soft).w_full().wrap())).child(end);
     let pick = levels(t, a, at, now, &name).w(if small { w - 34.0 } else { 312.0 }).min_w(if small { 0.0 } else { 312.0 });
     let r = if small { col().gap(10.0).child(about.w_full()) } else { row().gap(12.0).items_center().child(about) };
     r.key(format!("may-{}-{}", a.id, at.write())).w_full().pl(if folder.is_some() && !small { 48.0 } else { 16.0 }).pr(16.0).py(12.0).border_sides([1.0, 0.0, 0.0, 0.0], t.hair).child(pick)
@@ -233,7 +237,7 @@ pub fn choose(s: &mut App, who: &str, at: Spot, l: Level, tx: &mut Tx) {
 fn same(s: &mut App, who: &str, space: spaces::Id, f: u64, tx: &mut Tx) {
     let was = s.set_level(who, Spot::Folder(f), None);
     let Some(l) = s.agents.get(who).map(|a| s.chosen_level(a, space, Some(f))) else { return };
-    let words = format!("{} is on \u{201c}{}\u{201d} again, like the rest", s.folder_name(Some(f)), l.name());
+    let words = format!("{} is on \u{201c}{}\u{201d} again, the same as its space", s.folder_name(Some(f)), l.name());
     s.say(words, Some(Undo::Level { who: who.into(), at: Spot::Folder(f), was }), tx);
 }
 
@@ -257,15 +261,15 @@ pub fn folder_menu(s: &App, t: Theme, who: &str, space: spaces::Id) -> El {
     let rows: Vec<El> = s.tree_in(space, true).into_iter().filter_map(|(id, depth)| {
         let (f, a) = (s.folder(id)?, s.agents.get(who)?);
         let own = a.levels.iter().any(|l| l.0 == Spot::Folder(id));
-        let (now, who) = (s.chosen_level(a, space, Some(id)), who.to_owned());
-        Some(item(format!("af{id:x}"), &icons::FOLDER, f.name.clone(), t).tint(f.color.as_deref().and_then(hex)).end(if own { now.name() } else { "" }).el()
+        let (now, who) = (s.chosen_level(a, f.space, Some(id)), who.to_owned());
+        Some(item(format!("af{id:x}"), s.folder_icon(id), f.name.clone(), t).tint(f.color.as_deref().and_then(hex)).end(if own { now.name() } else { "" }).el()
             .pl(9.0 + depth as f32 * 16.0).focusable(true).on_press(move |s: &mut App, tx: &mut Tx| {
                 popup::close(s, tx);
                 s.set_level(&who, Spot::Folder(id), Some(now));
                 tx.focus(format!("lv-{who}-{}-{}", Spot::Folder(id).write(), now.id()), false);
             }))
     }).collect();
-    popup::list(t, "Folder").w(260.0).child(col().key("af-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+    popup::list(t, "Folder").w(260.0).child(col().key("af-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows)))
 }
 
 // Connecting.
@@ -396,8 +400,9 @@ fn actions(s: &App, t: Theme, w: f32) -> El {
             .child(row().w_full().pt(28.0).pb(10.0).gap(10.0).items_center().child(icon(logo, 22.0)).child(text(name).font(theme::UI_PART_SMALL).color(t.ink)).child(text(n.to_string()).font(theme::UI).color(t.soft)))
             .children(some.into_iter().map(|a| action(s, t, a, w)))
     };
-    col().w_full().child(about(t, "What an agent can do, where you let it. Add an app and its actions join the list."))
-        .child(part(&logos::SANDSTONE, "Notes and folders", acts::ALL.iter().filter(|a| a.app.is_none()).collect()))
+    col().w_full().child(about(t, "What agents can do in the folders you allow. Each app you add has actions of its own."))
+        .child(part(&logos::SANDSTONE, "Notes and folders", acts::ALL.iter().filter(|a| a.app.is_none() && !a.of_projects()).collect()))
+        .child(part(&logos::SANDSTONE, "Projects and templates", acts::ALL.iter().filter(|a| a.of_projects()).collect()))
         .children(s.my_apps().map(|app| part(app.logo, app.name, acts::ALL.iter().filter(|a| a.app == Some(app.id)).collect())))
 }
 

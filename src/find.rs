@@ -12,6 +12,7 @@ use crate::store::{Drawn, Found, Hit};
 use crate::theme::{self, Theme};
 use crate::way::Sought;
 use crate::{editor, icons, tags, ui, when, words};
+use crate::ui::SoftEdge;
 
 pub struct Find {
     pub edit: TextEdit,
@@ -92,6 +93,7 @@ pub fn close(s: &mut App, tx: &mut Tx) {
 }
 
 fn changed(s: &mut App) {
+    let shown = s.shown();
     let Some(f) = &mut s.find else { return };
     s.finds += 1;
     (f.seq, f.pick, f.wait) = (s.finds, 0, false);
@@ -99,7 +101,7 @@ fn changed(s: &mut App) {
         f.answered = f.seq;
         take(f, Found::default());
     } else {
-        s.saver.search(f.seq, &f.edit.text, if f.wide { Within::All } else { s.within });
+        s.saver.search(f.seq, &f.edit.text, if f.wide { crate::private::Shown::all() } else { shown });
     }
 }
 
@@ -136,13 +138,14 @@ fn items(s: &App, f: &Find) -> Vec<Item> {
     let mut out = Vec::new();
     let terms = words::terms(&f.edit.text);
     if terms.is_empty() && !f.edit.text.trim_start().starts_with('#') {
-        let recent: Vec<Item> = s.notes.iter().filter(|h| h.trashed.is_none() && s.within.has(h.space)).take(5).map(|h| Item::Recent(h.id)).collect();
+        let recent: Vec<Item> = s.notes.iter().filter(|h| h.trashed.is_none() && s.shown().has(h.space)).take(5).map(|h| Item::Recent(h.id)).collect();
         if !recent.is_empty() {
             out.push(Item::Head("Recent"));
             out.extend(recent);
         }
         out.push(Item::Head("Commands"));
-        out.extend(["notes_create", "notes_quick", "folders_create", "spaces_create"].into_iter().filter_map(actions::get).map(Item::Do));
+        out.extend(["notes_create", "task_create", "event_create", "card_create", "person_create", "projects_create", "folders_create", "spaces_create", "notes_quick"].into_iter()
+            .filter_map(|id| actions::here(s).find(|a| a.id == id)).map(Item::Do));
         return out;
     }
     if f.edit.text.trim_start().starts_with('#') {
@@ -163,7 +166,7 @@ fn items(s: &App, f: &Find) -> Vec<Item> {
         page.into_iter().chain(a.commands.iter().map(move |(id, name)| Item::Plug(n, Some(id.clone()), format!("{}: {name}", a.name))))
     }).filter(|i| matches!(i, Item::Plug(_, _, words) if all_in(words)));
     let commands: Vec<Item> = commands.chain(switch).chain(plugs).collect();
-    let folders: Vec<Item> = s.folders.iter().filter(|f| s.within.has(f.space) && all_in(&f.name)).take(6).map(|f| Item::Folder(f.id)).collect();
+    let folders: Vec<Item> = s.folders.iter().filter(|f| s.shown().has(f.space) && all_in(&f.name)).take(6).map(|f| Item::Folder(f.id)).collect();
     // Not for one letter, which is in nearly every name.
     let themes: Vec<Item> = if terms.iter().all(|t| t.chars().count() < 2) { Vec::new() } else {
         s.prefs.themes().into_iter().filter(|p| all_in(&format!("Theme {}", p.name))).take(5).map(|p| Item::Theme(p.id)).collect()
@@ -347,7 +350,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         .modal_tx(true, close)
         .child(row().w_full().h(52.0).px(16.0).gap(12.0).items_center().child(icon(&icons::SEARCH, 18.0).color(t.soft)).child(field))
         .child(hair())
-        .child(col().key("find-list").w_full().max_h(if t.phone { (win.1 - top - 106.0 - s.room.get().bottom).max(80.0) } else { (win.1 - top - 130.0).clamp(120.0, 432.0) }).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().key("find-list").w_full().max_h(if t.phone { (win.1 - top - 106.0 - s.room.get().bottom).max(80.0) } else { (win.1 - top - 130.0).clamp(120.0, 432.0) }).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w_full().px(6.0).py(6.0).role("listbox").children(rows)))
         .child(hair())
         .child(row().w_full().h(38.0).px(16.0).gap(16.0).items_center()
@@ -396,8 +399,12 @@ fn line(s: &App, t: Theme, f: &Find, item: &Item, terms: &[String]) -> El {
         }
         Item::Canvas(i) => {
             let d = &f.drawn[*i];
-            let space = s.apps.canvas.all.iter().find(|c| c.id == d.id).map(|c| c.space);
-            let place = space.filter(|_| (s.within == Within::All || f.wide) && !s.spaces.is_empty()).map(|x| s.space_name(x).to_owned()).unwrap_or_default();
+            // Its folder, as with a note, or its space when that isn't clear.
+            let place = s.canvas(d.id).map(|c| match c.folder {
+                Some(x) if !f.wide => s.folder_name(Some(x)).to_owned(),
+                _ if (s.within == Within::All || f.wide) && !s.spaces.is_empty() => s.space_name(c.space).to_owned(),
+                _ => String::new(),
+            }).unwrap_or_default();
             base(&icons::CANVAS, match (d.line.is_empty(), t.phone) { (true, false) => 36.0, (true, true) => 48.0, (false, false) => 48.0, (false, true) => 56.0 }).label(d.name.clone())
                 .child(col().grow(1.0).min_w(0.0)
                     .child(marked(&d.name, &d.name_marks, t).font(theme::UI_ON).color(t.ink).w_full().truncate())
@@ -408,7 +415,7 @@ fn line(s: &App, t: Theme, f: &Find, item: &Item, terms: &[String]) -> El {
             let h = s.notes.iter().find(|h| h.id == *id);
             one(&icons::NOTES, h.map_or("", title), h.map(|h| when::short(h.edited, when::now(), s.offset)).unwrap_or_default())
         }
-        Item::Folder(id) => one(&icons::FOLDER, s.folder_name(Some(*id)), match s.folder(*id).and_then(|f| f.space) {
+        Item::Folder(id) => one(s.folder_icon(*id), s.folder_name(Some(*id)), match s.folder(*id).and_then(|f| f.space) {
             Some(x) if s.within == Within::All => s.space_name(Some(x)).to_owned(),
             _ => String::new(),
         }),
@@ -432,7 +439,7 @@ fn line(s: &App, t: Theme, f: &Find, item: &Item, terms: &[String]) -> El {
             Within::Only(None) => &icons::USER,
             Within::Only(_) => &icons::PEOPLE,
         }, &switch_to(s, *w), String::new()),
-        Item::Wide(n, c) => one(&icons::LAYERS, "Look in all spaces", match (*n, *c) {
+        Item::Wide(n, c) => one(&icons::LAYERS, "Search all spaces", match (*n, *c) {
             (n, 0) => many(n, "more note", "more notes"),
             (0, c) => many(c, "more canvas", "more canvases"),
             (n, c) => format!("{} more", thousands(n + c)),

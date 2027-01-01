@@ -19,11 +19,17 @@ use crate::apps::Place;
 use crate::store::{Back, Did, Write};
 use crate::sync::http::{self, Api};
 use crate::sync::line::{Now, Reply};
+use crate::sync::words::Why;
 use crate::sync::{self, wire as told};
 use crate::{spaces, store, when};
 
 /// How long nobody has to call before it goes, when an agent started it.
 const QUIET: Duration = Duration::from_secs(600);
+/// A test doesn't wait for ten minutes.
+fn quiet_for() -> Duration {
+    let less = if cfg!(debug_assertions) { std::env::var("SANDSTONE_QUIET").ok().and_then(|q| q.parse().ok()) } else { None };
+    less.map_or(QUIET, Duration::from_secs)
+}
 /// It stays for what wasn't sent yet, but not for ever.
 const STUCK: Duration = Duration::from_secs(24 * 3600);
 /// How long the first call waits for everything to arrive.
@@ -65,7 +71,7 @@ pub struct Client {
     /// When it last had everything the server has.
     pub since: Option<i64>,
     /// What the server didn't take, by item, with its code.
-    pub refused: HashMap<u64, String>,
+    pub refused: HashMap<u64, Why>,
     calls: VecDeque<i64>,
     changes: VecDeque<i64>,
     last: Option<Instant>,
@@ -137,8 +143,8 @@ fn nothing(_: &App, _: &mut rune::Cx<App>) -> rune::El {
     rune::el()
 }
 
-/// The program. Gives what to end with.
-pub fn main(idle: bool) -> i32 {
+/// The program. Gives what to end with. With `clean` it leaves no copy behind when everything is sent, as on our own server.
+pub fn main(idle: bool, clean: bool) -> i32 {
     let Some(key) = key() else {
         eprintln!("sandstone: SANDSTONE_KEY is not set. The person makes a key in Sandstone, under Agents");
         return 2;
@@ -159,7 +165,12 @@ pub fn main(idle: bool) -> i32 {
     };
     sweep(&db);
     let _ = AT.set(db.clone());
-    let over = run(&key, idle);
+    let (over, all) = run(&key, idle);
+    if clean && over.is_none() && all {
+        // The notes first, so that one that is stopped in the middle of this leaves nothing that could be opened.
+        let _ = std::fs::remove_file(&db);
+        let _ = std::fs::remove_dir_all(dir(&db));
+    }
     if over == Some(Over::Out) && std::env::var_os("SANDSTONE_DB").is_none() {
         // The notes don't stay on a machine that may not see them any more.
         let _ = std::fs::remove_dir_all(dir(&db));
@@ -174,72 +185,83 @@ pub fn main(idle: bool) -> i32 {
     }
 }
 
-fn run(key: &str, idle: bool) -> Option<Over> {
+/// Until it is over, with why, and whether everything was sent by then.
+fn run(key: &str, idle: bool) -> (Option<Over>, bool) {
     let init = || App::open(AT.get().expect("where the copy is"), true);
     let spec = rune::AppSpec { poll: Some(|s: &mut App, clock, tx: &mut Tx| s.poll(clock, tx)), ..rune::AppSpec::new("Sandstone", (320.0, 240.0), init, nothing) };
     let mut rt = rune::App::new(spec).headless_runtime((320.0, 240.0), rune::Env::default());
     let (ring, bell) = sync_channel(1);
     let wake: Waker = Arc::new(move || { let _ = ring.try_send(()); });
-    let (own, w) = (key.to_owned(), wake.clone());
+    let (word, more) = super::key::parts(key);
+    let (own, w) = (word.to_owned(), wake.clone());
     rt.update(move |s, _| {
         s.agents.wake(w.clone());
         s.saver.set_waker(w.clone());
-        if s.sync.me.is_some() && s.sync.is_key(&own) { sync::start(s, w) } else { join(s, own, w) }
+        if s.sync.me.is_some() && s.sync.is_key(&own) { sync::start(s, w) } else { join(s, own, more, w) }
     });
     let mut at = Instant::now();
     let start = at;
     let mut lively = at;
     let mut ended: Option<Instant> = None;
+    let most = quiet_for();
     loop {
         // Things that wait for a moment ask to be looked at again. While nothing goes on, once a second is enough.
         let nap = if lively.elapsed() < Duration::from_secs(3) { 20 } else { 1000 };
         match bell.recv_timeout(Duration::from_millis(nap)) {
             Ok(()) => lively = Instant::now(),
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Disconnected) => return (None, false),
         }
         let dt = at.elapsed().as_secs_f64();
         at = Instant::now();
         rt.frame(dt);
         let s = &rt.state;
-        let Some(c) = &s.agents.client else { return None };
+        let Some(c) = &s.agents.client else { return (None, false) };
         if let Some(o) = c.over {
             // Whoever is calling right now still hears why.
             if ended.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(if idle { 20 } else { 1 }) {
                 rt.state.close();
-                return Some(o);
+                return (Some(o), false);
             }
             continue;
         }
         let quiet = c.last.map_or(start.elapsed(), |t| t.elapsed());
-        if idle && quiet > QUIET && (s.sync.left == 0 || quiet > STUCK) {
+        if idle && quiet > most && (s.sync.left == 0 || quiet > STUCK) {
             // Nobody finds it from here on. Whoever did a moment ago is answered first.
             rt.state.agents.line = None;
             for _ in 0..10 {
                 std::thread::sleep(Duration::from_millis(20));
                 rt.frame(0.02);
             }
+            let all = rt.state.sync.left == 0;
             rt.state.close();
-            return None;
+            return (None, all);
         }
     }
 }
 
 /// Signs in, and tries again as long as nobody answers.
-fn join(s: &mut App, key: String, wake: Waker) {
+fn join(s: &mut App, key: String, more: Option<(crate::lock::Key, crate::lock::Public)>, wake: Waker) {
     let Some(base) = s.sync.place.clone() else { return };
     let door = s.agents.door.clone();
     let run = move || {
         let mut wait = 1;
         loop {
             let r = Api::new(base.clone(), key.clone()).ask("GET", "/me", None);
-            let (own, w) = (key.clone(), wake.clone());
+            let (own, more, w) = (key.clone(), more.clone(), wake.clone());
             let done = door.app(move |s, _| {
                 let c = s.agents.client.as_mut()?;
                 c.trouble = None;
                 match r {
                     Ok(me) if told::Me::read(&me).is_agent() => {
+                        let Some((secret, person)) = more else {
+                            // From before the notes were encrypted.
+                            c.trouble = Some("This key is an old one and can\u{2019}t open the notes. The person makes a new one in Sandstone, under Agents".into());
+                            return Some(());
+                        };
                         sync::sign_in(s, &rune_json::to_string(&me).unwrap_or_default(), &own);
+                        if let Err(e) = s.saver.hand().with(move |x| { let Some((db, state)) = x.sync() else { return Ok(()) }; sync::keys::hired(db, &secret, &person)?; state.met_again(db).map(drop) }) { eprintln!("sandstone: {e}") }
+                        if let Some(l) = &s.sync.line { l.keys() }
                         // One that was here before under another key begins anew.
                         if s.sync.line.is_none() { sync::start(s, w) }
                     }
@@ -308,13 +330,17 @@ pub(crate) fn meet(s: &mut App, changes: bool) -> Result<(), String> {
     let now = when::now();
     let blind = s.sync.me.as_ref().is_none_or(|m| m.spaces.iter().all(|x| x.rules.iter().all(|r| r.level == Level::Off)));
     let paused = s.sync.me.as_ref().is_some_and(|m| m.paused);
-    let Some(c) = &mut s.agents.client else { return Ok(()) };
     let count = |all: &mut VecDeque<i64>, most: usize, within: i64| {
         while all.front().is_some_and(|t| now - t >= within) { all.pop_front(); }
         let room = all.len() < most;
         if room { all.push_back(now) }
         room
     };
+    let waits = s.sync.me.clone().is_some_and(|me| s.saver.hand().with(move |x| x.sync().map_or(Ok(false), |(db, _)| sync::keys::waiting(db, &me))).unwrap_or(false));
+    let Some(c) = &mut s.agents.client else { return Ok(()) };
+    if waits && !paused {
+        return Err("The notes are encrypted, and you have no key for them yet. The person opens Sandstone on one of their devices and approves you there. Try again after that".into());
+    }
     if paused {
         return Err("The person has paused all agents in Sandstone. They can turn this back on under Agents".into());
     }
@@ -372,7 +398,7 @@ pub(crate) fn ready(door: &Door, gone: &dyn Fn() -> bool) -> Result<Option<i64>,
             (_, Now::Here) if went > Duration::from_secs(5) && since.is_some() => return Ok(None),
             (Some(at), Now::Offline | Now::Connecting) if went > BACK => return Ok(Some(at)),
             _ if went > ARRIVES || trouble.is_some() && went > BACK => {
-                return Err(trouble.unwrap_or_else(|| "The notes are still on their way to this machine. Try again in a minute".into()));
+                return Err(trouble.unwrap_or_else(|| "This machine is still downloading the notes. Try again in a minute".into()));
             }
             _ => {}
         }
@@ -440,7 +466,7 @@ fn items(ops: &[Op]) -> HashSet<u64> {
         Op::Head { id, .. } | Op::Text { id, .. } => *id,
         Op::New { head, .. } => head.id,
         Op::Folder { folder, .. } => folder.id,
-        Op::Columns { folder, .. } => *folder,
+        Op::Columns { folder, .. } | Op::Project { folder, .. } => *folder,
         Op::Canvas { canvas, .. } => canvas.id,
         Op::Things { canvas, .. } => *canvas,
     }).collect()
@@ -469,8 +495,8 @@ pub(crate) fn arrived(door: &Door, ops: &[Op], line: u64) -> Result<String, Stri
         let mine = ids.clone();
         let (now, no) = door.app(move |s, _| (s.sync.now, s.agents.client.as_ref().and_then(|c| c.refused.iter().find(|(id, _)| mine.contains(id)).map(|x| x.1.clone()))))?;
         let kept = |why: &str| Ok(format!("\n\n{why} It is kept on this machine and sent as soon as that is possible, so don't do it again."));
-        match no.as_deref() {
-            Some("access" | "gone") => {
+        match no {
+            Some(Why::Access | Why::Gone) => {
                 door.app(move |s, _| {
                     let Some(d) = s.agents.did.iter_mut().find(|d| d.id == line) else { return };
                     (d.no, d.back) = (Some("Not allowed. The server did not take it".into()), Back::None);
@@ -479,17 +505,17 @@ pub(crate) fn arrived(door: &Door, ops: &[Op], line: u64) -> Result<String, Stri
                 })?;
                 return Err("Sandstone did not take this change, because you may not change that any more, or it is gone. Look again at what you can see with folders_list".into());
             }
-            Some("full") => return kept("The person's storage in Sandstone is full, so this isn't on their devices yet."),
-            Some("plus") => return kept("Sandstone Plus has ended for this space, so this isn't on the person's devices yet."),
-            Some("slow") => return kept("You have changed more than an agent can in an hour, so this isn't on the person's devices yet. Slow down."),
-            Some("paused") => return kept("The person has just paused all agents, so this isn't on their devices yet."),
+            Some(Why::Full) => return kept("The person's storage in Sandstone is full, so this isn't on their devices yet."),
+            Some(Why::Plus) => return kept("Sandstone Plus has ended for this space, so this isn't on the person's devices yet."),
+            Some(Why::Slow) => return kept("You have changed more than an agent can in an hour, so this isn't on the person's devices yet. Slow down."),
+            Some(Why::Paused) => return kept("The person has just paused all agents, so this isn't on their devices yet."),
             Some(_) => return kept("Sandstone did not take this yet."),
             None if left == 0 => return Ok(String::new()),
             None => {}
         }
         let off = matches!(now, Now::Offline | Now::Connecting);
         if from.elapsed() > if off { BACK } else { SENDS } {
-            return kept(if off { "This machine has no connection to Sandstone, so this isn't on the person's devices yet." } else { "This is still on its way to the person's devices." });
+            return kept(if off { "This machine has no connection to Sandstone, so this isn't on the person's devices yet." } else { "This is still being sent to the person's devices." });
         }
         std::thread::sleep(Duration::from_millis(10));
     }

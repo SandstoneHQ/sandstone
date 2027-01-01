@@ -14,7 +14,7 @@ use crate::doc::{Data, Doc};
 use crate::library::Undo;
 use crate::store::Write;
 use crate::theme::{self, Theme};
-use crate::{editor, ui, when};
+use crate::{editor, icons, ui, when};
 
 pub struct Past {
     /// When each version was written, the oldest first. The note as it is now comes after them.
@@ -28,6 +28,7 @@ pub struct Past {
 
 /// The clock in the bar.
 pub fn open(s: &mut App, tx: &mut Tx) {
+    crate::peek::whole(s, tx);
     if s.past.is_some() {
         return close(s, tx);
     }
@@ -188,16 +189,22 @@ const W: f32 = 560.0;
 pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let p = s.past.as_ref()?;
     let n = p.times.len();
-    let label = p.times.get(p.at).map_or_else(|| "Now".to_owned(), |x| said(*x, when::now(), s.offset));
+    let label = p.times.get(p.at).map_or_else(|| "The note as it is now".to_owned(), |x| {
+        let day = said(*x, when::now(), s.offset);
+        format!("Version from {}", if day.starts_with("Today") || day.starts_with("Yesterday") { day.to_lowercase() } else { day })
+    });
+    let about = match p.at {
+        at if at == n => "Slide left to see older versions",
+        0 => "This is the oldest one",
+        _ if p.new.is_empty() => "Nothing was added then",
+        _ => "What was added then is green",
+    };
     let part = p.at as f32 / n as f32;
-    let pane = s.pane.get();
+    let pane = s.paper_w();
     let w = W.min(pane - 24.0);
-    // What is beside the line: Done, the date, Restore and the gaps.
-    let line = w - 16.0 - 62.0 - 118.0 - 82.0 - 36.0;
-    // With too little left for it, the line goes under them.
-    let tall = line < 100.0;
-    let line = if tall { w - 36.0 } else { line };
-    let h = if tall { t.tall(34.0) + 54.0 } else { t.tall(36.0) + 16.0 };
+    // The line leaves room for Restore also where there is nothing to restore, so that it stays under the finger.
+    let line = w - 36.0 - 92.0;
+    let h = 112.0;
     let knob = 16.0;
     let slider = el().key("past-slider").w(line).h(44.0).cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 0.0, t.ink).radius(8.0)
         .role("slider").label("Version").a11y_value(label.clone())
@@ -210,15 +217,12 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         .child(el().absolute((line - knob) * part, 14.0).size(knob, knob).radius(knob / 2.0).fill(t.ink));
     let (edge, low) = if t.phone { (s.room.get().right, 10.0 + s.room.get().bottom) } else { (9.0, 26.0) };
     let (near, far) = if t.dark { (0.4, 0.6) } else { (0.06, 0.14) };
-    let done = ui::plain(t, "past-done", "Done").on_press(close);
-    let date = text(label).font(theme::UI_SMALL).color(t.soft).grow(1.0).min_w(0.0).truncate();
+    let done = crate::list::tool("past-done", &icons::X, "Close", t).on_press(close);
+    let says = col().grow(1.0).min_w(0.0).gap(1.0).child(text(label).font(theme::UI_STRONG).color(t.ink).w_full().truncate()).child(ui::small(t, about).w_full().truncate());
     let restore = (p.at < n).then(|| ui::primary(t, "past-restore", "Restore").on_press(restore));
-    let bar = if tall {
-        col().px(8.0).py(8.0).child(row().h(t.tall(34.0)).gap(12.0).items_center().child(done).child(date).children(restore))
-            .child(row().px(10.0).child(slider))
-    } else {
-        row().px(8.0).gap(12.0).items_center().child(done).child(slider).child(date).children(restore)
-    };
+    let bar = col().pl(18.0).pr(10.0).pt(10.0).pb(8.0).justify_between()
+        .child(row().w_full().gap(12.0).items_center().child(says).child(done))
+        .child(row().w_full().gap(12.0).items_center().child(slider).children(restore));
     Some(bar.key("past").instant_changes().absolute(win.0 - edge - pane + (pane - w) / 2.0, win.1 - low - h).w(w).h(h)
         .fill(t.lift).radius(12.0).border(1.0, if t.dark { t.line } else { t.hair })
         .shadow(3.0, 10.0, Color::BLACK.alpha(near)).shadow(14.0, 36.0, Color::BLACK.alpha(far))

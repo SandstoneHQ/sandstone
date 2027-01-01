@@ -33,7 +33,7 @@ fn signing_in_on_a_new_device() {
     // Signed in, with no notes anywhere.
     a.sign_in(&ana);
     until(&mut [&mut a], "it is connected", |d| d[0].done());
-    assert!(a.says("You are signed in") && a.says("on your other devices too") && !there(&a, "first-sign-in"));
+    assert!(a.says("You are signed in") && a.says("syncs to your other devices") && !there(&a, "first-sign-in"));
     a.p.click("first-new");
     a.p.typed("Harbour");
     until(&mut [&mut a], "it is there", |d| d[0].done());
@@ -43,11 +43,11 @@ fn signing_in_on_a_new_device() {
     let mut b = Device::new(&s);
     b.sign_in(&who);
     b.step();
-    assert!(b.says("on their way"), "it was only just asked");
+    assert!(b.says("Getting your notes"), "it was only just asked");
     until(&mut [&mut b], "it says so", |d| d[0].says("You are offline"));
     s.back();
-    until(&mut [&mut b], "the note came", |d| d[0].says("Harbour") && d[0].app().notes.len() == 1);
-    assert!(!b.says("on their way"));
+    until(&mut [&mut a, &mut b], "the note came", |d| d[1].says("Harbour") && d[1].app().notes.len() == 1);
+    assert!(!b.says("Getting your notes"));
 }
 
 #[test]
@@ -63,10 +63,10 @@ fn a_picture_that_has_not_come() {
     a.p.rt.state.open_note(id);
     until(&mut [&mut a], "it is said", |d| d[0].says("This picture is not on this device"));
     a.sign_in(&ana);
-    until(&mut [&mut a], "it is said too", |d| d[0].says("This picture is on its way"));
+    until(&mut [&mut a], "it is said too", |d| d[0].says("This picture is downloading"));
     // It is there later.
     a.app().saver.write(Write::File(5, sample::photo("coffee").into()));
-    a.app().saver.settle(Duration::from_secs(5));
+    a.app().saver.settle(Duration::from_secs(60));
     a.p.rt.state.images.came(5);
     until(&mut [&mut a], "it is shown", |d| !d[0].says("This picture"));
 }

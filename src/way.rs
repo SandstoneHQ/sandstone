@@ -79,7 +79,7 @@ fn folder(s: &App, page: Page) -> Option<u64> {
 fn here(s: &mut App, sought: Option<Sought>, quiet: bool, tx: &mut Tx) -> Step {
     s.way.n += 1;
     let n = s.way.n;
-    let notes = s.in_notes();
+    let notes = s.notes_page();
     let note = if notes { s.chosen() } else { None };
     if let Some(id) = s.open.as_ref().map(|h| h.id).filter(|id| note == Some(*id)) {
         // The line that is at the top now, as it is laid out.
@@ -110,16 +110,31 @@ pub fn leave_from(s: &mut App, sought: Option<Sought>, quiet: bool, tx: &mut Tx)
         return;
     }
     // There was nothing to come back to.
-    if s.in_notes() && s.chosen().is_none() && sought.is_none() { return }
+    if s.notes_page() && s.chosen().is_none() && sought.is_none() { return }
     let step = here(s, sought, quiet, tx);
+    keep(s, step);
+}
+
+fn keep(s: &mut App, step: Step) {
     s.way.back.push(step);
     if s.way.back.len() > MOST { s.way.back.remove(0); }
     s.way.on.clear();
 }
 
+/// Another list is chosen. That is a step when another note comes with it, and else only a look at another list.
+pub fn to_list(s: &mut App, f: impl FnOnce(&mut App)) {
+    let was = s.chosen().filter(|_| !s.way.goes && !s.phone.get() && s.notes_page());
+    let step = was.map(|_| here(s, None, true, &mut Tx::default()));
+    as_one(s, f);
+    if let Some(step) = step && s.chosen() != was {
+        s.way.walks = false;
+        keep(s, step);
+    }
+}
+
 /// From one note of the list to the next. All of that is one step.
 pub fn walk(s: &mut App, tx: &mut Tx) {
-    if s.way.walks && s.in_notes() { return }
+    if s.way.walks && s.notes_page() { return }
     leave(s, true, tx);
     s.way.walks = true;
 }
@@ -134,7 +149,7 @@ pub(crate) fn as_one<T>(s: &mut App, f: impl FnOnce(&mut App) -> T) -> T {
 
 /// Before a note is opened, unless it is on the screen already.
 pub fn to_note(s: &mut App, id: u64, quiet: bool, tx: &mut Tx) {
-    if !s.in_notes() || s.chosen() != Some(id) { leave(s, quiet, tx) }
+    if !s.notes_page() || s.chosen() != Some(id) { leave(s, quiet, tx) }
 }
 
 /// The plugins whose pages are one step away. What they drew last stays, so that nothing jumps.
@@ -161,7 +176,7 @@ fn there(s: &App, x: &Step) -> bool {
         Page::One(id) => s.has_app(id),
         Page::Plug(n) => s.plugs.by(n).is_some_and(|p| p.about.page),
         Page::Project(id) => s.is_project(id),
-        Page::Projects | Page::Apps | Page::Agents => true,
+        Page::Projects | Page::Today | Page::Apps | Page::Agents => true,
     }
 }
 
@@ -182,6 +197,7 @@ pub(crate) fn called(s: &App, page: Page, canvas: Option<u64>) -> String {
         Page::Plug(n) => s.plugs.by(n).map(|p| p.about.name.clone()).unwrap_or_default(),
         Page::Project(id) => s.folder_name(Some(id)).to_owned(),
         Page::Projects => "Projects".into(),
+        Page::Today => "Today".into(),
         Page::Apps => "Apps".into(),
         Page::Agents => "Agents".into(),
     }
@@ -189,7 +205,7 @@ pub(crate) fn called(s: &App, page: Page, canvas: Option<u64>) -> String {
 
 /// Where the button leads, when the open note wasn't opened from the list beside it. What is gone since is passed over.
 fn to(s: &App) -> Option<&Step> {
-    if s.phone.get() || !s.in_notes() || s.way.back.last()?.quiet { return None }
+    if s.phone.get() || !s.notes_page() || s.way.back.last()?.quiet { return None }
     s.way.back.iter().rev().find(|x| there(s, x))
 }
 
@@ -235,6 +251,11 @@ pub fn on_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// What has the keyboard when the step that was just made is taken back.
+pub fn came_from(s: &mut App, key: Option<String>) {
+    if let Some(x) = s.way.back.last_mut().filter(|x| x.page != Page::Notes) { x.key = key }
+}
+
 /// The buttons at the side of a mouse.
 pub fn mouse(s: &mut App, b: PointerButton, tx: &mut Tx) -> bool {
     match b {
@@ -250,6 +271,8 @@ fn turn(s: &mut App, on: bool, tx: &mut Tx) -> bool {
     // An older version or the web page of a note is over it too, and before that was the note.
     if !on && s.web.is_some() { crate::web::close(s, tx); return true }
     if !on && s.past.is_some() { crate::past::close(s, tx); return true }
+    if !on && s.peek.is_some() && s.find.is_some() { find::close(s, tx); return true }
+    if !on && s.peek.is_some() { crate::peek::back(s, tx); return true }
     let step = loop {
         let Some(x) = (if on { s.way.on.pop() } else { s.way.back.pop() }) else { return false };
         if there(s, &x) { break x }
@@ -275,7 +298,7 @@ fn show(s: &mut App, x: Step, tx: &mut Tx) {
         s.change_within(x.within);
         s.relist();
     }
-    let there_too = match x.scope { Scope::Folder(f) => s.folder(f).is_some_and(|f| s.within.has(f.space)), Scope::Tag(t) => s.tags.iter().any(|k| k.0 == t), _ => true };
+    let there_too = match x.scope { Scope::Folder(f) => s.folder(f).is_some_and(|f| s.shown().has(f.space)), Scope::Tag(t) => s.tags.iter().any(|k| k.0 == t), _ => true };
     let page = if there(s, &Step { sought: None, ..x.clone() }) { x.page } else { Page::Notes };
     let was = s.apps.page;
     if there_too && s.scope != x.scope {

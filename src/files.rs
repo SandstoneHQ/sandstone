@@ -136,11 +136,13 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, a: Att, field: El) -> El {
         .child(icon(&icons::FILE, 20.0).color(t.soft))
         .child(col().grow(1.0).min_w(0.0).gap(1.0).child(name).child(text(about.clone()).font(theme::UI_SMALL).color(t.soft).w_full().truncate()));
     let tools = on.then(|| tools(t, id, !s.reads(), if pictures::column(s, t) < 310.0 { 4.0 } else { 10.0 }));
+    // A press opens it. What else can be done with it is behind the dots at its end, where it is chosen.
+    let more = (!on).then(|| list::tool("file-more", &icons::MORE, "Save a copy, rename or remove", t).key(format!("file-more{id:x}")).preserve_focus_on_press(true).on_press(move |s: &mut App, tx: &mut Tx| pictures::pick(s, id, tx)));
     let fill = if s.doc.covered(i).is_some() { t.selection } else { t.paper };
     let mut hold = col().key(pictures::key(id)).w_full().h(height(s, t, b)).px(16.0).radius(10.0).fill(fill).border(1.0, t.line)
         .cursor(Cursor::Pointer).focusable(true).role("button").label(format!("{}, {about}", named(b)))
-        .on_press(move |s: &mut App, tx: &mut Tx| pictures::pick(s, id, tx))
-        .on_double_press(move |s: &mut App, tx: &mut Tx| open(s, id, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| open(s, id, tx))
+        .on_secondary_press(move |s: &mut App, _, tx| pictures::pick(s, id, tx))
         .on_key(move |s: &mut App, ev, tx| on_key(s, id, ev, tx));
     if !s.reads() {
         hold = carry::source(t, hold, id);
@@ -151,9 +153,9 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, a: Att, field: El) -> El {
         hold = hold.hover_fill(t.wash);
     }
     if stacked {
-        hold.child(row().w_full().child(what)).child(row().w_full().pl(if pictures::column(s, t) < 330.0 { 0.0 } else { 26.0 }).children(tools))
+        hold.child(row().w_full().items_center().child(what).children(more)).child(row().w_full().pl(if pictures::column(s, t) < 330.0 { 0.0 } else { 26.0 }).children(tools))
     } else {
-        hold.child(row().w_full().h_full().gap(12.0).items_center().child(what).children(tools))
+        hold.child(row().w_full().h_full().gap(12.0).items_center().child(what).children(tools).children(more))
     }
 }
 
@@ -277,7 +279,7 @@ fn hand(s: &mut App, a: Att, name: String, f: impl FnOnce(&[u8]) -> std::io::Res
     std::thread::spawn(move || {
         let said = match fetch(usize::MAX) {
             Ok(bytes) => f(&bytes).unwrap_or_else(|e| Done::Said(format!("\u{201c}{name}\u{201d} could not be saved: {e}"))),
-            Err(e) if e.0 == crate::store::MISSING => Done::Said(format!("\u{201c}{name}\u{201d} is not on this device{}", if a.stays() { STAYS } else if coming { " yet. It is on its way" } else { "" })),
+            Err(e) if e.0 == crate::store::MISSING => Done::Said(format!("\u{201c}{name}\u{201d} is not on this device{}", if a.stays() { STAYS } else if coming { " yet. It is downloading" } else { "" })),
             Err(_) => Done::Said(format!("\u{201c}{name}\u{201d} could not be read")),
         };
         let _ = tell.send(said);

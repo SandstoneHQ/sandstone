@@ -45,6 +45,7 @@ pub fn block(s: &App, t: Theme, i: usize, b: &Block) -> El {
     let open = matches!(&s.menu, Some(Menu::Dash { block, .. }) if *block == id);
     let head = row().key("dash-head").w_full().h(HEAD).pl(14.0).pr(6.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], t.hair).cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, tx: &mut Tx| pictures::pick(s, id, tx)).on_double_press(move |s: &mut App, tx: &mut Tx| if !s.reads() { window::edit(s, id, tx) })
+        .on_secondary_press(move |s: &mut App, p, tx| if !s.aside() { popup::open(s, Menu::Dash { block: id, at: At::Point([p.x, p.y]) }, tx) })
         .child(icon(&icons::CHART, 16.0).color(t.soft))
         .child(text(title).font(theme::UI_STRONG).color(t.ink).grow(1.0).min_w(0.0).truncate())
         .children(if b.edit.text.contains(super::gallery::MADE_UP) { Some(text("Example numbers").font(theme::UI_SMALL).color(t.soft).shrink_by(0.0)) } else { age(s, t, &seen) })
@@ -74,7 +75,7 @@ fn known(p: &board::Shared) -> Vec<String> {
 impl Ears for Leads {
     fn pressed(&self, s: &mut App, what: &str, tx: &mut Tx) {
         if let Some(n) = what.strip_prefix("sandstone://note/").and_then(|n| u64::from_str_radix(n, 16).ok()) {
-            return if s.note(n).is_some() { s.read_note(n, tx) } else { s.say("That note isn\u{2019}t here any more", None, tx) };
+            return if s.note(n).is_some() { s.look_into(n, tx) } else { s.say("That note isn\u{2019}t here any more", None, tx) };
         }
         let known = self.from.iter().any(|h| crate::leave::belongs(board::host(what), h));
         crate::leave::go(s, &format!("dash {:x}", self.block), &self.name, what, known, tx);

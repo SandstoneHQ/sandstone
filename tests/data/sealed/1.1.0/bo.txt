@@ -1,0 +1,5 @@
+folder For guests /  / From ana
+note Ours /  / Studio /  / 0 / Ours / Ana wrote this and Bo went on with another key
+note Shown / For guests / From ana /  / 0 / Shown / Bo is a guest here
+space From ana
+space Studio

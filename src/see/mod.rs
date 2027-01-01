@@ -35,6 +35,36 @@ pub struct See {
     sheet: usize,
     /// Goes up when the rows of a list are others.
     version: Cell<u64>,
+    opening: Opening,
+}
+
+/// How long a recording has been opening. The player of Linux can stand still for ever while it opens one, because two of
+/// its threads wait for each other. It did so 28 times in 16,500 on a busy computer, and a new one opened every film.
+#[derive(Default)]
+struct Opening {
+    from: Option<MediaStream>,
+    since: Option<f64>,
+    again: u8,
+}
+
+impl Opening {
+    /// Whether to start another player. After the second one it is the file, and the player says so by itself.
+    fn stuck(&mut self, opens: bool, clock: f64) -> bool {
+        if !opens {
+            self.since = None;
+            return false;
+        }
+        let stuck = clock - *self.since.get_or_insert(clock) >= 5.0 && self.again < 2;
+        if stuck { (self.since, self.again) = (Some(clock), self.again + 1) }
+        stuck
+    }
+}
+
+fn player(from: MediaStream, film: bool) -> Player {
+    if !film { return Player::audio_stream(from) }
+    let p = Player::stream(from);
+    p.set_muted(false);
+    p
 }
 
 enum What {
@@ -70,7 +100,7 @@ pub fn open(s: &mut App, name: String, att: Att, tx: &mut Tx) {
         });
         if let Some(w) = wake { w() }
     });
-    over::open(s, Over::File(Box::new(See { name, att, coming: Some(coming), what: What::Reading, zoom: 1.0, sheet: 0, version: Cell::new(0) })), None, tx);
+    over::open(s, Over::File(Box::new(See { name, att, coming: Some(coming), what: What::Reading, zoom: 1.0, sheet: 0, version: Cell::new(0), opening: Opening::default() })), None, tx);
     tx.focus_when_shown(BODY, false);
 }
 
@@ -79,14 +109,14 @@ pub fn show(s: &mut App, name: &str, bytes: Vec<u8>) {
     let (Kind::File(att), name) = (files::block(name, bytes.clone()).0.kind, name.rsplit_once('.').map_or(name, |n| n.0)) else { return };
     let (tell, coming) = channel();
     let _ = tell.send(read::read(att.end.as_str(), bytes.into()).map_err(Why::Not));
-    s.over = Some(Over::File(Box::new(See { name: name.into(), att, coming: Some(coming), what: What::Reading, zoom: 1.0, sheet: 0, version: Cell::new(0) })));
+    s.over = Some(Over::File(Box::new(See { name: name.into(), att, coming: Some(coming), what: What::Reading, zoom: 1.0, sheet: 0, version: Cell::new(0), opening: Opening::default() })));
 }
 
 /// And for tests: pages that come from somewhere else than a file.
 pub fn show_paper(s: &mut App, name: &str, paper: Box<dyn pages::Paper>) {
     show(s, name, Vec::new());
     let wake = s.saver.waker();
-    if let Some(w) = of_mut(s) { (w.coming, w.what) = (None, What::Pages(Pages::new(paper, wake))) }
+    if let Some(w) = of_mut(s) { (w.coming, w.what, w.att.size) = (None, What::Pages(Pages::new(paper, wake)), 2_430_000) }
 }
 
 fn of(s: &App) -> Option<&See> {
@@ -113,11 +143,12 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
         let stream = |b| MediaStream::from_bytes(b, mime(&end), end.as_str());
         w.what = match got {
             Ok(Shown::Paper(p)) => What::Pages(Pages::new(p, wake)),
-            Ok(Shown::Sound(b)) => What::Plays(Player::audio_stream(stream(b)), false),
-            Ok(Shown::Film(b)) => {
-                let p = Player::stream(stream(b));
-                p.set_muted(false);
-                What::Plays(p, true)
+            Ok(x @ (Shown::Sound(_) | Shown::Film(_))) => {
+                let film = matches!(x, Shown::Film(_));
+                let (Shown::Sound(b) | Shown::Film(b)) = x else { return true };
+                let from = stream(b);
+                w.opening = Opening { from: Some(from.clone()), ..Opening::default() };
+                What::Plays(player(from, film), film)
             }
             Ok(x) => What::Shown(x),
             Err(e) => What::Not(e),
@@ -125,7 +156,16 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
     }
     match &w.what {
         What::Pages(p) => new | p.poll(),
-        What::Plays(p, _) => {
+        What::Plays(p, film) => {
+            // Sound opens when somebody plays it, a film at once.
+            let (film, on) = (*film, p.is_playing());
+            if w.opening.stuck(p.state() == PlayerState::Loading && (film || on), clock) && let Some(from) = w.opening.from.clone() {
+                let p = player(from, film);
+                if on { p.play() }
+                w.what = What::Plays(p, film);
+                tx.wake_at(clock + 0.1);
+                return true;
+            }
             match p.state() {
                 PlayerState::Failed(_) => {
                     w.what = What::Not(Why::Silent);
@@ -354,14 +394,28 @@ fn words(s: &App, t: Theme, n: usize, size: (f32, f32)) -> El {
         let Some(What::Shown(Shown::Words(all, pics))) = of(s).map(|w| &w.what) else { return el() };
         let Some(p) = all.get(i) else { return el() };
         let above = i.checked_sub(1).map_or(0.0, |a| t.gap(all[a].kind(), p.kind()));
-        row().w_full().pt(above).justify_center().child(match p {
-            Piece::Block(d, n) => block(s, t, d, *n, wide, pics),
-            Piece::Row(cells, head) => cells.iter().fold(row().w(wide).items_stretch().border_sides([if *head { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0], t.hair), |r, d| {
-                r.child(el().grow(1.0).flex_basis(0.0).min_w(0.0).py(9.0).pr(12.0).child(said(t, d, *head)))
-            }),
-        })
+        row().w_full().pt(above).justify_center().child(piece(s, t, p, wide, pics))
     });
     scroll(body.w_full().selection_group(true).pt(if t.phone { 20.0 } else { 36.0 }).pb(80.0))
+}
+
+/// A few of them at once, as part of something else.
+pub fn still(s: &App, t: Theme, shown: &Shown, wide: f32) -> El {
+    let Shown::Words(all, pics) = shown else { return el() };
+    let wide = wide.min(t.page_w());
+    col().w_full().children(all.iter().take(400).enumerate().map(|(i, p)| {
+        let above = i.checked_sub(1).map_or(0.0, |a| t.gap(all[a].kind(), p.kind()));
+        el().w_full().pt(above).child(piece(s, t, p, wide, pics))
+    }).collect::<Vec<_>>())
+}
+
+fn piece(s: &App, t: Theme, p: &Piece, wide: f32, pics: &office::Pics) -> El {
+    match p {
+        Piece::Block(d, n) => block(s, t, d, *n, wide, pics),
+        Piece::Row(cells, head) => cells.iter().fold(row().w(wide).items_stretch().border_sides([if *head { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0], t.hair), |r, d| {
+            r.child(el().grow(1.0).flex_basis(0.0).min_w(0.0).py(9.0).pr(12.0).child(said(t, d, *head)))
+        }),
+    }
 }
 
 fn block(s: &App, t: Theme, d: &Data, n: usize, wide: f32, pics: &office::Pics) -> El {
@@ -602,6 +656,16 @@ mod tests {
     #[test]
     fn columns_are_called_as_in_a_sheet() {
         assert_eq!([0, 25, 26, 51, 701, 702].map(letters), ["A", "Z", "AA", "AZ", "ZZ", "AAA"]);
+    }
+
+    /// The player of Linux stood still while it opened a film, and we said that the film can't be played.
+    #[test]
+    fn a_player_that_stands_still_is_started_again() {
+        let mut o = Opening::default();
+        let at: Vec<i32> = (0..400).filter(|i| o.stuck(true, f64::from(*i) / 10.0)).collect();
+        assert_eq!(at, [50, 100], "twice, five seconds apart");
+        let mut o = Opening::default();
+        assert!(!o.stuck(true, 0.0) && !o.stuck(false, 4.0) && !o.stuck(true, 6.0), "it opened, and what opens later has its own time");
     }
 
     #[test]

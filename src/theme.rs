@@ -316,6 +316,8 @@ pub const UI_TITLE: TextStyle = style(20.0, 700.0, 1.2, -0.018);
 pub const CODE_BIG: TextStyle = style(26.0, 500.0, 1.3, 0.0).mono();
 /// A code that somebody reads from one screen and types on another.
 pub const UI_ALOUD: TextStyle = style(26.0, 600.0, 1.3, 0.04).mono();
+/// The same on a phone, where twelve letters have to fit on the narrowest one.
+pub const UI_ALOUD_SMALL: TextStyle = style(22.0, 600.0, 1.3, 0.04).mono();
 pub const UI_CODE: TextStyle = style(13.0, 400.0, 1.6, 0.0).mono();
 /// The first words of an empty app.
 pub const UI_BIG: TextStyle = style(34.0, 700.0, 1.12, -0.025);
@@ -326,3 +328,34 @@ pub const UI_PART: TextStyle = style(17.0, 700.0, 1.3, -0.012);
 pub const UI_PART_SMALL: TextStyle = style(15.0, 600.0, 20.0 / 15.0, -0.01);
 pub const UI_PAGE: TextStyle = style(23.0, 700.0, 1.2, -0.02);
 pub const UI_LINE: TextStyle = style(15.0, 420.0, 1.55, 0.0);
+
+/// A small sign on this colour. White, as on every colour of a folder, unless the colour is so light that nobody would see it.
+pub fn over(c: Color) -> Color {
+    let light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    if 1.05 / (light + 0.05) >= 3.0 { Color::WHITE } else { Color::srgb_u8(0x16, 0x16, 0x16) }
+}
+
+/// A colour that lets some of what is under it through, as it looks over this one. The screen mixes the two the same way.
+pub fn solid(c: Color, under: Color) -> Color {
+    let out = |v: f32| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    let back = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let m = |c_: f32, u: f32| back(out(u) + (out(c_) - out(u)) * c.a);
+    Color { r: m(c.r, under.r), g: m(c.g, under.g), b: m(c.b, under.b), a: 1.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tick beside Tasks in the calendar was white on nearly white in dark.
+    #[test]
+    fn a_tick_is_seen_on_every_colour() {
+        let light = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let apart = |a: f32, b: f32| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        for n in 0..4096_u32 {
+            let of = |i: u32| ((n >> (4 * i) & 15) * 17) as u8;
+            let c = Color::srgb_u8(of(2), of(1), of(0));
+            assert!(apart(light(c), light(over(c))) >= 3.0, "{n:03x}");
+        }
+    }
+}

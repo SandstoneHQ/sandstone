@@ -65,6 +65,18 @@ pub(crate) fn met(s: &mut App, was: Option<&Me>) {
     super::settle(s);
 }
 
+/// One of them gets the keys of a place, or not any more. Only for what was chosen on a device: what the server says that it may do
+/// is shown, and gives it nothing.
+pub(crate) fn give(s: &mut App, who: &str, at: Spot, yes: bool) {
+    let (Some(me), Some(item)) = (s.sync.me.as_ref(), s.agents.get(who).and_then(|a| Some(a.there.as_ref()?.item))) else { return };
+    let place = match at {
+        Spot::Space(x) => theirs(me, x).map(|x| (x, 0)),
+        Spot::Folder(f) => s.folder(f).and_then(|x| Some((theirs(me, x.space)?, f as i64))),
+    };
+    let Some((space, thing)) = place else { return };
+    s.with_keys(move |db, me| crate::sync::keys::agent_may(db, me, item, space, thing, yes));
+}
+
 /// Tells the server what one of them may do now. Choices that follow quickly go one after the other, so the last one
 /// is what counts.
 pub(crate) fn tell(s: &mut App, who: &str) {

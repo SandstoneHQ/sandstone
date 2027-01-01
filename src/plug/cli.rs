@@ -7,9 +7,9 @@ use super::about::Want;
 use super::{GUIDE, about, cell};
 
 /// The kit, so that a plugin can be made without getting anything from anywhere but Rust itself.
-const KIT: [(&str, &str); 8] = [
+const KIT: [(&str, &str); 9] = [
     ("kit/Cargo.toml", include_str!("../../kit/Cargo.toml")), ("kit/README.md", include_str!("../../kit/README.md")), ("kit/src/lib.rs", include_str!("../../kit/src/lib.rs")), ("kit/src/day.rs", include_str!("../../kit/src/day.rs")),
-    ("kit/src/json.rs", include_str!("../../kit/src/json.rs")), ("kit/src/keep.rs", include_str!("../../kit/src/keep.rs")), ("kit/src/piece.rs", include_str!("../../kit/src/piece.rs")), ("kit/src/testing.rs", include_str!("../../kit/src/testing.rs")),
+    ("kit/src/tall.rs", include_str!("../../kit/src/tall.rs")), ("kit/src/json.rs", include_str!("../../kit/src/json.rs")), ("kit/src/keep.rs", include_str!("../../kit/src/keep.rs")), ("kit/src/piece.rs", include_str!("../../kit/src/piece.rs")), ("kit/src/testing.rs", include_str!("../../kit/src/testing.rs")),
 ];
 
 /// The file in `sandstone plugin FILE`, which is for the window to open.

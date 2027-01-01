@@ -1,0 +1,10 @@
+canvas Map /  / {"is":"card","x":1.0,"y":0.0,"w":160.0,"words":"A card","hue":"Grey"}
+comment "\"A remark\""
+folder For guests /  / 
+folder Ideas /  / 
+folder Later / Ideas / 
+note Ours /  / Studio /  / 0 / Ours / Ana wrote this and Bo went on with another key
+note Plan / Later /  / green / 1 / Plan / Nobod /  / y but Ana reads this
+note Shown / For guests /  /  / 0 / Shown / Bo is a guest here
+picture 521
+space Studio

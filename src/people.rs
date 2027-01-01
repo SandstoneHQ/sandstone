@@ -32,10 +32,10 @@ impl App {
         match (self.me(), self.sync.now, picture) {
             (None, _, true) => "This picture is not on this device",
             (None, _, false) => "This file is not on this device",
-            (_, crate::sync::line::Now::Offline, true) => "This picture comes when you are online",
-            (_, crate::sync::line::Now::Offline, false) => "This file comes when you are online",
-            (_, _, true) => "This picture is on its way",
-            (_, _, false) => "This file is on its way",
+            (_, crate::sync::line::Now::Offline, true) => "This picture downloads when you are online",
+            (_, crate::sync::line::Now::Offline, false) => "This file downloads when you are online",
+            (_, _, true) => "This picture is downloading",
+            (_, _, false) => "This file is downloading",
         }
     }
 
@@ -96,6 +96,13 @@ impl App {
         self.shared(space).map_or(0, |x| x.people.iter().filter(|p| !self.is_me(p.id) && p.role != Role::Guest).count())
     }
 
+    /// Everybody else who sees what is in a place: those in its space, and guests of the folder or of one around it.
+    pub fn seen_by(&self, space: spaces::Id, folder: Option<u64>) -> std::collections::HashSet<i64> {
+        let Some(x) = self.shared(space) else { return Default::default() };
+        let guests = folder.into_iter().flat_map(|f| self.guests_of(f, space, Some(f))).map(|(p, _)| p.id);
+        x.people.iter().filter(|p| p.role != Role::Guest && !self.is_me(p.id)).map(|p| p.id).chain(guests).collect()
+    }
+
     /// Somebody else can see this, because of its space or because they were let in.
     pub fn is_shared(&self, item: u64, space: spaces::Id, folder: Option<u64>) -> bool {
         let Some(x) = self.shared(space) else { return false };
@@ -139,9 +146,14 @@ pub fn round(letter: &str, color: Color, size: f32) -> El {
 pub fn line(t: Theme, face: El, name: &str, more: &str) -> El {
     let who = text(name.to_owned()).font(theme::UI).color(t.ink).min_w(0.0).truncate();
     // What is beside it gives way first. A name is whole unless it is a long one.
-    let who = if more.is_empty() { who.shrink() } else { who.shrink_by(0.0).max_w(if t.phone { 112.0 } else { 200.0 }) };
+    let who = if more.is_empty() { who.shrink() } else { who.shrink_by(1.0).max_w(if t.phone { 112.0 } else { 200.0 }) };
+    // A few letters of it say nothing: "5 people" stays whole, and of what is longer there is enough to know it by.
+    let least = if more.chars().count() <= 10 { None } else { Some(64.0) };
     row().w_full().min_h(34.0).gap(10.0).items_center().child(face)
         .child(row().grow(1.0).min_w(0.0).gap(7.0).items_center()
             .child(who)
-            .children((!more.is_empty()).then(|| text(more.to_owned()).font(theme::UI_SMALL).color(t.soft).min_w(0.0).shrink().truncate())))
+            .children((!more.is_empty()).then(|| {
+                let e = text(more.to_owned()).font(theme::UI_SMALL).color(t.soft);
+                match least { None => e.shrink_by(0.0), Some(w) => e.min_w(w).shrink_by(4000.0).truncate() }
+            })))
 }

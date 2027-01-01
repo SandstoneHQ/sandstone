@@ -1312,6 +1312,7 @@ fn open_link(s: &mut App, at: Spot, tx: &mut Tx) -> bool {
     let Some(url) = s.doc.link_at(id, at.1) else { return false };
     if let Some(note) = links::note(&url) {
         links::follow(s, note, tx);
+    } else if crate::mention::follow(s, &url, tx) {
     } else if let Err(e) = tx.open_url(&url) {
         s.say(format!("That link could not be opened: {e:?}"), None, tx);
     }

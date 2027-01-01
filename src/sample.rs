@@ -163,7 +163,7 @@ pub fn fill(store: &mut dyn Store, notes: Vec<Vec<Data>>) {
 
 /// Some folders, with the sample notes in them.
 fn folders(store: &mut Sqlite) {
-    let f = |id, name: &str, parent, color: Option<&str>| Folder { id, name: named(name), space: None, parent, pos: id as f64, color: color.map(Into::into), columns: None, section: false, project: None };
+    let f = |id, name: &str, parent, color: Option<&str>| Folder { id, name: named(name), space: None, parent, pos: id as f64, color: color.map(Into::into), columns: None, section: false, project: None, due: None, templates: false };
     for f in [f(1, "Studio", None, None), f(2, "Harbour Tower", Some(1), Some("#3b74d1")), f(3, "Canal Houses", Some(1), None),
         f(4, "Home", None, None), f(5, "Travel", Some(4), None), f(6, "Recipes", Some(4), None), f(7, "Writing", None, Some("#c96a16"))] {
         store.put_folder(&f).expect("a store that takes folders");
@@ -172,8 +172,8 @@ fn folders(store: &mut Sqlite) {
     for mut head in store.list().expect("the notes just written") {
         (head.tags, head.date, head.status) = match head.id {
             1 => (vec![tagged("brief")], None, None),
-            2 => (vec![tagged("planning")], Some(Date { day: when::today(0) + 2, minute: Some(600) }), Some("doing".into())),
-            3 => (vec![tagged("talk"), tagged("reading")], Some(Date { day: when::today(0) + 6, minute: None }), None),
+            2 => (vec![tagged("planning")], Some(Date { day: when::today(crate::store::local_offset()) + 2, minute: Some(600) }), Some("doing".into())),
+            3 => (vec![tagged("talk"), tagged("reading")], Some(Date { day: when::today(crate::store::local_offset()) + 6, minute: None }), None),
             4 => (vec![tagged("trip")], None, None),
             _ => Default::default(),
         };
@@ -186,6 +186,93 @@ fn folders(store: &mut Sqlite) {
         };
         store.save(&Save { head, changes: Changes::default() }).expect("a store that takes notes");
     }
+}
+
+/// Events of every kind: with an end, over days, and those that come back.
+fn events(s: &mut App) {
+    use crate::times::{Remind, Times};
+    let today = when::today(s.offset);
+    let monday = today - when::weekday(today) as i64;
+    let every = |w: &str, d: i64| crate::plan::read_every(w, d as i32);
+    let all = [
+        ("Stand-up", Some(2), monday - 14, Some(555), Times { long: 15, every: every("every day", monday), ..Times::default() }),
+        ("Site meeting", Some(2), monday - 13, Some(600), Times { long: 90, every: every("every week", monday - 13), skip: vec![(monday + 8) as i32], remind: Remind::Before(60), ..Times::default() }),
+        ("Ferry to the island", Some(5), monday + 4, None, Times { long: 4 * 1440, ..Times::default() }),
+        ("Exhibition at the town hall", Some(3), monday + 8, None, Times { long: 2 * 1440, ..Times::default() }),
+        ("Pay the studio rent", None, today + 1, None, Times { every: every("every month", today + 1), ..Times::default() }),
+        ("Night train to Vienna", Some(5), monday + 16, Some(1290), Times { long: 600, ..Times::default() }),
+    ];
+    for (i, (title, folder, day, minute, times)) in all.into_iter().enumerate() {
+        let title = named(title);
+        let mut head = Head { id: 1200 + i as u64, title: title.clone(), created: when::now(), edited: when::now() - i as i64 * 900, folder, date: Some(when::Date { day, minute }), times, ..Head::default() };
+        head.preview = "Bring the drawings and the keys.".into();
+        s.notes.insert(0, head.clone());
+        let words = vec![(Data::new(Kind::Title, &title), 0.0), (Data::new(Kind::Text, "Bring the drawings and the keys."), 1.0)];
+        s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: words, removed: Vec::new() } });
+    }
+    s.saver.settle(std::time::Duration::from_secs(5));
+    s.relist();
+}
+
+fn event_open(s: &mut App, id: u64, day: Option<i64>) {
+    page(s, Page::One(Id::Calendar));
+    events(s);
+    crate::event::look(s, id, day, &mut Tx::default());
+}
+
+/// A full day, with something late, something others wrote and something for tomorrow.
+fn a_day(s: &mut App) {
+    together(s);
+    plans(s, true);
+    let today = when::today(s.offset);
+    let mut put = |id: u64, name: &str, folder: Option<u64>, day: i64, hour: Option<u16>, long: u32| {
+        s.notes.push(Head { id, title: name.into(), folder, created: 1, edited: 1, date: Some(when::Date { day: today + day, minute: hour }), times: crate::times::Times { long, ..Default::default() }, ..Head::default() });
+    };
+    let at = |h: u16, m: u16| Some(h * 60 + m);
+    put(1401, "Milan, the furniture fair", Some(3), -1, None, 3 * 1440);
+    put(1402, "Standup", Some(3), 0, at(8, 45), 15);
+    put(1403, "Planning committee", Some(3), 0, at(10, 0), 150);
+    put(1404, "Lunch with Ana", None, 0, at(13, 0), 60);
+    put(1405, "Train to Milan", None, 0, at(21, 15), 195);
+    put(1406, "Dentist", None, 1, at(8, 30), 45);
+    let now = when::now();
+    let task = |words: &str, day: i64, minute: Option<u16>| Data::new(Kind::Todo { level: 0, done: false, plan: Plan { day: i32::try_from(today + day).ok(), minute, ..Plan::NONE } }, words);
+    let all = vec![Data::new(Kind::Title, "Around the house"), task("Call the bank about the card", 0, at(16, 30)), task("Water the plants", 0, None), task("Pay for the parking", 0, None), task("Pack the grey suitcase", 1, None)];
+    let head = Head { id: 1407, title: "Around the house".into(), created: now, edited: now, ..Head::default() };
+    s.notes.push(head.clone());
+    s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: all.into_iter().enumerate().map(|(i, d)| (d, i as f64)).collect(), removed: Vec::new() } });
+    s.saver.settle(std::time::Duration::from_secs(5));
+    // What others did since the last look.
+    s.news = Default::default();
+    crate::news::told(s, &[(0, now - 100_000)], true);
+}
+
+/// A full week, with things at the same time, one that goes on past midnight, tasks with an hour and without a day, and a trip.
+fn a_week(s: &mut App) {
+    plans(s, false);
+    let today = when::today(s.offset);
+    let first = today - when::weekday(today) as i64;
+    let mut put = |id: u64, name: &str, folder: Option<u64>, day: i64, hour: Option<u16>, long: u32, every: Option<crate::plan::Every>| {
+        let times = crate::times::Times { long, every, ..Default::default() };
+        s.notes.push(Head { id, title: name.into(), folder, created: 1, edited: 1, date: Some(when::Date { day: first + day, minute: hour }), times, ..Head::default() });
+    };
+    let at = |h: u16, m: u16| Some(h * 60 + m);
+    put(1301, "Standup", Some(3), 0, at(9, 0), 15, Some(crate::plan::Every::Weeks(1, 0b11111)));
+    put(1302, "Site visit with the engineer", Some(3), 0, at(10, 0), 120, None);
+    put(1303, "Call the glass supplier", Some(4), 0, at(11, 0), 30, None);
+    put(1304, "Lunch with Ana", None, 1, at(13, 0), 60, None);
+    put(1305, "Design review", Some(3), 1, at(14, 0), 90, None);
+    put(1306, "Interview, Nikola", Some(4), 1, at(14, 30), 60, None);
+    put(1307, "Budget", Some(3), 1, at(15, 0), 60, None);
+    put(1308, "Dentist", None, 2, at(8, 30), 45, None);
+    put(1309, "Board game night", None, 4, at(21, 0), 240, None);
+    put(1310, "Milan, the furniture fair", Some(4), 3, None, 2 * 1440, None);
+    put(1311, "Planning committee", Some(3), 3, at(10, 0), 150, None);
+    put(1312, "Train to Milan", None, 3, at(16, 15), 195, None);
+    put(1313, "Submission is due", Some(3), 4, None, 0, None);
+    s.relist();
+    s.visit(Page::One(Id::Calendar), &mut Tx::default());
+    plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0);
 }
 
 /// The notes of an office at work, for the boards, the calendar and the lists: a title, folder, status, day from today,
@@ -244,7 +331,7 @@ pub fn work() -> App {
 fn canvases(store: &mut Sqlite) {
     use crate::apps::canvas::{Canvas, words};
     for (id, name, things) in [(900, "Harbour Tower", drawn([0.0, 0.0])), (901, "How bookings work", words::read(BOOKING))] {
-        store.put_canvas(&Canvas { id, name: name.into(), space: None, pos: id as f64 }).expect("a store that takes canvases");
+        store.put_canvas(&Canvas { id, name: name.into(), space: None, pos: id as f64, ..Default::default() }).expect("a store that takes canvases");
         store.put_things(id, &things, &[]).expect("a store that takes what is on them");
     }
 }
@@ -252,18 +339,18 @@ fn canvases(store: &mut Sqlite) {
 /// The ground floor can stand somewhere else, for a picture of a phone.
 fn drawn([x, y]: [f32; 2]) -> Vec<crate::apps::canvas::Thing> {
     use crate::apps::canvas::{Hue, Thing, What};
-    let card = |x, y, wide, words: &str, hue| What::Card { at: [x, y], wide, words: words.into(), hue };
+    let card = |x, y, wide, words: &str, hue| What::Card { at: [x, y], wide, tall: None, words: words.into(), hue };
     let arrow = |from, to, words: &str, dash| What::Arrow { from, to, words: words.into(), dash, both: false };
     let tower = [
         What::Area { at: [40.0, 40.0], size: [620.0, 430.0], name: "Outside".into(), hue: Hue::Blue },
         What::Area { at: [760.0 + x, 40.0 + y], size: [330.0, 430.0], name: "Ground floor".into(), hue: Hue::Green },
-        What::Note { at: [70.0, 104.0], note: 100 },
-        What::Note { at: [70.0, 330.0], note: 101 },
+        What::Note { at: [70.0, 104.0], note: 100, room: None },
+        What::Note { at: [70.0, 330.0], note: 101, room: None },
         card(400.0, 108.0, 220.0, "The darker bronze. It keeps its colour in the rain.", Hue::Yellow),
         card(400.0, 334.0, 220.0, "45 mm frame, or the line of the old windows goes", Hue::Red),
-        What::Note { at: [800.0 + x, 104.0 + y], note: 103 },
+        What::Note { at: [800.0 + x, 104.0 + y], note: 103, room: None },
         card(800.0 + x, 334.0 + y, 220.0, "Who draws the extract duct?", Hue::Violet),
-        What::Shape { at: [1200.0 + x, 118.0 + y], key: "approve".into(), name: "City planner".into(), sub: "Before the 10th".into() },
+        What::Shape { at: [1200.0 + x, 118.0 + y], key: "approve".into(), name: "City planner".into(), sub: "Before the 10th".into(), room: None },
         arrow(3, 5, "", false),
         arrow(4, 6, "", false),
         arrow(7, 8, "", true),
@@ -311,7 +398,7 @@ fn is_alone() -> bool {
 
 /// A task in a picture of the app without a server is for nobody, and nobody else ticked it.
 fn own(p: Plan) -> Plan {
-    if is_alone() { Plan { who: Plan::NONE.who, by: 0, done: p.done.map(|d| (d.0, 0)), ..p } } else { p }
+    if is_alone() { Plan { who: Plan::NONE.who, given: Plan::NONE.given, by: 0, done: p.done.map(|d| (d.0, 0)), ..p } } else { p }
 }
 
 pub fn leave_all(s: &mut App) {
@@ -359,7 +446,7 @@ fn dark(s: &mut App) {
 /// Signed in, with four others in Studio and somebody from outside in one folder. Gives the id of Studio.
 pub fn together(s: &mut App) -> u64 {
     let id = spaces(s);
-    let person = |id: i64, name: &str, role: Role, lets: Vec<Let>| Person { id, name: named(name), email: if role == Role::Guest { String::new() } else { format!("{}@example.com", tagged(&name.to_lowercase())) }, role, lets, of: 0 };
+    let person = |id: i64, name: &str, role: Role, lets: Vec<Let>| Person { id, name: named(name), email: if role == Role::Guest { String::new() } else { format!("{}@example.com", tagged(&name.to_lowercase())) }, role, lets, ..Person::default() };
     let folder = s.folders.iter().find(|f| f.space == Some(id)).map_or(3, |f| f.id);
     s.sync.place = Some("https://example.com".into());
     s.sync.now = Now::Here;
@@ -387,8 +474,29 @@ fn given(s: &mut App) {
     }
 }
 
+/// The same board with everything that a card can say: a picture, tags, tasks and comments.
+fn full_cards(s: &mut App) {
+    given(s);
+    let find = |s: &App, name: &str| s.notes.iter().find(|h| h.title.starts_with(name)).map(|h| h.id);
+    for (file, name) in [(77, "harbour"), (78, "stockholm")] { s.saver.write(Write::File(file, photo(name).into())) }
+    let all: [(&str, Option<u64>, &[&str], (usize, usize), u64); 7] = [
+        ("Facade sample", Some(77), &["bronze", "supplier"], (3, 7), 2), ("Lobby lighting", None, &["client", "electrical", "ground-floor", "second-round"], (0, 0), 0),
+        ("Weekly review", None, &[], (4, 4), 0), ("Ground floor tenants", None, &["lease"], (1, 3), 5), ("Kitchens", Some(78), &["drawings"], (2, 12), 1),
+        ("Measure no. 14", None, &["site"], (0, 2), 0), ("Stair handrail", None, &[], (0, 0), 1),
+    ];
+    for (name, picture, tags, (done, tasks), said) in all {
+        let Some(id) = find(s, name) else { continue };
+        s.place(id, |h| (h.picture, h.tags) = (picture, tags.iter().map(|x| tagged(x)).collect()));
+        let Some(head) = s.note(id).cloned() else { continue };
+        for i in 0..tasks { s.saver.write(Write::Append(Box::new(head.clone()), Data::new(Kind::Todo { level: 0, done: i < done, plan: own(Plan::NONE) }, format!("Step {}", i + 1)))) }
+        for i in 0..said { remark(s, 9000 + id * 10 + i, id, 2, 5, None, &[], "Can we see both?") }
+    }
+    s.ask_tasks();
+}
+
 /// A café that runs on lists: tasks with people, days and repeats, on the page of all tasks or in their note.
-fn plans(s: &mut App, note: bool) {
+/// Gives the first of its notes, with what is in it.
+fn plans(s: &mut App, note: bool) -> (u64, Vec<Data>) {
     page(s, Page::One(Id::Tasks));
     let space = together(s);
     let (now, today) = (when::now(), s.wall().day());
@@ -425,6 +533,7 @@ fn plans(s: &mut App, note: bool) {
     }
     s.saver.settle(std::time::Duration::from_secs(5));
     s.relist();
+    let gives = first.as_ref().map(|(h, all)| (h.id, all.clone())).unwrap_or_default();
     if note {
         s.apps.page = Page::Notes;
         if let Some((h, all)) = first {
@@ -435,9 +544,16 @@ fn plans(s: &mut App, note: bool) {
     } else {
         s.ask_tasks();
     }
+    gives
 }
 
 /// The task with these words, on the page.
+/// A task of those in the list, whose note isn't open.
+fn listed(s: &mut App, words: &str) -> (u64, u64) {
+    let (note, all) = plans(s, false);
+    (note, all.iter().find(|d| d.text == words).map_or(0, |d| d.id))
+}
+
 fn task_id(s: &App, words: &str) -> Option<(u64, u64)> {
     s.doc.blocks().iter().find(|b| b.edit.text == words).and_then(|b| Some((s.open.as_ref()?.id, b.id)))
 }
@@ -460,8 +576,9 @@ pub fn project(s: &mut App) {
     let eva = place(s, "Eva and Luka", Health::Fine, "#3b74d1");
     let company = place(s, "Oak Hill summer party", Health::Unsaid, "#3d8a5a");
     let old = place(s, "Sara and Tom", Health::Fine, "#c47a1a");
+    for (id, day) in [(mila, 159), (eva, 284), (company, 41), (old, -22)] { s.change_folder(id, |f| f.due = Some(today + day)) }
     if let Some(x) = s.sync.me.as_mut().and_then(|m| m.spaces.iter_mut().find(|x| x.id == space as i64)) {
-        x.people.push(Person { id: 7, name: "Mila".into(), email: String::new(), role: Role::Guest, lets: vec![Let { item: mila as i64, level: Level::Edit }], of: 0 });
+        x.people.push(Person { id: 7, name: "Mila".into(), role: Role::Guest, lets: vec![Let { item: mila as i64, level: Level::Edit }], ..Person::default() });
     }
     let task = |words: &str, day: Option<i32>, who: &[i64]| {
         let mut p = Plan { day: day.map(|d| today + d), by: i64::from(who.iter().any(|w| *w != 1)), ..Plan::NONE };
@@ -485,6 +602,27 @@ pub fn project(s: &mut App) {
         let all = std::iter::once(Data::new(Kind::Title, name)).chain(body);
         s.notes.insert(i, head.clone());
         s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: all.enumerate().map(|(i, d)| (d, i as f64)).collect(), removed: Vec::new() } });
+    }
+    s.notes.sort_by_key(|h| std::cmp::Reverse(h.edited));
+    s.saver.settle(std::time::Duration::from_secs(5));
+    s.relist();
+}
+
+/// What was written about how the first wedding goes: three of them, the last one an hour ago.
+pub fn updates(s: &mut App) {
+    use crate::project::{Health, Update};
+    project(s);
+    let Some((folder, space)) = s.folders.iter().find(|f| f.name == "Mila and Jonas").map(|f| (f.id, f.space)) else { return };
+    let now = when::now();
+    for (i, (health, by, ago, words)) in [
+        (Health::Careful, 2, 3_600, "The florist wants her deposit by Friday, and the guest list is a week late. The barn and the caterer are booked, so if both arrive this week we are fine."),
+        (Health::Fine, 1, 6 * 86_400, "Tasting is set. Two menus, one without fish."),
+        (Health::Fine, 3, 16 * 86_400, "Contract with the barn is signed."),
+    ].into_iter().enumerate() {
+        let title = format!("Update, {}", when::day_words(when::today(s.offset) - ago / 86_400, 0));
+        let head = Head { id: 960 + i as u64, title: title.clone(), preview: words.into(), created: now - ago, edited: now - ago, space, folder: Some(folder), update: Some(Update { health, by, at: now - ago }), ..Head::default() };
+        s.notes.push(head.clone());
+        s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: vec![(Data::new(Kind::Title, title), 0.0), (Data::new(Kind::Text, words), 1.0)], removed: Vec::new() } });
     }
     s.notes.sort_by_key(|h| std::cmp::Reverse(h.edited));
     s.saver.settle(std::time::Duration::from_secs(5));
@@ -530,7 +668,7 @@ pub fn vendors(s: &mut App) {
         (981, "Call about the arch", "Mila and Jonas", Some(-4), vec![named(Kind::Text, "", 970, "Rosa Bloom", " says ranunculus hold better in the heat, and the arch needs two people to carry."), named(task(2), "Send ", 970, "Rosa Bloom", " the size of the barn door")]),
         (982, "Vendors we liked", "Eva and Luka", None, vec![named(Kind::Bullet(0), "", 970, "Rosa Bloom", ", on time and calm"), named(Kind::Bullet(0), "", 973, "The Harbour Quartet", ", plays outside if it is dry"), named(task(11), "Ask ", 970, "Rosa Bloom", " about September")]),
     ] {
-        let preview = blocks.iter().map(|d: &Data| d.text.as_str()).collect::<Vec<_>>().join(" ");
+        let preview = crate::doc::preview(std::iter::once((Kind::Title, name)).chain(blocks.iter().map(|d: &Data| (d.kind, d.text.as_str()))));
         put(s, Head { id, title: name.into(), preview, created: now, edited: now - (id as i64 - 979) * 5000, space, folder: at(s, folder), date: date.map(|d| Date { day: i64::from(today + d), minute: None }), ..Head::default() }, blocks);
     }
     s.notes.sort_by_key(|h| std::cmp::Reverse(h.edited));
@@ -571,10 +709,29 @@ fn starter(s: &mut App) {
     }
 }
 
+/// Two notes and a project that were saved as templates.
+fn templated(s: &mut App) {
+    project(s);
+    let tx = &mut Tx::default();
+    let id = wedding(s);
+    crate::templates::save_folder(s, id, tx);
+    let some: Vec<u64> = s.notes.iter().filter(|h| h.trashed.is_none() && h.card.is_none() && h.date.is_none() && !s.is_template(h.folder)).map(|h| h.id).take(2).collect();
+    for n in some { crate::templates::save_note(s, n, tx) }
+    s.toast = None;
+}
+
+/// The window with templates, and the one called `key` picked.
+fn templates(s: &mut App, key: &'static str) {
+    let tx = &mut Tx::default();
+    let projects = crate::templates::READY.iter().any(|r| r.key == key && r.days.is_some());
+    crate::templates::open(s, projects, tx);
+    crate::templates::pick(s, crate::templates::Pick::Ready(key), tx);
+}
+
 /// Something in the hand of whoever looks.
 fn hand(s: &mut App, what: crate::drag::What, words: &str, at: [f32; 2]) {
     let finger = s.phone.get().then_some([at[0], at[1] - 200.0]);
-    s.hand = Some(crate::drag::Hand { what, words: words.into(), at, still: false, finger, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
+    s.hand = Some(crate::drag::Hand { what, from: at, grab: None, time: None, words: words.into(), at, still: false, finger, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
 }
 
 /// What others did since yesterday. Without `n` nothing is new.
@@ -660,6 +817,151 @@ fn account(s: &mut App, step: Step, words: &str) {
     s.over = Some(Over::Account(Box::new(Account { email: "ana@example.com".into(), ..Account::at(step, words) })));
 }
 
+/// The letters of a key that is always the same.
+fn some_key(n: u8) -> crate::lock::Public { crate::lock::Pair::of(&crate::lock::Key::from(&[n; 32]).unwrap()).public }
+
+/// Somebody with keys, and what this device knows of them.
+fn keyed(s: &mut App) -> &mut crate::sync::wire::Me {
+    together(s);
+    let me = s.sync.me.as_mut().unwrap();
+    (me.public, me.saved) = (Some(some_key(1)), true);
+    me
+}
+
+fn helped(s: &mut App) {
+    keyed(s).helper = Some(crate::sync::wire::Helper { name: "Vesna".into(), email: "vesna@example.com".into(), public: Some(some_key(2)) });
+}
+
+fn door(name: &str, help: bool) -> crate::sync::wire::Door {
+    crate::sync::wire::Door { id: 9, device: 4, name: name.into(), email: "vesna@example.com".into(), public: Some(some_key(3)), person: help.then(|| some_key(2)), help, ..Default::default() }
+}
+
+/// This device waits for another one.
+fn dark_here(s: &mut App) {
+    helped(s);
+    let me = s.sync.me.as_mut().unwrap();
+    me.doors = vec![door("Phone", false)];
+    s.sync.held = crate::sync::keys::Held { dark: true, letters: Some(some_key(3).letters(&some_key(1))), ..Default::default() };
+}
+
+fn safe(s: &mut App, step: crate::safe::Step, words: &str) {
+    s.over = Some(Over::Safe(Box::new(crate::safe::Safe { step, edit: rune::TextEdit::new(words), ..Default::default() })));
+}
+
+fn paper(s: &mut App) { if let Some(m) = &mut s.sync.me { m.saved = false } s.sync.held.paper = Some("YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A-S0B1".into()) }
+
+/// Somebody in a space, or an agent as 0, whose key nobody has seen.
+fn strange(s: &mut App, agent: bool) {
+    let me = keyed(s);
+    let x = if agent {
+        me.agents = vec![crate::sync::wire::Far { id: 77, name: "Claude".into(), live: true, web: true, public: Some(some_key(5)), ..Default::default() }];
+        (0, 77)
+    } else {
+        let space = me.spaces.iter_mut().find(|x| !x.personal).unwrap();
+        let p = space.people.iter_mut().find(|p| p.id != me.id).unwrap();
+        p.public = Some(some_key(6));
+        (space.id, p.id)
+    };
+    s.sync.held.strangers = vec![x];
+    s.safe.odd = true;
+}
+
+/// An agent on the web that is to read as much as fits on one card.
+fn strange_with_much(s: &mut App) {
+    use crate::sync::wire::Rule;
+    strange(s, true);
+    let own = s.me().and_then(|m| m.personal()).unwrap_or(0);
+    let mut rules = vec![Rule { space: own, item: 0, level: crate::agents::Level::Read }];
+    rules.extend(s.folders.iter().filter(|f| f.space.is_none()).map(|f| Rule { space: own, item: f.id as i64, level: crate::agents::Level::Read }));
+    let me = s.sync.me.as_mut().unwrap();
+    me.agents[0].name = "The assistant of the whole studio".into();
+    me.agents[0].rules = rules;
+}
+
+/// Agents elsewhere, and one folder that they are never sent.
+fn afar_but(s: &mut App) {
+    use crate::{agents::Level, sync::wire::Rule};
+    afar(s);
+    let (space, folder) = s.folders.iter().find_map(|f| Some((f.space? as i64, f.id as i64))).unwrap();
+    if let Some(me) = &mut s.sync.me {
+        for a in &mut me.agents { if a.rules.iter().any(|r| r.space == space && r.level > Level::Off) { a.rules.push(Rule { space, item: folder, level: Level::Off }) } }
+    }
+    let me = s.sync.me.clone();
+    crate::agents::far::met(s, me.as_ref());
+}
+
+/// Studio with a private folder in it that Pavle and Vesna are let into, and different things that its members may do. Gives both ids.
+fn hidden(s: &mut App) -> (u64, u64) {
+    let id = together(s);
+    s.enter(crate::spaces::Within::Only(Some(id)));
+    let f = s.add_private(&named("Numbers"), Some(id)).expect("Ana owns it");
+    let x = s.folder(f).and_then(|f| f.space).expect("a space of its own");
+    s.add_folder_to(&named("Salaries"), Some(f), Some(x));
+    if let Some(n) = s.notes.iter().find(|h| h.space == Some(id)).map(|h| h.id) { s.place(n, |h| (h.space, h.folder) = (Some(x), Some(f))); }
+    let me = s.sync.me.as_mut().unwrap();
+    let around = me.spaces.iter_mut().find(|y| y.id == id as i64).unwrap();
+    for p in &mut around.people { p.level = match p.id { 3 => Level::Read, 4 => Level::Comment, _ => p.level } }
+    let mut people: Vec<Person> = around.people.iter().filter(|p| p.id < 4).cloned().collect();
+    people[1].level = Level::Edit;
+    let own = Space { id: x as i64, name: named("Numbers"), look: None, role: Role::Owner, open: true, within: id as i64, people, ..Space::default() };
+    me.spaces.push(own);
+    s.unfolded.insert(f);
+    (id, x)
+}
+
+/// The same for somebody who is a member of it.
+fn as_member(s: &mut App, level: Level) -> (u64, u64) {
+    let ids = hidden(s);
+    for x in s.sync.me.as_mut().unwrap().spaces.iter_mut().filter(|x| !x.personal) {
+        (x.role, x.level) = (Role::Member, level);
+        for p in &mut x.people { match p.id { 1 => (p.role, p.level) = (Role::Member, level), 2 => p.role = Role::Owner, _ => {} } }
+    }
+    ids
+}
+
+fn folder_menu(s: &mut App, id: u64) {
+    s.menu = Some(Menu::Folder { id, at: At::Key(format!("folder{id:x}")) });
+}
+
+/// The people of a space, with the letters of one of them.
+fn lettered(s: &mut App) {
+    let id = together(s);
+    let me = s.sync.me.as_mut().unwrap();
+    let who = me.id;
+    let p = me.spaces.iter_mut().find(|x| x.id == id as i64).unwrap().people.iter_mut().find(|p| p.id != who).unwrap();
+    p.public = Some(some_key(6));
+    let who = p.id;
+    people(s, id);
+    if let Some(Over::People(x)) = &mut s.over { x.open = Some(who) }
+}
+
+/// Ana with three addresses, one of them of the Studio, and who pays for that.
+fn addressed(s: &mut App, role: Role, bill: Option<crate::sync::wire::Bill>) -> u64 {
+    let id = together(s);
+    let me = s.sync.me.as_mut().unwrap();
+    me.emails = [&me.email[..], &named("ana@studio.example"), "ana.k@a-rather-long-name-of-a-company.example"].map(String::from).to_vec();
+    let to = me.emails[1].clone();
+    let x = me.spaces.iter_mut().find(|x| x.id == id as i64).unwrap();
+    (x.role, x.bill, x.paid, x.seen_as) = (role, bill, bill.is_some_and(|b| b.until > when::now()), to);
+    x.people[0].email = x.seen_as.clone();
+    if role != Role::Owner {
+        for p in &mut x.people { p.role = match p.id { 2 => Role::Owner, 1 => role, _ => p.role } }
+        (x.paid, x.bill) = (true, None);
+    }
+    id
+}
+
+fn bill(ends: i64, other: bool) -> Option<crate::sync::wire::Bill> {
+    Some(crate::sync::wire::Bill { until: when::now() + 12 * 86_400, ends: if ends > 0 { when::now() + 12 * 86_400 } else { 0 }, seats: 4, due: false, other })
+}
+
+/// The same after the card was refused, and the days that everybody could still write are over.
+fn refused(s: &mut App, space: u64) {
+    for x in &mut s.sync.me.as_mut().unwrap().spaces {
+        if x.id == space as i64 { (x.paid, x.open) = (false, false); if let Some(b) = &mut x.bill { b.due = true } }
+    }
+}
+
 /// Somebody with an account who didn't pay, and is in nobody else's space.
 fn free(s: &mut App) {
     let me = s.sync.me.as_mut().unwrap();
@@ -686,7 +988,7 @@ fn people(s: &mut App, id: u64) {
 }
 
 fn invited(s: &mut App) {
-    let one = |id, space: &str, by: &str, level: &str, kind: &str, name: &str| Invite { id, space: space.into(), by: by.into(), level: level.into(), kind: kind.into(), name: name.into() };
+    let one = |id, space: &str, by: &str, level: &str, kind: &str, name: &str| Invite { id, space: space.into(), by: by.into(), level: level.into(), kind: kind.into(), name: name.into(), ..Invite::default() };
     s.sync.me.as_mut().unwrap().invites = vec![one(1, "Rowing club", "Teo, teo@example.com", "member", "space", ""), one(2, "Personal", "Mina, mina@example.com", "comment", "folder", "Wedding")];
 }
 
@@ -764,7 +1066,7 @@ fn afar(s: &mut App) {
     s.apps.page = Page::Agents;
     let now = when::now();
     let one = |n: i64, name: &str, kind: &str, web: bool, ago: i64, place: &str, rules: Vec<(i64, Level)>| Far {
-        id: n, name: name.into(), kind: kind.into(), web, live: true, seen: now - ago, place: place.into(), rules: rules.into_iter().map(|(space, level)| Rule { space, item: 0, level }).collect(),
+        id: n, name: name.into(), kind: kind.into(), web, live: true, seen: now - ago, place: place.into(), rules: rules.into_iter().map(|(space, level)| Rule { space, item: 0, level }).collect(), ..Far::default()
     };
     if let Some(me) = &mut s.sync.me {
         me.on_web = true;
@@ -834,6 +1136,16 @@ fn canvas(s: &mut App, id: u64, f: impl FnOnce(&mut App)) {
     f(s);
 }
 
+/// Canvases in the folders they are about, and one that is in none.
+fn in_folders(s: &mut App) {
+    s.add_canvas("Kitchen ideas", None, None);
+    s.add_canvas("Stairs and lift", None, Some(2));
+    s.rename_canvas(900, "Facade and ground floor");
+    s.put_canvas_at(&[900], Some(2));
+    s.put_canvas_at(&[901], Some(3));
+    s.relist();
+}
+
 /// The same after something was done on it: a command, or one thing chosen.
 fn canvas_does(s: &mut App, id: u64, does: &str) {
     canvas(s, id, |s| {
@@ -844,6 +1156,56 @@ fn canvas_does(s: &mut App, id: u64, does: &str) {
             _ => plug::command(s, plug::num(p), does, &mut Tx::default()),
         }
     });
+}
+
+/// A new card that somebody is writing the name of, in the second column.
+fn adds(s: &mut App, words: &str) {
+    page(s, Page::One(Id::Kanban));
+    s.show_folder(Id::Kanban, Some(2));
+    crate::apps::lanes::pretend(s, Some(2), 1, words);
+}
+
+/// Pictures on the first canvas, with arrows and a card about them, and the first one chosen. One of them isn't on this device.
+fn photos(s: &mut App) {
+    canvas(s, 900, |_| {});
+    use crate::apps::canvas::{Hue, Thing, What};
+    for (file, name) in [(77, "harbour"), (78, "stockholm"), (79, "coffee")] { s.saver.write(Write::File(file, photo(name).into())) }
+    let picture = |x, y, w, h, file, name: &str| What::Picture { at: [x, y], size: [w, h], file, name: name.into() };
+    let all = [
+        What::Area { at: [40.0, 40.0], size: [940.0, 520.0], name: "Entrance".into(), hue: Hue::Blue },
+        picture(70.0, 90.0, 440.0, 244.0, 77, "Harbour.jpg"),
+        picture(690.0, 90.0, 260.0, 137.0, 78, "Front.jpg"),
+        picture(1040.0, 90.0, 240.0, 160.0, 1, "Yard.jpg"),
+        picture(1040.0, 300.0, 240.0, 127.0, 79, "Bakery.jpg"),
+        What::Card { at: [710.0, 330.0], wide: 220.0, tall: None, words: "The same bronze as the frames on the left".into(), hue: Hue::Yellow },
+        What::Arrow { from: 41, to: 42, words: "same frame".into(), dash: false, both: false },
+        What::Arrow { from: 42, to: 45, words: String::new(), dash: false, both: false },
+    ].into_iter().enumerate().map(|(i, what)| Thing { id: 40 + i as u64, pos: i as f64, what }).collect::<Vec<_>>();
+    s.saver.settle(std::time::Duration::from_secs(5));
+    let was = s.saver.hand().things(900).expect("the canvas of the building");
+    crate::apps::canvas::from_agent(s, 900, &was, &all);
+    plug::tell_all(s, plug::of_app(Id::Canvas).unwrap_or_default(), None, "chosen", vec![("list".into(), rune_json::Value::from(vec![rune_json::Value::from("29")]))], 0.0);
+}
+
+/// Things that somebody made larger and smaller, on the first canvas instead of what is there, with one of them chosen.
+fn sized(s: &mut App, one: &str) {
+    canvas(s, 900, |_| {});
+    use crate::apps::canvas::{Hue, Thing, What};
+    let shape = |x, y, key: &str, name: &str, sub: &str, room| What::Shape { at: [x, y], key: key.into(), name: name.into(), sub: sub.into(), room };
+    let all = [
+        shape(60.0, 60.0, "bun", "Bun", "", Some([336.0, 190.0])),
+        What::Card { at: [480.0, 60.0], wide: 336.0, tall: Some(190.0), words: "Emit the result\nSave the suggestions and post the event. It is pinned to the message that ended the interview.".into(), hue: Hue::Violet },
+        shape(60.0, 330.0, "icon-rocket", "Launch", "On Thursday", None),
+        shape(320.0, 330.0, "logo-notion", "Notion", "", Some([110.0, 48.0])),
+        shape(480.0, 330.0, "icon-coffee", "A longer name that needs more than one line", "And a line under it", Some([200.0, 220.0])),
+        What::Note { at: [720.0, 330.0], note: 100, room: Some([200.0, 280.0]) },
+        What::Note { at: [60.0, 440.0], note: 101, room: Some([360.0, 90.0]) },
+        What::Arrow { from: 40, to: 41, words: String::new(), dash: false, both: false },
+    ].into_iter().enumerate().map(|(i, what)| Thing { id: 40 + i as u64, pos: i as f64, what }).collect::<Vec<_>>();
+    s.saver.settle(std::time::Duration::from_secs(5));
+    let was = s.saver.hand().things(900).expect("the canvas of the building");
+    crate::apps::canvas::from_agent(s, 900, &was, &all);
+    plug::tell_all(s, plug::of_app(Id::Canvas).unwrap_or_default(), None, "chosen", vec![("list".into(), rune_json::Value::from(vec![rune_json::Value::from(one)]))], 0.0);
 }
 
 /// Canvases that were asked for.
@@ -862,7 +1224,7 @@ fn tower(s: &App) -> Option<u64> {
 
 /// A picture for the page on the web: a morning in November, in the theme `SANDSTONE_LOOK`.
 fn show(s: &mut App, at: Page, f: impl FnOnce(&mut App)) {
-    when::pretend(1_794_477_300 - crate::store::local_offset());
+    when::pretend(1_794_477_300 - crate::apps::calendar::outside::here(1_794_477_300));
     let look = std::env::var("SANDSTONE_LOOK").unwrap_or_else(|_| "white".into());
     page(s, at);
     s.set_prefs(|p, _| {
@@ -912,7 +1274,7 @@ fn library(s: &mut App) {
 
 /// A copy that is counted. The address leads nowhere.
 fn counts(s: &mut App, said: &str) {
-    s.count = crate::count::read(Some(said.into()), None);
+    s.count = crate::count::read(Some(if said == "yes" { "yes 2" } else { said }.into()), None, None);
     crate::count::begin(s, Some("http://127.0.0.1:9/count".into()), false);
     s.count.never();
 }
@@ -942,7 +1304,7 @@ pub const SCENES: &[Scene] = &[
     ("light-count-own", |s| { light(s); s.over = Some(Over::Count) }),
     ("light-tell", |s| { light(s); crate::tell::sample(s, false, "", "ana@example.com", None) }),
     ("dark-tell", |s| { dark(s); crate::tell::sample(s, true, "Let me colour the columns of a board, so that I see from afar what is late", "", None) }),
-    ("light-tell-full", |s| { light(s); crate::tell::sample(s, false, &"I drag a card to Done and it jumps back to where it was. It happens on the board of Harbour Tower, and only with the third card. ".repeat(6), "somebody.with.a.long.name@an-office-with-a-long-name.example.com", crate::tell::pretend()); s.tell.wrong = Some("This is too long. 5,000 letters are enough".into()) }),
+    ("light-tell-full", |s| { light(s); crate::tell::sample(s, false, &"I drag a card to Done and it jumps back to where it was. It happens on the board of Harbour Tower, and only with the third card. ".repeat(6), "somebody.with.a.long.name@an-office-with-a-long-name.example.com", crate::tell::pretend()); s.tell.wrong = Some("This is too long. The limit is 5,000 characters".into()) }),
     ("dark-library", |s| { dark(s); library(s) }),
     ("light-library-spaces", |s| { studio(s); library(s) }),
     ("light-library-people", |s| { light(s); news(s, 4); library(s) }),
@@ -969,6 +1331,42 @@ pub const SCENES: &[Scene] = &[
     ("dark-new-here", |s| { dark(s); first(s); s.sync.place = Some("x".into()); together(s); s.spaces.clear(); let me = s.sync.me.as_mut().unwrap(); (me.plus, me.invites, me.spaces) = (false, Vec::new(), Vec::new()); account(s, Step::Home, ""); s.sync.devices.truncate(1) }),
     ("dark-new-free", |s| { dark(s); first(s); s.sync.place = Some("x".into()); together(s); s.spaces.clear(); let me = s.sync.me.as_mut().unwrap(); (me.plus, me.invites, me.spaces) = (false, Vec::new(), Vec::new()) }),
     ("light-paying", |s| { light(s); together(s); s.sync.me.as_mut().unwrap().plus = false; account(s, Step::Home, ""); if let Some(Over::Account(a)) = &mut s.over { a.paying = true } }),
+    ("light-let-in", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Door, "") }),
+    ("dark-let-in-asked", |s| { use crate::safe::Step; dark(s); dark_here(s); s.sync.me.as_mut().unwrap().doors[0].help = true; safe(s, Step::Door, "") }),
+    ("light-let-in-same", |s| { use crate::safe::Step; light(s); dark_here(s); s.sync.held.handed = true; safe(s, Step::Door, "") }),
+    ("light-recovery-type", |s| { use crate::safe::Step; light(s); dark_here(s); safe(s, Step::Typed, "YPRK-2TBG-ANS9-JAF7-QGBD-5SKB-CJ0A"); if let Some(Over::Safe(w)) = &mut s.over { w.wrong = Some("4 characters are missing".into()) } }),
+    ("dark-start-again", |s| { use crate::safe::Step; dark(s); dark_here(s); safe(s, Step::Again, "") }),
+    ("light-recovery-key", |s| { use crate::safe::Step; light(s); keyed(s); paper(s); safe(s, Step::Paper, "") }),
+    ("dark-recovery-key", |s| { use crate::safe::Step; dark(s); keyed(s); paper(s); safe(s, Step::Paper, "") }),
+    ("light-leaving-key", |s| { use crate::safe::Step; light(s); keyed(s); paper(s); safe(s, Step::Paper, ""); if let Some(Over::Safe(w)) = &mut s.over { (w.leaving, w.sure) = (true, true) } }),
+    ("dark-leaving-key", |s| { use crate::safe::Step; dark(s); keyed(s); paper(s); safe(s, Step::Paper, ""); if let Some(Over::Safe(w)) = &mut s.over { (w.leaving, w.sure) = (true, true) } }),
+    ("light-trust", |s| { use crate::safe::Step; light(s); keyed(s); safe(s, Step::Who, "") }),
+    ("light-trust-same", |s| { use crate::safe::Step; light(s); keyed(s); safe(s, Step::Same { email: "vesna@example.com".into(), public: some_key(2) }, "") }),
+    ("light-locked", |s| { light(s); dark_here(s) }),
+    ("light-locked-empty", |s| { light(s); dark_here(s); s.notes.clear(); s.open = None; s.relist() }),
+    ("light-locked-first", |s| { light(s); first(s); dark_here(s); s.spaces.clear(); s.sync.me.as_mut().unwrap().spaces.clear() }),
+    ("dark-keep-key", |s| { dark(s); keyed(s); paper(s) }),
+    ("light-new-device", |s| { light(s); keyed(s).doors = vec![door("Pixel 10 Pro XL", false)] }),
+    ("dark-asks-help", |s| { dark(s); keyed(s).asked = vec![door("Vesna", true)] }),
+    ("light-new-keys", |s| { light(s); strange(s, false) }),
+    ("dark-web-agent-in", |s| { dark(s); strange(s, true) }),
+    ("light-web-agent-much", |s| { light(s); strange_with_much(s) }),
+    ("dark-web-agent-much", |s| { dark(s); strange_with_much(s) }),
+    ("light-account-safe", |s| { light(s); helped(s); account(s, Step::Home, "") }),
+    ("light-emails", |s| { light(s); addressed(s, Role::Owner, bill(0, false)); account(s, Step::Home, "") }),
+    ("dark-emails-open", |s| { dark(s); addressed(s, Role::Member, None); account(s, Step::Home, ""); let e = s.me().unwrap().emails[2].clone(); if let Some(Over::Account(a)) = &mut s.over { a.open = Some(e) } }),
+    ("light-emails-covered", |s| { light(s); addressed(s, Role::Member, None); let me = s.sync.me.as_mut().unwrap(); (me.plus, me.emails) = (false, vec!["ana@studio.example".into()]); me.email = "ana@studio.example".into(); account(s, Step::Home, "") }),
+    ("light-email-add", |s| { light(s); addressed(s, Role::Owner, None); account(s, Step::Email, "ana@"); if let Some(Over::Account(a)) = &mut s.over { a.more = true } }),
+    ("dark-email-taken", |s| { dark(s); addressed(s, Role::Owner, None); account(s, Step::Code, "482113"); if let Some(Over::Account(a)) = &mut s.over { (a.more, a.email) = (true, "ana@studio.example".into()) } wrong(s, "This address has its own Sandstone account. Sign in with it, move what you need, and delete that account. Then you can add it here") }),
+    ("light-space-each-pays", |s| { light(s); let id = addressed(s, Role::Owner, None); people(s, id) }),
+    ("dark-space-one-pays", |s| { dark(s); let id = addressed(s, Role::Owner, bill(0, false)); people(s, id) }),
+    ("light-space-bill-ends", |s| { light(s); let id = addressed(s, Role::Owner, bill(1, false)); people(s, id) }),
+    ("light-space-refused", |s| { light(s); let id = addressed(s, Role::Owner, bill(0, false)); refused(s, id); people(s, id) }),
+    ("dark-bill-refused", |s| { dark(s); let id = addressed(s, Role::Owner, bill(0, false)); refused(s, id); account(s, Step::Home, "") }),
+    ("light-space-bill-other", |s| { light(s); let id = addressed(s, Role::Owner, bill(1, true)); people(s, id) }),
+    ("light-space-paying", |s| { light(s); let id = addressed(s, Role::Owner, None); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.paying = true } }),
+    ("dark-space-paid-for", |s| { dark(s); let id = addressed(s, Role::Member, None); s.sync.me.as_mut().unwrap().plus = false; people(s, id) }),
+    ("light-invited-paid", |s| { light(s); addressed(s, Role::Owner, None); invited(s); for v in &mut s.sync.me.as_mut().unwrap().invites { (v.to, v.paid) = ("ana.k@a-rather-long-name-of-a-company.example".into(), true) } }),
     ("light-delete", |s| { light(s); together(s); account(s, Step::Delete, "") }),
     ("light-share", |s| { light(s); together(s); share(s, What::Note(1), "") }),
     ("dark-share", |s| { dark(s); together(s); share(s, What::Folder(3), "") }),
@@ -996,6 +1394,8 @@ pub const SCENES: &[Scene] = &[
     ("light-remark-bar", |s| { light(s); remarks(s); chosen(s) }),
     ("light-remark-guest", |s| { light(s); guest(s, Level::Comment); remarks(s); chosen(s) }),
     ("light-remarks", |s| { light(s); remarks(s); s.menu = Some(Menu::Remarks { at: At::Key("remarks-open".into()) }) }),
+    ("light-remark-all", |s| { light(s); page(s, Page::One(Id::Kanban)); together(s); s.sync.comments.clear(); s.look_into(1, &mut Tx::default()); remark(s, 75, 1, 2, 90, None, &[], "Can this go to the city on Friday?"); remark(s, 76, 1, 3, 40, Some(75), &[], "Yes, once the last two are done."); crate::remarks::show(s, 75, &mut Tx::default()) }),
+    ("dark-remark-list", |s| { dark(s); remarks(s); remark(s, 75, 1, 2, 90, None, &[], "Can this go to the city on Friday?"); s.menu = Some(Menu::Remarks { at: At::Key("remarks-open".into()) }) }),
     ("light-remark-canvas", |s| { light(s); canvas(s, 900, |s| {
         together(s);
         remark(s, 80, 900, 3, 40, None, &[("thing", "5"), ("words", "The darker bronze")], "The sample outside looks lighter. Can we see it wet?");
@@ -1005,6 +1405,24 @@ pub const SCENES: &[Scene] = &[
     ("light-invited", |s| { light(s); together(s); invited(s) }),
     ("dark-invited", |s| { dark(s); together(s); invited(s) }),
     ("light-space-people", |s| { light(s); let id = together(s); people(s, id) }),
+    ("light-private", |s| { light(s); let (_, x) = hidden(s); let f = s.private_folder(x).unwrap().id; s.go(Scope::Folder(f)) }),
+    ("dark-private", |s| { dark(s); let (_, x) = hidden(s); let f = s.private_folder(x).unwrap().id; folder_menu(s, f) }),
+    ("light-private-library", |s| { light(s); hidden(s); library(s) }),
+    ("light-private-hide", |s| { light(s); let (id, _) = hidden(s); let f = s.folders.iter().find(|f| f.space == Some(id) && f.parent.is_none()).unwrap().id; folder_menu(s, f) }),
+    ("light-private-open", |s| { light(s); let (_, x) = hidden(s); let f = s.private_folder(x).unwrap().id; s.menu = Some(Menu::Unhide { folder: f, at: At::Key(format!("folder{f:x}")) }) }),
+    ("light-private-new", |s| { light(s); let (id, _) = hidden(s); crate::popup::name(s, crate::popup::Naming::NewPrivate(id), At::Key("space".into()), &mut Tx::default()) }),
+    ("light-private-people", |s| { light(s); let (_, x) = hidden(s); s.over = Some(Over::People(Box::new(Share::of(What::Space(x))))) }),
+    ("dark-private-people", |s| { dark(s); let (_, x) = hidden(s); let mut w = Share::of(What::Space(x)); w.open = Some(3); s.over = Some(Over::People(Box::new(w))) }),
+    ("light-private-member", |s| { light(s); let (_, x) = as_member(s, Level::Edit); s.over = Some(Over::People(Box::new(Share::of(What::Space(x))))) }),
+    ("light-space-owner", |s| { light(s); let (id, _) = hidden(s); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.open = Some(4) } }),
+    ("light-space-member", |s| { light(s); let (id, _) = as_member(s, Level::Edit); people(s, id) }),
+    ("dark-space-reader", |s| { dark(s); let (id, _) = as_member(s, Level::Read); people(s, id) }),
+    ("light-private-share", |s| { light(s); let (_, x) = hidden(s); let n = s.notes.iter().find(|h| h.space == Some(x)).unwrap().id; share(s, What::Note(n), "") }),
+    ("light-reader-share", |s| { light(s); let (id, _) = as_member(s, Level::Read); let n = s.notes.iter().find(|h| h.space == Some(id)).unwrap().id; share(s, What::Note(n), "") }),
+    ("light-space-letters", |s| { light(s); lettered(s) }),
+    ("light-safe-code", |s| { light(s); lettered(s); s.over = Some(Over::Safe(Box::new(crate::safe::Safe { step: crate::safe::Step::Code { public: some_key(6), of: Some(("Vesna".into(), 1)) }, ..Default::default() }))) }),
+    ("dark-safe-code", |s| { dark(s); lettered(s); s.over = Some(Over::Safe(Box::new(crate::safe::Safe { step: crate::safe::Step::Code { public: some_key(6), of: None }, ..Default::default() }))) }),
+    ("dark-space-letters", |s| { dark(s); lettered(s) }),
     ("dark-space-people", |s| { dark(s); let id = together(s); people(s, id); if let Some(Over::People(x)) = &mut s.over { x.open = Some(3) } }),
     ("light-agents", |s| { light(s); agents(s, Tab2::Who) }),
     ("dark-agents", |s| { dark(s); agents(s, Tab2::Who) }),
@@ -1018,6 +1436,8 @@ pub const SCENES: &[Scene] = &[
     ("light-agents-other", |s| { light(s); agents(s, Tab2::Who); s.over = Some(Over::Connect("mcp".into(), None)) }),
     ("light-agents-wrong", |s| { light(s); agents(s, Tab2::Who); s.over = Some(Over::Connect("copilot".into(), Some("~/.copilot/mcp-config.json isn\u{2019}t written as expected, so nothing was changed there".into()))) }),
     ("light-agents-far", |s| { light(s); afar(s) }),
+    ("light-agents-far-but", |s| { light(s); afar_but(s) }),
+    ("dark-agents-far-but", |s| { dark(s); afar_but(s) }),
     ("dark-agents-far", |s| { dark(s); afar(s) }),
     ("light-agents-far-log", |s| { light(s); afar(s); s.agents.tab = Tab2::Log }),
     ("light-agents-far-menu", |s| { light(s); afar(s); s.menu = Some(Menu::Agent { who: "@41".into(), at: At::Key("agent-@41".into()) }) }),
@@ -1037,11 +1457,32 @@ pub const SCENES: &[Scene] = &[
     ("dark-apps", |s| { dark(s); page(s, Page::Apps); s.lose_app(Id::Kanban); s.lose_app(Id::Table) }),
     ("light-offer", |s| { light(s); page(s, Page::Apps); s.lose_app(Id::Table); s.over = Some(Over::Offer(Id::Table)) }),
     ("dark-offer", |s| { dark(s); page(s, Page::Apps); s.lose_app(Id::Kanban); s.over = Some(Over::Offer(Id::Kanban)) }),
+    ("light-board-cards", |s| { light(s); page(s, Page::One(Id::Kanban)); full_cards(s) }),
+    ("light-board-tags", |s| { light(s); page(s, Page::One(Id::Kanban)); full_cards(s); s.menu = Some(Menu::PlugMenu { of: plug::num("kanban.sandstone"), place: None, menu: "tags".into(), at: At::Key("plug-kanban.sandstone-page:tags".into()) }) }),
+    ("light-board-tag", |s| { light(s); page(s, Page::One(Id::Kanban)); full_cards(s); plug::tell(s, "kanban.sandstone", None, "press", &[("what", "tag client")], 0.0) }),
+    ("dark-board-cards", |s| { dark(s); page(s, Page::One(Id::Kanban)); full_cards(s); s.show_folder(Id::Kanban, Some(2)) }),
     ("light-kanban", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)) }),
     ("dark-kanban", |s| { dark(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(3)) }),
+    ("light-folder-inside", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
+    ("dark-folder-inside", |s| { dark(s); page(s, Page::Notes); s.go(Scope::Folder(1)) }),
+    ("light-folder-drawn", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)) }),
+    ("dark-folder-drawn", |s| { light(s); dark(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)) }),
+    ("light-folder-drawn-inside", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(1)) }),
+    ("light-drawn-menu", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)); s.menu = Some(Menu::Canvas { id: 900, at: At::Key("drawn384".into()) }) }),
+    ("light-drawn-move", |s| { light(s); page(s, Page::Notes); in_folders(s); s.go(Scope::Folder(2)); s.menu = Some(Menu::Move { id: 900, at: At::Key("drawn384".into()), edit: rune::TextEdit::new(""), pick: 2 }) }),
+    ("light-drawn-new", |s| { light(s); page(s, Page::Notes); s.go(Scope::Folder(2)); s.menu = Some(Menu::Name { what: crate::popup::Naming::NewCanvas { space: None, folder: Some(2) }, at: At::Key("folder-menu".into()), edit: rune::TextEdit::new("") }) }),
+    ("light-canvas-folders", |s| { light(s); canvas_does(s, 900, "menu canvases"); in_folders(s) }),
+    ("light-project-drawn", |s| { light(s); updates(s); s.add_app(Id::Canvas); let id = wedding(s); s.add_canvas("Tables in the barn", None, Some(id)); s.add_canvas("Garden plan", None, Some(id)); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
     ("light-folder-views", |s| { light(s); s.go(Scope::Folder(2)) }),
     ("light-folder-calendar", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()) }),
+    ("light-folder-week", |s| { light(s); s.go(Scope::Folder(2)); crate::apps::show_in(s, Id::Calendar, 2, &mut Tx::default()); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0) }),
     ("light-kanban-about", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.menu = Some(Menu::About { app: Id::Kanban, at: At::Key("app-more".into()) }) }),
+    ("light-peek-board", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.look_into(1, &mut Tx::default()) }),
+    ("dark-peek-board", |s| { dark(s); page(s, Page::One(Id::Kanban)); together(s); s.look_into(1, &mut Tx::default()) }),
+    ("light-peek-calendar", |s| { light(s); page(s, Page::One(Id::Calendar)); s.look_into(104, &mut Tx::default()) }),
+    ("dark-peek-calendar", |s| { dark(s); page(s, Page::One(Id::Calendar)); s.look_into(3, &mut Tx::default()) }),
+    ("light-peek-tasks", |s| { light(s); page(s, Page::One(Id::Tasks)); together(s); s.look_into(2, &mut Tx::default()) }),
+    ("light-peek-more", |s| { light(s); page(s, Page::One(Id::Table)); s.look_into(1, &mut Tx::default()); s.menu = Some(Menu::More { at: At::Key("more".into()) }) }),
     ("light-kanban-all", |s| { light(s); page(s, Page::One(Id::Kanban)) }),
     ("light-kanban-drop", |s| { light(s); page(s, Page::One(Id::Kanban)); s.show_folder(Id::Kanban, Some(2)); s.apps.drop = Some(Drop::Lane(2, Some(104))) }),
     ("light-kanban-column", |s| {
@@ -1054,6 +1495,10 @@ pub const SCENES: &[Scene] = &[
     ("dark-app-menu", |s| { dark(s); page(s, Page::One(Id::Tasks)); s.menu = Some(Menu::About { app: Id::Tasks, at: At::Key("app-more".into()) }) }),
     ("light-calendar", |s| { light(s); page(s, Page::One(Id::Calendar)) }),
     ("dark-calendar", |s| { dark(s); page(s, Page::One(Id::Calendar)); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "hide -/2")], 0.0) }),
+    ("light-week", |s| { light(s); a_week(s) }),
+    ("dark-week", |s| { dark(s); a_week(s); others_calendars(s) }),
+    ("light-week-hour", |s| { light(s); a_week(s); let day = when::today(s.offset) + 1; s.menu = Some(Menu::Name { what: crate::popup::Naming::Event { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), hour: Some((13 * 60, 60)) }, at: At::Key("new-hours".into()), edit: crate::ui::typing("Lunch with Vesna") }) }),
+    ("light-week-empty", |s| { light(s); s.apps.tasks = Default::default(); for h in &mut s.notes { h.date = None } page(s, Page::One(Id::Calendar)); plug::tell(s, "calendar.sandstone", None, "press", &[("what", "week")], 0.0) }),
     ("light-calendar-others", |s| { light(s); page(s, Page::One(Id::Calendar)); others_calendars(s) }),
     ("dark-calendar-others", |s| { dark(s); page(s, Page::One(Id::Calendar)); others_calendars(s) }),
     ("light-calendar-event", |s| {
@@ -1111,21 +1556,83 @@ pub const SCENES: &[Scene] = &[
         let day = when::today(s.offset) + 3;
         s.menu = Some(Menu::Day { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), at: At::Key(format!("more{day}")) });
     }),
+    ("light-events", |s| { light(s); page(s, Page::One(Id::Calendar)); events(s) }),
+    ("dark-events", |s| { dark(s); page(s, Page::One(Id::Calendar)); events(s) }),
+    ("light-events-next", |s| {
+        light(s);
+        page(s, Page::One(Id::Calendar));
+        events(s);
+        let monday = when::today(s.offset) - when::weekday(when::today(s.offset)) as i64;
+        for (i, (title, from, long)) in [("Kitchen fair in Milan with the whole team and the two of the suppliers", 9, 6), ("Paint the lobby", 10, 2), ("Marta is away", 11, 12), ("Audit", 12, 0)].into_iter().enumerate() {
+            let head = Head { id: 1300 + i as u64, title: title.into(), created: when::now(), edited: when::now(), folder: [Some(2), Some(3), None, Some(4)][i], date: Some(when::Date { day: monday + from, minute: None }), times: crate::times::Times { long: long * 1440, ..Default::default() }, ..Head::default() };
+            s.notes.insert(0, head.clone());
+            s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: vec![(Data::new(Kind::Title, title), 0.0)], removed: Vec::new() } });
+        }
+        s.relist();
+        plug::tell(s, "calendar.sandstone", None, "press", &[("what", "next")], 0.0);
+    }),
+    ("light-event-peek", |s| { light(s); let d = when::today(s.offset); event_open(s, 1201, Some(d - when::weekday(d) as i64 + 15)) }),
+    ("dark-event-peek", |s| { dark(s); event_open(s, 1202, None) }),
+    ("light-event-date", |s| { light(s); let d = when::today(s.offset); event_open(s, 1201, Some(d - when::weekday(d) as i64 + 15)); let d = crate::details::dating(s, 1201); s.menu = Some(Menu::Date { id: 1201, at: At::Key("date".into()), d }) }),
+    ("dark-event-date", |s| { dark(s); event_open(s, 1202, None); let d = crate::details::dating(s, 1202); s.menu = Some(Menu::Date { id: 1202, at: At::Key("date".into()), d }) }),
+    ("light-event-repeat", |s| { light(s); event_open(s, 1201, None); crate::event::repeat(s, 1201, At::Key("date".into()), &mut Tx::default()) }),
+    ("dark-event-bell", |s| { dark(s); event_open(s, 1201, None); s.menu = Some(Menu::Bell { id: 1201, at: At::Key("date".into()) }) }),
+    ("light-event-move", |s| { light(s); page(s, Page::One(Id::Calendar)); events(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Move(2, None), at: At::Key(format!("cell{}", start + 2)) }) }),
+    ("dark-event-delete", |s| { dark(s); let d = when::today(s.offset); let start = d - when::weekday(d) as i64 + 1; event_open(s, 1201, Some(start)); s.menu = Some(Menu::Times { id: 1201, start, wish: crate::event::Wish::Trash, at: At::Key("more".into()) }) }),
+    ("light-calendar-new", |s| { light(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
+    ("light-events-day", |s| {
+        light(s);
+        page(s, Page::One(Id::Calendar));
+        events(s);
+        let today = when::today(s.offset);
+        let day = today - when::weekday(today) as i64 + 5;
+        s.menu = Some(Menu::Day { day, whose: crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None), at: At::Key(format!("cell{day}")) });
+    }),
+    ("light-calendar-typed", |s| {
+        light(s);
+        page(s, Page::One(Id::Calendar));
+        new_event(s);
+        if let Some(Menu::Name { edit, .. }) = &mut s.menu { *edit = crate::ui::typing("Team meeting 13:00 to 14:30 every week"); edit.anchor = edit.focus }
+    }),
+    ("dark-calendar-new", |s| { dark(s); page(s, Page::One(Id::Calendar)); new_event(s) }),
     ("light-calendar-shown", |s| { light(s); page(s, Page::One(Id::Calendar)); s.menu = Some(Menu::Shown { of: plug::num("calendar.sandstone"), at: At::Key("folders-shown".into()) }) }),
+    ("light-tasks-team", |s| { light(s); plans(s, false); }),
+    ("dark-tasks-team", |s| { dark(s); plans(s, false); }),
+    ("light-tasks-folder", |s| { light(s); plans(s, false); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "by folder")], 0.0) }),
     ("light-tasks", |s| { light(s); page(s, Page::One(Id::Tasks)) }),
     ("dark-tasks", |s| { dark(s); page(s, Page::One(Id::Tasks)); plug::tell(s, "tasks.sandstone", None, "press", &[("what", "done")], 0.0) }),
-    ("light-plans", |s| { light(s); plans(s, false) }),
-    ("dark-plans", |s| { dark(s); plans(s, false) }),
+    ("light-plans", |s| { light(s); plans(s, false); }),
+    ("dark-plans", |s| { dark(s); plans(s, false); }),
     ("light-project", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
     ("dark-project", |s| { dark(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
-    ("light-project-page", |s| { light(s); project(s); let id = wedding(s); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
+    ("light-project-page", |s| { light(s); updates(s); let id = wedding(s); s.look_in(Scope::Folder(id)); s.visit(Page::Project(id), &mut Tx::default()) }),
+    ("light-project-updates", |s| { light(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
+    ("dark-project-updates", |s| { dark(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)) }),
+    ("light-project-write", |s| { light(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::updates::sample(s, id, crate::project::Health::Careful, "The guest list came in. Next is the seating plan.") }),
+    ("dark-project-write", |s| { dark(s); updates(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::updates::sample(s, id, crate::project::Health::Fine, "") }),
+    ("light-project-due", |s| { light(s); project(s); let id = wedding(s); s.go(Scope::Folder(id)); crate::details::due(s, id, At::Key("project-due".into()), &mut Tx::default()) }),
+    ("light-today", |s| { light(s); a_day(s); s.visit(Page::Today, &mut Tx::default()) }),
+    ("dark-today", |s| { dark(s); a_day(s); others_calendars(s); s.visit(Page::Today, &mut Tx::default()) }),
+    ("light-today-empty", |s| { light(s); s.apps.tasks = Default::default(); s.apps.tasks.read = true; for h in &mut s.notes { h.date = None } s.visit(Page::Today, &mut Tx::default()) }),
     ("light-projects", |s| { light(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
     ("dark-projects", |s| { dark(s); project(s); s.visit(Page::Projects, &mut Tx::default()) }),
+    ("light-templates", |s| { light(s); *s = { let look = s.prefs.clone(); let mut a = work(); a.set_prefs(|p, _| *p = look); a }; templates(s, "meeting") }),
+    ("dark-templates", |s| { dark(s); templated(s); templates(s, "decision") }),
+    ("light-templates-list", |s| { light(s); templated(s); crate::templates::open(s, false, &mut Tx::default()) }),
+    ("light-templates-own", |s| { light(s); templated(s); crate::templates::open(s, false, &mut Tx::default()); if let Some(Over::Templates(w)) = &mut s.over { w.page = true } }),
+    ("light-templates-project", |s| { light(s); project(s); templates(s, "website") }),
+    ("dark-templates-project", |s| { dark(s); project(s); templates(s, "event") }),
+    ("light-templates-wrong", |s| { light(s); project(s); templates(s, "move"); if let Some(Over::Templates(w)) = &mut s.over && let Some(x) = &mut w.starter { x.day = TextEdit::new("whenever") } }),
+    ("light-templates-saved", |s| { light(s); templated(s); crate::templates::open(s, true, &mut Tx::default()); if let Some(Over::Templates(w)) = &mut s.over { w.page = true } }),
+    ("light-template-offer", |s| { light(s); project(s); s.go(Scope::Inbox); s.new_note(&mut Tx::default()) }),
+    ("dark-template-offer", |s| { dark(s); project(s); s.go(Scope::Inbox); s.new_note(&mut Tx::default()) }),
+    ("light-template-open", |s| { light(s); templated(s); let f = s.folders.iter().find(|f| f.templates).map(|f| f.id).unwrap_or_default(); s.go(Scope::Folder(f)); if let Some(n) = s.notes.iter().find(|h| h.folder == Some(f)).map(|h| h.id) { s.read_note(n, &mut Tx::default()) } }),
+    ("dark-template-open", |s| { dark(s); templated(s); let f = s.folders.iter().find(|f| f.templates).map(|f| f.id).unwrap_or_default(); s.go(Scope::Folder(f)); if let Some(n) = s.notes.iter().find(|h| h.folder == Some(f)).map(|h| h.id) { s.read_note(n, &mut Tx::default()) } }),
     ("light-starter", |s| { light(s); starter(s) }),
     ("dark-starter", |s| { dark(s); starter(s) }),
     ("light-reminders", |s| { light(s); plans(s, false); s.remind.allowed = Some(rune_notify::Permission::Denied); s.menu = Some(Menu::About { app: Id::Tasks, at: At::Key("app-more".into()) }) }),
-    ("light-plans-note", |s| { light(s); plans(s, true) }),
-    ("dark-plans-note", |s| { dark(s); plans(s, true) }),
+    ("light-plans-note", |s| { light(s); plans(s, true); }),
+    ("dark-plans-note", |s| { dark(s); plans(s, true); }),
     ("light-plan-typed", |s| {
         light(s);
         plans(s, true);
@@ -1137,15 +1644,25 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("light-plan-menu", |s| { light(s); plans(s, true); if let Some((note, id)) = task_id(s, "Clean the oven") { crate::planned::open(s, note, id, At::Key(format!("plan{id:x}")), &mut rune::Tx::default()) } }),
+    ("light-plan-remark", |s| { light(s); let (note, id) = listed(s, "Clean the oven"); crate::remarks::on_line(s, note, id, &mut rune::Tx::default()) }),
+    ("dark-plan-remark", |s| { dark(s); let (note, id) = listed(s, "Clean the oven"); crate::remarks::on_line(s, note, id, &mut rune::Tx::default()) }),
     ("dark-plan-menu", |s| { dark(s); plans(s, true); if let Some((note, id)) = task_id(s, "Clean the oven") { crate::planned::open(s, note, id, At::Key(format!("plan{id:x}")), &mut rune::Tx::default()) } }),
     ("light-plan-drag", |s| { light(s); plans(s, false); s.drop_day = Some(Some(s.wall().day() + 2)); hand(s, crate::drag::What::Task(1), "Send the prices to the printer", [300.0, 640.0]) }),
     ("dark-plan-drag", |s| { dark(s); plans(s, false); s.drop_day = Some(Some(s.wall().day() + 2)); hand(s, crate::drag::What::Task(1), "Send the prices to the printer", [300.0, 640.0]) }),
     ("light-tray", |s| { light(s); let f = s.folders.first().map(|f| f.id); s.step(crate::phone::Stop::List(Scope::All)); s.drop_on = f.map(Scope::Folder); hand(s, crate::drag::What::Note(1), "Harbour Tower", [200.0, 620.0]) }),
     ("dark-tray", |s| { dark(s); let f = s.folders.first().map(|f| f.id); s.step(crate::phone::Stop::List(Scope::All)); s.drop_on = f.map(Scope::Folder); hand(s, crate::drag::What::Note(1), "Harbour Tower", [200.0, 620.0]) }),
+    ("light-rows-all", |s| { light(s); page(s, Page::One(Id::Table)); full_cards(s) }),
+    ("light-rows-tags", |s| { light(s); page(s, Page::One(Id::Table)); full_cards(s); s.menu = Some(Menu::PlugMenu { of: plug::num("table.sandstone"), place: None, menu: "tags".into(), at: At::Key("plug-table.sandstone-page:tags".into()) }) }),
+    ("light-rows-tag", |s| { light(s); page(s, Page::One(Id::Table)); full_cards(s); plug::tell(s, "table.sandstone", None, "press", &[("what", "tag client")], 0.0) }),
+    ("dark-rows-all", |s| { dark(s); page(s, Page::One(Id::Table)); full_cards(s); s.show_folder(Id::Table, Some(2)) }),
     ("light-rows", |s| { light(s); page(s, Page::One(Id::Table)) }),
     ("dark-rows", |s| { dark(s); page(s, Page::One(Id::Table)); s.show_folder(Id::Table, Some(2)) }),
     ("light-rows-status", |s| { light(s); page(s, Page::One(Id::Table)); s.menu = Some(Menu::Status { id: 2, at: At::Key("ts2".into()) }) }),
     ("dark-rows-date", |s| { dark(s); page(s, Page::One(Id::Table)); s.menu = Some(Menu::Date { id: 2, at: At::Key("td2".into()), d: crate::details::dating(s, 2) }) }),
+    ("light-folder-empty", |s| { light(s); let f = s.add_folder("New website", None); s.go(Scope::Folder(f)) }),
+    ("dark-folder-empty", |s| { dark(s); let f = s.add_folder("New website", None); s.go(Scope::Folder(f)) }),
+    ("light-project-new", |s| { light(s); page(s, Page::Notes); let f = s.add_folder("New website", None); s.change_folder(f, |f| f.project = Some(crate::project::Health::Unsaid)); s.look_in(Scope::Folder(f)); s.visit(Page::Project(f), &mut Tx::default()) }),
+    ("dark-project-new", |s| { dark(s); page(s, Page::Notes); let f = s.add_folder("New website", None); s.change_folder(f, |f| f.project = Some(crate::project::Health::Unsaid)); s.look_in(Scope::Folder(f)); s.visit(Page::Project(f), &mut Tx::default()) }),
     ("light-rows-empty", |s| { light(s); page(s, Page::One(Id::Table)); let f = s.add_folder("Garden", None); s.show_folder(Id::Table, Some(f)) }),
     ("dark-rows-empty", |s| { dark(s); page(s, Page::One(Id::Table)); let f = s.add_folder("Garden", None); s.show_folder(Id::Table, Some(f)) }),
     ("light-rows-note", |s| { light(s); rows_note(s) }),
@@ -1156,6 +1673,14 @@ pub const SCENES: &[Scene] = &[
     ("dark-canvas-tower", |s| { dark(s); canvas_does(s, 900, "choose 9") }),
     ("light-canvas-shapes", |s| { light(s); canvas_does(s, 901, "shape") }),
     ("dark-canvas-shapes", |s| { dark(s); canvas_does(s, 901, "shape") }),
+    ("light-kanban-adds", |s| { light(s); adds(s, "Ask about the lift shaft") }),
+    ("dark-kanban-adds", |s| { dark(s); adds(s, "") }),
+    ("light-canvas-pictures", |s| { light(s); photos(s) }),
+    ("dark-canvas-pictures", |s| { dark(s); photos(s) }),
+    ("light-canvas-sizes", |s| { light(s); sized(s, "28") }),
+    ("dark-canvas-sizes", |s| { dark(s); sized(s, "28") }),
+    ("light-canvas-sizes-small", |s| { light(s); sized(s, "2c") }),
+    ("light-canvas-icons", |s| { light(s); canvas_does(s, 900, "shape"); plug::tell(s, plug::of_app(Id::Canvas).unwrap_or_default(), None, "press", &[("what", "group Nature and food")], 0.0) }),
     ("light-canvas-arrow", |s| { light(s); canvas_does(s, 900, "choose d") }),
     ("light-canvas-area", |s| { light(s); canvas_does(s, 900, "choose 2") }),
     ("light-canvas-link", |s| { light(s); canvas_does(s, 900, "choose 9"); plug::command(s, plug::num("canvas.sandstone"), "link", &mut Tx::default()) }),
@@ -1184,6 +1709,8 @@ pub const SCENES: &[Scene] = &[
     ("dark-bring", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::From))) }),
     ("light-bring-notion", |s| { light(s); s.over = Some(Over::Bring(Box::new(Bring::How(crate::bring::Source::Notion)))) }),
     ("dark-bring-evernote", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::How(crate::bring::Source::Evernote)))) }),
+    ("light-bring-vaults", |s| { light(s); s.over = Some(Over::Bring(Box::new(Bring::Vaults(vaults())))) }),
+    ("dark-bring-vaults", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::Vaults(vaults())))) }),
     ("light-bring-first", |s| { light(s); first(s); s.over = Some(Over::Bring(Box::new(Bring::From))) }),
     ("light-bringing", |s| { light(s); s.over = Some(Over::Bring(Box::new(Bring::From))); s.bringing = Some(crate::bring::Bringing::shown(1240, 3816, 212)) }),
     ("dark-bringing", |s| { dark(s); s.over = Some(Over::Bring(Box::new(Bring::From))); s.bringing = Some(crate::bring::Bringing::shown(0, 0, 0)) }),
@@ -1255,6 +1782,13 @@ pub const SCENES: &[Scene] = &[
         let id = s.add_space("Family");
         s.enter(crate::spaces::Within::Only(Some(id)));
     }),
+    ("light-none-kanban", |s| { light(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Kanban), &mut Tx::default()) }),
+    ("light-none-tasks", |s| { light(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Tasks), &mut Tx::default()) }),
+    ("light-none-projects", |s| { light(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::Projects, &mut Tx::default()) }),
+    ("dark-none-kanban", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Kanban), &mut Tx::default()) }),
+    ("dark-none-tasks", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::One(Id::Tasks), &mut Tx::default()) }),
+    ("dark-none-projects", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); s.visit(Page::Projects, &mut Tx::default()) }),
+    ("dark-space-empty", |s| { dark(s); spaces(s); let id = s.add_space("Family"); s.enter(crate::spaces::Within::Only(Some(id))); }),
     ("light-studio-find", |s| {
         studio(s);
         search(s, "facade");
@@ -1268,7 +1802,7 @@ pub const SCENES: &[Scene] = &[
     ("light-recipes", |s| { light(s); s.go(Scope::Folder(6)) }),
     ("light-toast", |s| {
         light(s);
-        s.toast = Some(crate::library::Toast { words: "Moved to Trash".into(), undo: Some(crate::library::Undo::notes(vec![s.notes[1].clone()])), until: 60.0 });
+        s.toast = Some(crate::library::Toast { words: "Moved to Trash".into(), undo: Some(crate::library::Undo::notes(vec![s.notes[1].clone()])), until: 60.0, seen: None });
     }),
     ("light-find", |s| { light(s); search(s, "facade") }),
     ("dark-find", |s| { dark(s); search(s, "facade") }),
@@ -1341,7 +1875,7 @@ pub const SCENES: &[Scene] = &[
     ("light-dash-new", |s| { light(s); win(s, Win::fresh()) }),
     ("dark-dash-new", |s| { dark(s); win(s, Win::fresh()) }),
     ("light-dash-web", |s| { light(s); win(s, Win::asking(Kind2::Web, "https://api.example.com/stats", None, None)) }),
-    ("light-dash-web-wrong", |s| { light(s); win(s, Win::asking(Kind2::Web, "stats", None, Some("A web address that begins with https:// belongs here"))) }),
+    ("light-dash-web-wrong", |s| { light(s); win(s, Win::asking(Kind2::Web, "stats", None, Some("Type an address that begins with https://"))) }),
     ("light-dash-tools", |s| { light(s); win(s, Win::asking(Kind2::Mcp, "https://mcp.example.com/mcp", Some(tools()), None)) }),
     ("dark-dash-sign", |s| { dark(s); win(s, Win::asking(Kind2::Mcp, "https://mcp.example.com/mcp", None, None).signs()) }),
     ("light-dash-write", |s| { light(s); win(s, Win::writing(gallery::STARTS[0].source).show_look()) }),
@@ -1381,6 +1915,12 @@ pub const SCENES: &[Scene] = &[
     ("light-contacts", |s| { light(s); contacts(s) }),
     ("dark-contacts", |s| { dark(s); contacts(s) }),
     ("light-at", |s| { light(s); vendors(s); crate::format::people_for_picture(s, "") }),
+    ("light-at-none", |s| { light(s); vendors(s); crate::format::people_for_picture(s, "Emil") }),
+    ("light-mate", |s| { light(s); mate(s, 4) }),
+    ("dark-mate", |s| { dark(s); mate(s, 4) }),
+    ("light-mate-free", |s| { light(s); mate(s, 5) }),
+    ("light-remark-at", |s| { light(s); remarks(s); crate::remarks::names_for_picture(s, "Can this wait, @") }),
+    ("dark-remark-at", |s| { dark(s); remarks(s); crate::remarks::names_for_picture(s, "Can this wait, @") }),
     ("light-slash", |s| { light(s); crate::format::open_for_picture(s, 1) }),
     ("light-link-note", |s| { light(s); crate::format::notes_for_picture(s, "") }),
     ("light-link-find", |s| { light(s); crate::format::notes_for_picture(s, "st") }),
@@ -1391,7 +1931,7 @@ pub const SCENES: &[Scene] = &[
         light(s);
         linked(s);
         let id = s.doc.blocks()[1].id;
-        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new(""), at: [430.0, 304.0], had_link: true, note: Some(2) });
+        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new(""), at: [696.0, 219.0], had_link: true, note: Some(2), mate: None });
         s.doc.caret(id, 4);
     }),
     ("light-table", |s| { light(s); tabled(s, 6) }),
@@ -1464,7 +2004,7 @@ pub const SCENES: &[Scene] = &[
         light(s);
         let id = s.doc.blocks()[8].id;
         s.doc.select(Sel { anchor: Pos { id, at: 0 }, head: Pos { id, at: 6 } }, false);
-        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new("https://example.com/plan"), at: [430.0, 604.0], had_link: true, note: None });
+        s.link = Some(crate::app::LinkBar { edit: rune::TextEdit::new("https://example.com/plan"), at: [555.0, 553.0], had_link: true, note: None, mate: None });
     }),
     // Letters from both font files in one word.
     ("light-letters", |s| {
@@ -1587,7 +2127,7 @@ fn unspace(s: &mut App) {
 }
 
 fn switcher(s: &mut App) {
-    s.menu = Some(Menu::Spaces { at: At::Key("space".into()) });
+    s.menu = Some(Menu::Spaces { at: At::Key("space".into()), keys: false });
 }
 
 fn themes(s: &mut App) {
@@ -1600,7 +2140,7 @@ fn search(s: &mut App, words: &str) {
     let mut notes = vec![brief()];
     notes.extend(others());
     fill(&mut store, notes);
-    let (hits, total, _) = store.search(words, 30, crate::spaces::Within::All).expect("a search");
+    let (hits, total, _) = store.search(words, 30, &crate::private::Shown::all()).expect("a search");
     let mut edit = rune::TextEdit::new(words);
     edit.focused = true;
     s.find = Some(crate::find::Find { edit, seq: 0, answered: 0, hits, total, pick: 0, wait: false, trouble: None, wide: false, others: 0, drawn: Vec::new(), drawn_total: 0, drawn_others: 0 });
@@ -1609,7 +2149,7 @@ fn search(s: &mut App, words: &str) {
 /// The same among canvases too.
 fn search_drawn(s: &mut App, words: &'static str) {
     page(s, Page::Notes);
-    let all = s.saver.hand().with(move |db| Ok((db.search(words, 30, crate::spaces::Within::All)?, db.search_drawn(words, 6, crate::spaces::Within::All)?)));
+    let all = s.saver.hand().with(move |db| Ok((db.search(words, 30, &crate::private::Shown::all())?, db.search_drawn(words, 6, &crate::private::Shown::all())?)));
     let ((hits, total, _), (drawn, drawn_total, _)) = all.expect("a search");
     search(s, words);
     if let Some(f) = &mut s.find {
@@ -1662,7 +2202,7 @@ fn facts(s: &mut App) {
 fn coded(s: &mut App) {
     s.doc = Doc::new(vec![
         Data::new(Kind::Title, "Flat sizes"),
-        Data::new(Kind::Text, "The query behind the table, and the script that rounds it."),
+        Data::new(Kind::Text, "The query behind the table, and the script that rounds it. The data is at https://data.example/flats."),
         Data::new(Kind::Code, "-- flats by side of the building\nSELECT side, count(*) AS flats, avg(m2)\nFROM sizes\nWHERE kind = 'flat' AND m2 > 40\nGROUP BY side;"),
         Data::new(Kind::Code, "import { readFile } from \"node:fs/promises\";\n\n// Two decimals are enough for a brochure.\nconst round = n => Math.round(n * 100) / 100;\nexport async function sizes(path) {\n  const rows = (await readFile(path, \"utf8\")).split(\"\\n\");\n  return rows.map(r => round(Number(r)));\n}"),
     ]);
@@ -1765,7 +2305,7 @@ fn shelf(s: &mut App) {
     let id = |n: &str| s.folders.iter().find(|f| f.name == n).map(|f| f.id);
     let (Some(writing), studio, tower) = (id("Writing"), id("Studio"), id("Harbour Tower")) else { return };
     s.gap = Some(crate::shelf::Gap { space: None, parent: studio, after: tower, under: tower, depth: 1 });
-    s.hand = Some(crate::drag::Hand { what: crate::drag::What::Folder(writing), words: "Writing".into(), at: [96.0, 222.0], still: false, finger: None, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
+    s.hand = Some(crate::drag::Hand { what: crate::drag::What::Folder(writing), from: [0.0; 2], grab: None, time: None, words: "Writing".into(), at: [96.0, 222.0], still: false, finger: None, rolled: 0.0, turned: 0.0, dx: 16.0, down: false });
 }
 
 /// Version `at` of six, with something new in it.
@@ -1952,6 +2492,28 @@ fn way(s: &mut App, from: Page) {
 }
 
 /// Everybody, with something in the search over them.
+/// Somebody with things to do, looked up from People.
+fn mate(s: &mut App, who: i64) {
+    vendors(s);
+    let (now, today) = (when::now(), i64::from(s.wall().day()));
+    let folder = s.folders.iter().find(|f| f.name == "Mila and Jonas").map(|f| f.id);
+    let mut some: Vec<u64> = s.notes.iter().filter(|h| h.folder == folder && h.card.is_none() && h.trashed.is_none()).map(|h| h.id).collect();
+    some.sort_unstable();
+    for (id, day) in some.into_iter().zip([today + 2, today + 9]) {
+        s.place(id, |h| { h.people = vec![crate::store::Given { who: 4, by: 1, at: now - 600 }]; h.date = Some(when::Date { day, minute: Some(10 * 60) }) });
+    }
+    let mut plan = crate::plan::Plan::NONE;
+    plan.give(4, true);
+    let late = crate::plan::Plan { day: Some(s.wall().day() - 2), ..plan };
+    let rows = [Data::new(Kind::Title, "Before the day"), Data::new(Kind::Todo { level: 0, done: false, plan: late }, "Ask the barn for the gate code"), Data::new(Kind::Todo { level: 0, done: false, plan }, "Fold the napkins")];
+    let head = Head { id: 990, title: "Before the day".into(), created: now, edited: now, folder, space: s.folders.iter().find(|f| Some(f.id) == folder).and_then(|f| f.space), ..Head::default() };
+    s.notes.insert(0, head.clone());
+    s.saver.save(crate::store::Save { head, changes: crate::doc::Changes { written: rows.into_iter().enumerate().map(|(i, d)| (d, i as f64)).collect(), removed: Vec::new() } });
+    s.ask_tasks();
+    s.visit(Page::One(Id::People), &mut Tx::default());
+    crate::mate::open(s, who, &mut Tx::default());
+}
+
 fn people_with(s: &mut App, words: &str) {
     vendors(s);
     s.visit(Page::One(Id::People), &mut Tx::default());
@@ -1998,4 +2560,14 @@ fn win(s: &mut App, w: Win) {
 fn tools() -> Vec<Tool> {
     let t = |title: &str, about: &str, reads| Tool { name: title.to_lowercase().replace(' ', "_"), title: title.into(), about: about.into(), reads, takes: Vec::new() };
     vec![t("Campaign statistics", "How many emails were sent, opened, answered and returned, for each campaign and each day of a time that you choose.", true), t("Accounts", "The mailboxes that send, with their health.", true), t("Pause campaign", "Stops a campaign until it is started again.", false)]
+}
+
+fn vaults() -> Vec<crate::bring::vaults::Vault> {
+    [("Studio", "Documents"), ("Recipes and other things that I never sorted", "iCloud"), ("Diary", "Documents / Private")].map(|(name, place)| crate::bring::vaults::Vault { name: name.into(), path: format!("/home/me/{name}").into(), place: place.into() }).into()
+}
+
+fn new_event(s: &mut App) {
+    let day = when::today(s.offset);
+    let whose = crate::apps::calendar::Whose::Plug(plug::num("calendar.sandstone"), None);
+    s.menu = Some(Menu::Name { what: crate::popup::Naming::Event { day, whose, hour: None }, at: At::Key(format!("day{day}")), edit: crate::ui::typing("") });
 }

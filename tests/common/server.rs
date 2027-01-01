@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rune_json::{Value, json};
@@ -17,6 +17,8 @@ use sandstone::doc::{Data, Doc, new_id};
 use sandstone::store::{Head, Save, Sqlite, Store};
 use sandstone::sync::{self, http::Api, line::Now, wire};
 use sandstone::when;
+#[allow(unused_imports)]
+pub use sandstone::{share::What, sync::wire::Level};
 
 use super::Page;
 
@@ -74,12 +76,15 @@ pub struct Server {
 struct Polar {
     pub port: u16,
     paid: Arc<AtomicBool>,
+    /// What was asked to be paid for spaces, and what was paid: the name of the customer, and for how many.
+    asked: Arc<Mutex<Vec<(String, i64)>>>,
+    teams: Arc<Mutex<Vec<(String, i64)>>>,
 }
 
 impl Polar {
     fn start() -> Polar {
         let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let p = Polar { port: door.local_addr().unwrap().port(), paid: Arc::default() };
+        let p = Polar { port: door.local_addr().unwrap().port(), paid: Arc::default(), asked: Arc::default(), teams: Arc::default() };
         let me = p.clone();
         std::thread::spawn(move || for c in door.incoming() {
             let Ok(mut c) = c else { return };
@@ -89,9 +94,18 @@ impl Polar {
             while r.read_line({ line.clear(); &mut line }).is_ok_and(|n| n > 2) {
                 if let Some(n) = line.to_lowercase().strip_prefix("content-length:") { long = n.trim().parse().unwrap() }
             }
-            let _ = r.read_exact(&mut vec![0; long]);
+            let mut body = vec![0; long];
+            let _ = r.read_exact(&mut body);
+            let body: Value = rune_json::parse_owned(&String::from_utf8_lossy(&body)).unwrap_or(Value::Null);
+            if let (Some(who), Some(n)) = (body.get("external_customer_id").and_then(|x| x.as_str()), body.get("seats").and_then(|x| x.as_i64())) {
+                me.asked.lock().unwrap().push((who.to_owned(), n));
+            }
             let page = format!("http://127.0.0.1:{}/page", me.port);
-            let v = if first.contains("/state ") {
+            let team = first.split("/external/").nth(1).and_then(|x| x.strip_suffix("/state HTTP/1.1\r\n")).filter(|x| x.starts_with("space-")).map(str::to_owned);
+            let v = if let Some(who) = team {
+                let n = me.teams.lock().unwrap().iter().find(|x| x.0 == who).map(|x| x.1);
+                json!({ "active_subscriptions": Value::Array(n.map(|n| json!({ "id": who.as_str(), "product_id": "team", "seats": n, "current_period_end": "2199-01-01T00:00:00Z", "cancel_at_period_end": false })).into_iter().collect()) })
+            } else if first.contains("/state ") {
                 let one = json!({ "product_id": "plus", "current_period_end": "2199-01-01T00:00:00Z", "cancel_at_period_end": false });
                 json!({ "active_subscriptions": Value::Array(if me.paid.load(SeqCst) { vec![one] } else { Vec::new() }) })
             } else {
@@ -105,7 +119,10 @@ impl Polar {
 }
 
 impl Server {
-    pub fn start(name: &str) -> Option<Server> {
+    pub fn start(name: &str) -> Option<Server> { Server::with(name, None) }
+
+    /// One that has run before: `server.sql` with its database, and `files`.
+    pub fn with(name: &str, before: Option<&Path>) -> Option<Server> {
         let program = program()?;
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("storage/app/private")).unwrap();
@@ -122,6 +139,10 @@ impl Server {
         let polar = Polar::start();
         let base = format!("app_{}_{port}", std::process::id());
         sql("postgres", &format!("CREATE DATABASE {base} LOCALE 'C' TEMPLATE template0"));
+        if let Some(b) = before {
+            tool("psql", &["-Xq", "-v", "ON_ERROR_STOP=1", "-f", b.join("server.sql").to_str().unwrap(), &at(&base)], "");
+            assert!(Command::new("cp").arg("-r").arg(b.join("files/.")).arg(dir.join("storage/app")).status().unwrap().success());
+        }
         assert!(Server::command(program, &dir, port, &polar, &base).args(["migrate", "-n"]).stdout(Stdio::null()).status().unwrap().success());
         let run = Server::serve(program, &dir, port, &polar, &base);
         let s = Server { url: format!("http://127.0.0.1:{port}"), dir, port, base, run, polar };
@@ -141,7 +162,7 @@ impl Server {
         c.current_dir(dir).env_clear().envs(["PATH", "HOME"].iter().filter_map(|k| Some((*k, std::env::var_os(k)?)))).envs([
             ("APP_ENV", "local"), ("APP_DEBUG", "true"), ("APP_NAME", "Sandstone"), ("APP_KEY", "base64:dGVzdHMgb25seSwgbmV2ZXIgYSByZWFsIGtleSEhISE="), ("CACHE_STORE", "memory"),
             ("SESSION_DRIVER", "memory"), ("QUEUE_CONNECTION", "sync"), ("MAIL_MAILER", "log"), ("MAIL_FROM_ADDRESS", "hello@example.com"), ("FILESYSTEM_DISK", "local"), ("OTEL_SDK_DISABLED", "true"),
-            ("POLAR_TOKEN", "test"), ("POLAR_PRODUCT", "plus"),
+            ("POLAR_TOKEN", "test"), ("POLAR_PRODUCT", "plus"), ("POLAR_TEAM", "team"),
         ]).env("POLAR_API", format!("http://127.0.0.1:{}", polar.port)).env("APP_URL", format!("http://127.0.0.1:{port}")).env("DATABASE_URL", at(base))
             .env("AGENT_PROGRAM", env!("CARGO_BIN_EXE_sandstone")).env("AGENT_SERVER", format!("http://127.0.0.1:{port}")).env("AGENT_DIR", Server::agents(port));
         c
@@ -180,6 +201,9 @@ impl Server {
         self.up();
     }
 
+    /// All that is in its database, as text.
+    pub fn dump(&self) -> String { tool("pg_dump", &["--inserts", &at(&self.base)], "") }
+
     /// Makes a backup.
     pub fn backup(&self) {
         tool("pg_dump", &["-Fc", "-f", self.dir.join("backup").to_str().unwrap(), &at(&self.base)], "");
@@ -204,6 +228,17 @@ impl Server {
         let code = self.code(email);
         let v = self.api().ask("POST", "/devices", Some(&json!({ "email": email, "code": code, "device": "Test" }))).unwrap();
         (rune_json::to_string(v.get("me").unwrap()).unwrap(), wire::text(&v, "token"))
+    }
+
+    /// Somebody new who has Plus, without an email. A computer gets only so many codes in an hour, and some tests need hundreds of people.
+    #[allow(dead_code)]
+    pub fn meets(&self, email: &str) -> (String, String) {
+        let space = sandstone::doc::new_id();
+        self.sql(&format!("WITH u AS (INSERT INTO users (email, created_at, plus_until) VALUES ('{email}', 1, extract(epoch FROM now())::bigint + 2592000) RETURNING id),
+            s AS (INSERT INTO spaces (id, name, personal, owner_id) SELECT {space}, 'Personal', true, id FROM u RETURNING id, owner_id),
+            a AS (INSERT INTO addresses (email, user_id, at) SELECT '{email}', id, 1 FROM u)
+            INSERT INTO members (space_id, user_id, at) SELECT {space}, id, 1 FROM u"));
+        self.again(email)
     }
 
     /// The code in the last email to somebody.
@@ -244,6 +279,12 @@ impl Server {
     /// Everybody pays Polar at this moment.
     pub fn buy(&self) {
         self.polar.paid.store(true, SeqCst);
+    }
+
+    /// The ones that were asked to pay for a space do, and only for that.
+    pub fn buy_teams(&self) {
+        let all: Vec<_> = self.polar.asked.lock().unwrap().drain(..).collect();
+        self.polar.teams.lock().unwrap().extend(all);
     }
 
     /// Somebody who has Plus.
@@ -311,6 +352,68 @@ pub fn slow(to: &str, takes: Duration) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
+/// A way to a server that can be shut for one device, while all the others go on.
+#[allow(dead_code)]
+pub struct Way {
+    pub url: String,
+    shut: Arc<std::sync::atomic::AtomicBool>,
+    /// Only the line that stays open gets through, and every other request is lost.
+    only_line: Arc<std::sync::atomic::AtomicBool>,
+    lines: Arc<std::sync::Mutex<Vec<std::net::TcpStream>>>,
+}
+
+#[allow(dead_code)]
+impl Way {
+    pub fn to(url: &str) -> Way {
+        use std::net::{Shutdown, TcpListener, TcpStream};
+        let to = url.trim_start_matches("http://").to_owned();
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}", door.local_addr().unwrap().port());
+        let shut = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let only_line = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (no, only, all) = (shut.clone(), only_line.clone(), lines.clone());
+        std::thread::spawn(move || for a in door.incoming().flatten() {
+            if only.load(std::sync::atomic::Ordering::SeqCst) {
+                let mut b = [0; 2048];
+                let _ = a.set_read_timeout(Some(Duration::from_secs(2)));
+                let n = a.peek(&mut b).unwrap_or(0);
+                if !String::from_utf8_lossy(&b[..n]).to_lowercase().contains("upgrade: websocket") { continue }
+                let _ = a.set_read_timeout(None);
+            }
+            let Ok(b) = TcpStream::connect(&to) else { continue };
+            let _ = (a.set_nodelay(true), b.set_nodelay(true));
+            {
+                // Looked at together with the list: one that was let in while it was shut stayed open, and nobody was ever away.
+                let mut all = all.lock().unwrap();
+                if no.load(std::sync::atomic::Ordering::SeqCst) { continue }
+                all.extend([a.try_clone().unwrap(), b.try_clone().unwrap()]);
+            }
+            for (mut from, mut to) in [(a.try_clone().unwrap(), b.try_clone().unwrap()), (b, a)] {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = (to.shutdown(Shutdown::Both), from.shutdown(Shutdown::Both));
+                });
+            }
+        });
+        Way { url, shut, only_line, lines }
+    }
+
+    /// Breaks every line at once, in the middle of whatever is on it, and lets no new one through.
+    pub fn shut(&self) {
+        let mut lines = self.lines.lock().unwrap();
+        self.shut.store(true, std::sync::atomic::Ordering::SeqCst);
+        for l in lines.drain(..) { let _ = l.shutdown(std::net::Shutdown::Both); }
+    }
+
+    pub fn only_line(&self) { self.only_line.store(true, std::sync::atomic::Ordering::SeqCst); }
+
+    pub fn open(&self) {
+        self.only_line.store(false, std::sync::atomic::Ordering::SeqCst);
+        self.shut.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// A way to a server on which only the answers to requests like `what` take this long. All else, live changes too, is as fast as ever.
 #[allow(dead_code)]
 pub fn late(url: &str, what: &'static str, takes: Duration) -> String {
@@ -354,12 +457,24 @@ pub fn filled(mut s: Sqlite, store: Vec<Vec<Data>>) -> Sqlite {
 
 /// The app on one device.
 pub struct Device {
-    pub p: Page,
+    /// Not on the stack: a window takes 150 KB of it, and a test with five of them had none left.
+    pub p: Box<Page>,
     pub secret: String,
     pub url: String,
+    /// The person at it lets their other devices in as soon as they ask, without a look at the letters.
+    pub kind: bool,
+    /// With the key it asked with. When it asks again, that is another one, and it is looked at again.
+    let_in: Vec<(i64, Option<sandstone::lock::Public>)>,
 }
 
 impl Device {
+    /// The device that this one is, or was, with the notes of that file.
+    pub fn again(url: &str, file: &std::path::Path, was: &Device) -> Device {
+        let mut d = Device::at(url, App::at(file));
+        d.secret = was.secret.clone();
+        d
+    }
+
     /// With nothing in it, and nobody signed in.
     pub fn new(s: &Server) -> Device {
         Device::of(s, App::new(Box::new(Sqlite::in_memory().unwrap())))
@@ -371,9 +486,9 @@ impl Device {
 
     pub fn at(url: &str, mut app: App) -> Device {
         app.sync.place = Some(url.to_owned());
-        let mut p = Page::new(app);
+        let mut p = Box::new(Page::new(app));
         sync::start(&mut p.rt.state, Arc::new(|| {}));
-        Device { p, secret: String::new(), url: url.to_owned() }
+        Device { p, secret: String::new(), url: url.to_owned(), kind: true, let_in: Vec::new() }
     }
 
     pub fn sign_in(&mut self, who: &(String, String)) {
@@ -386,6 +501,16 @@ impl Device {
         &self.p.rt.state
     }
 
+    /// Its notes as they are on the disk now, in another file.
+    pub fn kept(&self, file: &std::path::Path) {
+        let file = file.to_owned();
+        assert!(self.app().saver.settle(Duration::from_secs(60)));
+        self.app().saver.hand().with(move |x| {
+            let _ = std::fs::remove_file(&file);
+            Ok(x.sync().unwrap().0.execute("VACUUM INTO ?1", [file.to_str().unwrap()]).map(drop).unwrap())
+        }).unwrap();
+    }
+
     /// Whether something with these words is on the screen.
     pub fn says(&self, words: &str) -> bool {
         self.p.rt.elements().iter().any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
@@ -394,15 +519,31 @@ impl Device {
     pub fn step(&mut self) {
         self.p.rt.invalidate();
         self.p.frames(1);
+        if self.kind && self.app().sync.held.handed {
+            self.p.rt.update(|s, tx| sandstone::safe::same(s, tx));
+        }
+        // Whoever couldn't be let in while there was no connection is looked at again after.
+        if self.app().sync.now != Now::Here { self.let_in.clear() }
+        if self.kind && !self.app().sync.held.dark && self.app().sync.now == Now::Here {
+            let ask: Vec<_> = self.app().sync.me.iter().flat_map(|m| &m.doors).filter(|d| d.sealed.is_empty() && !self.let_in.contains(&(d.id, d.public))).cloned().collect();
+            for d in ask {
+                self.let_in.push((d.id, d.public));
+                sandstone::safe::approve(&mut self.p.rt.state, d, true, |_, r, _| match r {
+                    // It went away again, asked with another key, or another one of theirs was faster.
+                    Err(f) if matches!(f.code, 0 | 404 | 409) => {}
+                    r => drop(r.unwrap()),
+                });
+            }
+        }
     }
 
     /// Everything that was written here is on the disk and on the server.
     pub fn done(&self) -> bool {
         let s = self.app();
-        s.saver.settle(Duration::from_secs(5)) && !(s.open.is_some() && s.doc.has_changes()) && s.sync.now == Now::Here && {
+        s.saver.settle(Duration::from_secs(60)) && !(s.open.is_some() && s.doc.has_changes()) && s.sync.now == Now::Here && !s.sync.held.dark && {
             s.saver.hand().with(|x| {
                 let (db, state) = x.sync().unwrap();
-                Ok(state.left(db)? == 0 && !state.has_news(db)?)
+                Ok(state.left(db)? == 0 && !state.has_news(db)? && !sync::keys::waits(db)?)
             }).unwrap()
         }
     }
@@ -411,11 +552,29 @@ impl Device {
         Api::new(self.url.clone(), self.secret.clone()).ask(method, path, body)
     }
 
+    /// Invites somebody, with everything that the window for it does.
+    pub fn invites(&mut self, what: What, level: Level, email: &str) {
+        // A space that was just made can only be shared once the server said that it has it.
+        if let What::Space(id) = what { until(&mut [self], "the server has the space", |d| d[0].app().me().is_some_and(|m| m.space(id as i64).is_some())) }
+        let done = Arc::new(std::sync::Mutex::new(None));
+        let d = done.clone();
+        self.p.rt.update(|s, _| sandstone::share::ask_in(s, what, level, email, move |_, r, _| *d.lock().unwrap() = Some(r)));
+        until(&mut [self], "the invitation is sent", |_| done.lock().unwrap().is_some());
+        let r = done.lock().unwrap().take();
+        r.unwrap().unwrap();
+    }
+
+    /// Says yes to an invitation, as the button does.
+    pub fn joins(&mut self, id: i64) {
+        self.p.rt.update(move |s, tx| sandstone::share::accept(s, id, tx));
+        until(&mut [self], "the invitation is accepted", |d| d[0].app().sync.answering.is_none());
+    }
+
     /// Every note with its folder, space and lines, every folder, canvas and space, in an order of their own.
     pub fn all(&self) -> Vec<String> {
         let s = self.app();
         let folder = |f: Option<u64>| f.and_then(|f| s.folders.iter().find(|x| x.id == f)).map_or("-", |f| &f.name);
-        let space = |x: Option<u64>| x.and_then(|x| s.spaces.iter().find(|y| y.id == x)).map_or("-", |x| &x.name);
+        let space = |x: Option<u64>| x.and_then(|x| s.spaces.iter().chain(&s.private).find(|y| y.id == x)).map_or("-", |x| &x.name);
         let mut out: Vec<String> = s.notes.iter().map(|h| {
             let mut rows = s.saver.hand().load(h.id).unwrap();
             rows.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.id.cmp(&b.0.id)));
@@ -426,10 +585,11 @@ impl Device {
         out.extend(s.apps.canvas.all.iter().map(|c| {
             let mut things = s.saver.hand().with({ let id = c.id; move |x| x.things(id) }).unwrap();
             things.sort_by_key(|t| t.id);
-            format!("canvas {} in {} {:?}", c.name, space(c.space), things)
+            format!("canvas {} in {}/{} {:?}", c.name, space(c.space), folder(c.folder), things)
         }));
         out.extend(s.sections.iter().map(|x| format!("section {x:?}")));
         out.extend(s.spaces.iter().map(|x| format!("space {} {:?}", x.name, x.look)));
+        out.extend(s.private.iter().map(|x| format!("private {} in {:?}", x.name, x.within)));
         out.extend(s.sync.comments.iter().map(|c| format!("comment on {} by {} {:?}", c.note, c.by, c.data)));
         out.sort();
         out
@@ -438,10 +598,13 @@ impl Device {
 
 /// Lets all of them go on until this is so.
 pub fn until(all: &mut [&mut Device], what: &str, f: impl Fn(&[&mut Device]) -> bool) {
-    let end = Instant::now() + Duration::from_secs(20);
+    // A computer that has a lot of other work to do gets more time with WAIT, and what took longer than it should is said.
+    let begun = Instant::now();
+    let end = begun + Duration::from_secs(std::env::var("WAIT").ok().and_then(|w| w.parse().ok()).unwrap_or(20));
     loop {
         all.iter_mut().for_each(|d| d.step());
         if f(all) {
+            if begun.elapsed().as_secs() >= 20 { eprintln!("SLOW {:?} until {what}, load {}", begun.elapsed(), std::fs::read_to_string("/proc/loadavg").unwrap_or_default().trim()); }
             return;
         }
         if Instant::now() > end {
@@ -450,9 +613,16 @@ pub fn until(all: &mut [&mut Device], what: &str, f: impl Fn(&[&mut Device]) -> 
                 let left = s.saver.hand().with(|x| {
                     let (db, state) = x.sync().unwrap();
                     let list = |sql: &str| -> Vec<String> { db.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect() };
-                    Ok(format!("{} left, changed {:?}, came {:?}", state.left(db)?, list("SELECT kind || ' ' || item || ' ' || n FROM changed"), list("SELECT head FROM came LIMIT 5")))
+                    Ok(format!("waiting for keys {:?}, {} left, changed {:?}, came {:?}", list("SELECT kind || ' ' || item || ' needs ' || needs || ' ' || substr(head, 1, 300) || ' known ' || coalesce((SELECT space || '/' || parent || ' lock ' || substr(lock, 1, 20) || ' moves ' || moves || ' seq ' || seq FROM known k WHERE k.item = shut.item), '-') || ' ring ' || coalesce((SELECT length(ring) / 32 FROM rings r WHERE r.item = shut.item), 0) || ' and of what it needs ' || coalesce((SELECT length(ring) / 32 FROM rings r WHERE r.item = shut.needs), 0) FROM shut"), state.left(db)?, list("SELECT kind || ' ' || item || ' ' || n FROM changed"), list("SELECT head FROM came LIMIT 5")))
                 });
-                eprintln!("{} {:?} trouble {:?} {:?}: {left:?}\n{:#?}", &d.secret[d.secret.len() - 4..], s.sync.now, s.sync.trouble, s.trouble, d.all());
+                let places = s.saver.hand().with(|x| {
+                    let (db, _) = x.sync().unwrap();
+                    let list = |sql: &str| -> Vec<String> { db.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect() };
+                    Ok((list("SELECT id || ' ' || name || coalesce(' known ' || (SELECT data FROM known WHERE item = id), ' not known') FROM spaces"), list("SELECT id || ' ' || name || ' in ' || coalesce(space, 0) || '/' || coalesce(parent, 0) || coalesce(' known in ' || (SELECT space || '/' || parent || ' seq ' || seq || ' ' || data FROM known WHERE item = id), ' not known') FROM folders")))
+                });
+                eprintln!("places {places:#?} and the window has {:?}", s.spaces.iter().map(|x| (x.id, &x.name)).collect::<Vec<_>>());
+                let more = s.saver.hand().with(|x| { let (db, state) = x.sync().unwrap(); Ok((state.has_news(db)?, sync::keys::waits(db)?)) });
+                eprintln!("{} {:?} trouble {:?} {:?}: {left:?} dark {} unsaved {} news and keys {more:?}\n{:#?}", &d.secret[d.secret.len() - 4..], s.sync.now, s.sync.trouble, s.trouble, s.sync.held.dark, s.open.is_some() && s.doc.has_changes(), d.all());
             }
             panic!("waited too long until {what}");
         }

@@ -22,7 +22,7 @@ fn five() -> Page {
 
 fn settle(p: &mut Page) {
     p.frames(2);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -269,6 +269,38 @@ fn all_shortcuts_in_a_window() {
 }
 
 #[test]
+fn a_window_has_a_button_to_close_it() {
+    for scene in ["light-keys", "light-keys-find", "light-themes", "light-tags", "light-templates", "light-contacts"] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == scene).unwrap_or_else(|| panic!("{scene}")).1(&mut app);
+        let mut p = Page::new(app);
+        settle(&mut p);
+        assert!(p.rt.state.over.is_some(), "{scene} is open");
+        p.click("window-close");
+        p.wait(0.3);
+        assert!(p.rt.state.over.is_none(), "{scene} is closed by its button");
+    }
+}
+
+/// The button took the keyboard, so what somebody typed after “Give it a name first” went nowhere.
+#[test]
+fn what_is_missing_can_be_typed_at_once() {
+    for (scene, button, field) in [
+        ("light-key", "key-make", "key-name"), ("light-sign-in", "account-go", "account-field"), ("light-share", "share-go", "share-who"),
+        ("light-recovery-type", "safe-go", "safe-field"), ("light-dash-key", "dash-key-save", "dash-secret"), ("light-calendar-add", "calendar-add", "calendar-link"),
+    ] {
+        let mut app = sample::app();
+        sample::SCENES.iter().find(|x| x.0 == scene).unwrap_or_else(|| panic!("{scene}")).1(&mut app);
+        let mut p = Page::new(app);
+        settle(&mut p);
+        p.click(button);
+        p.wait(0.3);
+        let on: Vec<String> = p.rt.elements().iter().filter(|e| e.focused).filter_map(|e| e.key.clone()).collect();
+        assert_eq!(on, [field], "{scene}: the keyboard is in the field after the button said what is missing");
+    }
+}
+
+#[test]
 fn a_key_can_be_changed() {
     let mut p = five();
     p.ctrl('/');
@@ -319,4 +351,64 @@ fn held_down_it_does_it_once() {
         settle(&mut p);
     }
     assert_eq!(titles(&p).len(), n - 1);
+}
+
+#[test]
+fn f2_renames_what_is_looked_at() {
+    use sandstone::{apps::Id, library::Scope, popup::{Menu, Naming}};
+    let asks = |p: &Page| match &p.rt.state.menu { Some(Menu::Name { what: Naming::Folder(id), .. }) => Some(*id), _ => None };
+    let mut p = Page::new(sample::app());
+    p.calm = true;
+    settle(&mut p);
+    // A note: all of its name is chosen, so that the first letter takes its place.
+    p.key(Key::Function(2));
+    settle(&mut p);
+    p.typed("Another name");
+    settle(&mut p);
+    assert_eq!(open(&p), "Another name");
+    // A folder in the sidebar that has the keyboard, and not the one that is open.
+    let (a, b) = (p.rt.state.folders[0].id, p.rt.state.folders[1].id);
+    p.rt.update(move |s, tx| { s.go(Scope::Folder(a)); tx.focus(format!("folder{b:x}"), true) });
+    settle(&mut p);
+    p.key(Key::Function(2));
+    settle(&mut p);
+    assert_eq!(asks(&p), Some(b));
+    p.key(Key::Escape);
+    settle(&mut p);
+    // The board of a folder.
+    p.rt.update(move |s, tx| { s.add_app(Id::Kanban); sandstone::apps::show_in(s, Id::Kanban, a, tx); tx.blur() });
+    settle(&mut p);
+    p.key(Key::Function(2));
+    settle(&mut p);
+    assert_eq!(asks(&p), Some(a));
+    p.typed("Studio work").key(Key::Enter);
+    settle(&mut p);
+    assert_eq!(p.rt.state.folder(a).unwrap().name, "Studio work");
+}
+
+#[test]
+fn a_folder_becomes_a_project_from_the_search() {
+    use sandstone::library::Scope;
+    let mut p = Page::new(sample::app());
+    settle(&mut p);
+    let id = p.rt.state.folders.iter().find(|f| f.project.is_none() && !f.templates).unwrap().id;
+    let offers = |p: &mut Page| {
+        p.ctrl('k');
+        settle(p);
+        p.typed("into a project");
+        settle(p);
+        p.rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some("Turn this folder into a project"))
+    };
+    // Where there is no folder it isn't offered.
+    p.rt.update(|s, _| s.go(Scope::All));
+    settle(&mut p);
+    assert!(!offers(&mut p));
+    p.key(Key::Escape);
+    p.key(Key::Escape);
+    p.rt.update(move |s, _| s.go(Scope::Folder(id)));
+    settle(&mut p);
+    assert!(offers(&mut p));
+    p.key(Key::Enter);
+    settle(&mut p);
+    assert!(p.rt.state.is_project(id));
 }

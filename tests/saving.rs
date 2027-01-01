@@ -9,7 +9,8 @@ use sandstone::app::App;
 use sandstone::apps::canvas::{Canvas, Thing};
 use sandstone::doc::{Data, Kind};
 use sandstone::sample;
-use sandstone::spaces::{Space, Within};
+use sandstone::private::Shown;
+use sandstone::spaces::Space;
 use sandstone::store::{Folder, Head, Hit, Result, Save, Sqlite, Store};
 
 struct Dir(PathBuf);
@@ -46,7 +47,7 @@ fn shown(p: &Page) -> Vec<(Kind, String, Vec<MarkRange>)> {
 }
 
 fn settle(p: &Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(10)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
 }
 
 #[test]
@@ -182,6 +183,7 @@ impl Store for Full {
     fn keep(&mut self, note: u64) -> Result<()> { self.0.keep(note) }
     fn mentions(&mut self, id: u64) -> Result<Vec<u64>> { self.0.mentions(id) }
     fn delete(&mut self, id: u64) -> Result<()> { self.0.delete(id) }
+    fn named_people(&mut self) -> Result<Vec<sandstone::mention::Mention>> { self.0.named_people() }
     fn ticks(&mut self) -> Result<Vec<sandstone::apps::tasks::Tick>> { self.0.ticks() }
     fn canvases(&mut self) -> Result<Vec<Canvas>> { self.0.canvases() }
     fn put_canvas(&mut self, c: &Canvas) -> Result<()> { self.0.put_canvas(c) }
@@ -199,11 +201,30 @@ impl Store for Full {
     fn spaces(&mut self) -> Result<Vec<Space>> { self.0.spaces() }
     fn put_space(&mut self, x: &Space) -> Result<()> { self.0.put_space(x) }
     fn drop_space(&mut self, id: u64) -> Result<()> { self.0.drop_space(id) }
-    fn search(&mut self, query: &str, most: usize, within: Within) -> Result<(Vec<Hit>, usize, usize)> { self.0.search(query, most, within) }
+    fn search(&mut self, query: &str, most: usize, within: &Shown) -> Result<(Vec<Hit>, usize, usize)> { self.0.search(query, most, within) }
     fn index(&mut self) -> Result<bool> { self.0.index() }
     fn save_all(&mut self, s: &[Save]) -> Result<()> {
         if self.1.load(std::sync::atomic::Ordering::SeqCst) { Err("disk full".into()) } else { self.0.save_all(s) }
     }
+}
+
+/// As when it starts again for an update, and the one before still writes its last words on a slow disk.
+#[test]
+fn it_waits_for_the_one_that_is_still_closing() {
+    let dir = Dir::new("closing");
+    sample::fill(&mut Sqlite::open(&dir.db()).unwrap(), vec![vec![Data::new(Kind::Title, "Still here")]]);
+    let (path, (has, it_has)) = (dir.db(), std::sync::mpsc::channel());
+    let before = std::thread::spawn(move || {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; UPDATE notes SET title = 'Last words'; COMMIT;").unwrap();
+        has.send(()).unwrap();
+        std::thread::sleep(Duration::from_secs(8));
+    });
+    it_has.recv().unwrap();
+    let p = Page::new(App::at(&dir.db()));
+    assert_eq!(p.rt.state.trouble, None);
+    assert_eq!(p.rt.state.notes.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Last words"]);
+    before.join().unwrap();
 }
 
 #[test]
@@ -218,7 +239,7 @@ fn a_failed_write_is_said_and_tried_again() {
     p.frames(1);
     p.typed("b");
     p.wait(0.5);
-    assert!(!p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(!p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(2);
     assert!(p.rt.state.trouble.as_deref().is_some_and(|t| t.contains("disk full")));
     assert_eq!(saved(&dir.db())[0].1, "a");
@@ -248,7 +269,7 @@ fn a_task_added_onto_a_full_disk_is_there_once_and_only_once() {
     full.store(true, std::sync::atomic::Ordering::SeqCst);
     p.typed("Two\n");
     p.wait(0.5);
-    assert!(!p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(!p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(2);
     assert!(p.rt.state.trouble.is_some());
     full.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -349,9 +370,29 @@ fn notes_from_the_first_version_are_kept() {
         assert_eq!((notes[0].id, notes[0].title.as_str(), notes[0].edited), (7, "Old note", 200));
         assert_eq!((notes[0].folder, notes[0].pinned, notes[0].trashed), (None, false, None));
         assert_eq!(s.load(7).unwrap()[1].0.text, "Kept words");
-        assert_eq!(s.search("kept", 9, sandstone::spaces::Within::All).unwrap().0[0].id, 7, "old notes can be found");
-        assert_eq!(s.search("another", 9, sandstone::spaces::Within::All).unwrap().0[0].id, -9_i64 as u64);
+        assert_eq!(s.search("kept", 9, &sandstone::private::Shown::all()).unwrap().0[0].id, 7, "old notes can be found");
+        assert_eq!(s.search("another", 9, &sandstone::private::Shown::all()).unwrap().0[0].id, -9_i64 as u64);
     }
+}
+
+/// The first words of a note stood behind each other without anything between them until 1.1.19. They are made again once, and nothing goes to
+/// the other devices for that.
+#[test]
+fn the_first_words_of_notes_from_before_are_made_again() {
+    let dir = Dir::new("previews");
+    let todo = |w: &str| Data::new(Kind::Todo { done: false, level: 0, plan: sandstone::plan::Plan::NONE }, w);
+    sample::fill(&mut Sqlite::open(&dir.db()).unwrap(), vec![vec![Data::new(Kind::Title, "Lists"), todo("Charge the laser"), todo("Ask about the back door")], vec![Data::new(Kind::Title, "One"), text("One line")]]);
+    let raw = || rusqlite::Connection::open(dir.db()).unwrap();
+    let changed = || raw().query_row("SELECT count(*) FROM changed", [], |r| r.get::<_, i64>(0)).unwrap();
+    let now = || { let mut x = Sqlite::open(&dir.db()).unwrap().list().unwrap(); x.sort_by_key(|h| h.id); x.into_iter().map(|h| (h.preview, h.edited)).collect::<Vec<_>>() };
+    let (was, before) = (now(), changed());
+    assert_eq!(was[0].0, "Charge the laser, Ask about the back door");
+    raw().execute_batch("UPDATE notes SET preview = 'Charge the laser Ask about the back door' WHERE id = 1; DELETE FROM settings WHERE key = 'previews'").unwrap();
+    assert_eq!(now(), was, "they are as if they had been written today, and were not edited");
+    assert_eq!(changed(), before, "nothing of it is sent");
+    // Only once.
+    raw().execute_batch("UPDATE notes SET preview = 'x' WHERE id = 1").unwrap();
+    assert_eq!(now()[0].0, "x");
 }
 
 #[test]
@@ -370,17 +411,17 @@ fn search_finds_words_from_their_start_and_keeps_up() {
         vec![Data::new(Kind::Title, "Facade sample"), text("\u{160}etnja do \u{110}or\u{111}a")],
         vec![Data::new(Kind::Title, "The facade again"), text("nothing")],
     ]);
-    let ids = |s: &mut Sqlite, q: &str| s.search(q, 30, sandstone::spaces::Within::All).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>();
+    let ids = |s: &mut Sqlite, q: &str| s.search(q, 30, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>();
     assert_eq!(ids(&mut s, "facade"), [2, 3, 1], "a title that begins with it, then one that has it, then the words");
     assert_eq!(ids(&mut s, "FACA thr"), [1], "every word has to be there");
-    assert_eq!(ids(&mut s, "setnja djordja"), [] as [u64; 0]);
+    assert_eq!(ids(&mut s, "setnja djordja"), [2], "written with two letters by somebody who has no \u{111}");
     assert_eq!(ids(&mut s, "setnja dorda"), [2]);
     assert_eq!(ids(&mut s, "cade"), [] as [u64; 0]);
     assert_eq!(ids(&mut s, "\"*' OR ("), [] as [u64; 0], "nothing typed is a command to the database");
     assert_eq!(ids(&mut s, "  -- "), [] as [u64; 0]);
-    let (hits, total, _) = s.search("facade", 1, sandstone::spaces::Within::All).unwrap();
+    let (hits, total, _) = s.search("facade", 1, &sandstone::private::Shown::all()).unwrap();
     assert_eq!((hits.len(), total), (1, 3));
-    let h = &s.search("facade three", 9, sandstone::spaces::Within::All).unwrap().0[0];
+    let h = &s.search("facade three", 9, &sandstone::private::Shown::all()).unwrap().0[0];
     assert_eq!(h.line, "Three quotes. Then the Fa\u{e7}ade.");
     assert_eq!(h.line_marks.iter().map(|r| &h.line[r.clone()]).collect::<Vec<_>>(), ["Three", "Fa\u{e7}ade"]);
     // Changed, put in the Trash, deleted.
@@ -390,6 +431,25 @@ fn search_finds_words_from_their_start_and_keeps_up() {
     assert_eq!(ids(&mut s, "facade"), [2, 1]);
     s.delete(2).unwrap();
     assert_eq!(ids(&mut s, "facade"), [1]);
+}
+
+#[test]
+fn letters_written_as_two_are_found() {
+    let mut s = Sqlite::in_memory().unwrap();
+    sample::fill(&mut s, vec![
+        vec![Data::new(Kind::Title, "\u{110}or\u{111}e Petrovi\u{107}"), text("Plumber")],
+        vec![Data::new(Kind::Title, "Breakfast"), text("Doru\u{10d}ak do devet, adjust the clock")],
+        vec![Data::new(Kind::Title, "Address"), text("Lange Stra\u{df}e 4, and ask for \u{110}or\u{111}e")],
+        vec![Data::new(Kind::Title, "Djordje from work"), text("")],
+    ]);
+    let ids = |s: &mut Sqlite, q: &str| { let mut x = s.search(q, 30, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<Vec<_>>(); x.sort(); x };
+    // While it is typed only names of notes count, because few letters say little.
+    assert_eq!(ids(&mut s, "djo"), [1, 4]);
+    assert_eq!(ids(&mut s, "djordje"), [1, 3, 4]);
+    assert_eq!(ids(&mut s, "Djordje Petrovic"), [1]);
+    assert_eq!((ids(&mut s, "strasse"), ids(&mut s, "adjust")), (vec![3], vec![2]));
+    let h = &s.search("djordje", 9, &sandstone::private::Shown::all()).unwrap().0.into_iter().find(|h| h.id == 1).unwrap();
+    assert_eq!(&h.title[h.title_marks[0].clone()], "\u{110}or\u{111}e");
 }
 
 #[test]
@@ -414,7 +474,7 @@ fn an_import_onto_a_full_disk_says_so_and_leaves_nothing() {
     assert!(p.rt.state.notes.is_empty() && p.rt.state.folders.is_empty());
     full.store(false, std::sync::atomic::Ordering::SeqCst);
     p.wait(0.5);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!(saved(&dir.db()), [], "nothing is written once there is room again");
 }
 

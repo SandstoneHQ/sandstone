@@ -9,6 +9,7 @@ fn every_library_has_a_licence_we_allow() {
     let _ = std::fs::remove_file(&out);
     assert!(went.status.success(), "{}", String::from_utf8_lossy(&went.stderr));
     assert!(text.contains("loro ") && text.contains("Figtree (OFL-1.1)"));
+    assert!(text.contains("Paweł Kuna") && text.contains("Lucide Contributors"), "the icons too");
     assert!(!text.contains("sandstone-android"), "our own parts are not somebody else's");
 }
 
@@ -106,4 +107,29 @@ fn the_phone_has_all_that_the_app_asks_of_updating() {
     let asked: std::collections::BTreeSet<&str> = all.iter().flat_map(|t| t.split("update::").skip(1)).filter_map(|t| t.split(|c: char| !c.is_alphanumeric() && c != '_').next()).filter(|n| !n.is_empty()).collect();
     assert!(asked.contains("OWN") && asked.contains("VERSION"), "{asked:?}");
     for n in asked { assert!(["const", "fn", "struct"].iter().any(|k| there.contains(&format!("pub {k} {n}"))), "a phone has no update::{n}") }
+}
+
+/// Every sentence says exactly what happens. These were in the app once, and nobody could know what they meant.
+#[test]
+fn the_app_speaks_plainly() {
+    const VAGUE: [&str; 26] = [
+        "goes along", "come along", "comes along", "on their way", "on its way", "his device in", "let you in", "lets you in", "is let in", "for good", "sealed box", "a door", "it off the board",
+        "aken off the board", "ive it to somebody", "they come up", "everybody off", "just now", "made up", "one after another", "That place", "kept it", "Hearing what", "gave you", "Let them in", "Your letters",
+    ];
+    fn look(at: &std::path::Path, found: &mut Vec<String>) {
+        for e in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {
+            if e.is_dir() { look(&e, found); continue }
+            if e.extension().is_none_or(|x| x != "rs") { continue }
+            for (n, line) in std::fs::read_to_string(&e).unwrap().lines().enumerate() {
+                // Every second part between quotes is something that is shown.
+                let shown = !line.trim_start().starts_with("//") && !line.contains("assert") && line.split('"').skip(1).step_by(2).any(|w| VAGUE.iter().any(|v| w.contains(v)));
+                if shown { found.push(format!("{}:{}: {}", e.display(), n + 1, line.trim())) }
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    look(&root.join("src"), &mut found);
+    for app in ["calendar", "canvas", "kanban", "people", "table", "tasks"] { look(&root.join("kit/examples").join(app).join("src"), &mut found) }
+    assert!(found.is_empty(), "say what happens in plain words:\n{}", found.join("\n"));
 }

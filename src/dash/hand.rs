@@ -58,6 +58,15 @@ pub struct Hand {
     sent: Option<Sent>,
     /// The one that was already talked about.
     told: String,
+    /// Until when that is asked. Another message takes its place only for as long as that one shows.
+    asks: f64,
+}
+
+impl Hand {
+    /// Somebody pressed Send it, so it isn't asked again.
+    pub fn answered(&mut self) {
+        self.asks = 0.0;
+    }
 }
 
 /// What a thread of this has done.
@@ -167,6 +176,11 @@ pub fn poll(s: &mut App, clock: f64, tx: &mut Tx) {
         window::not_given(s, "No device opened it. Check that the code is still the same there, and type it again".into());
     }
     if let Some(x) = &s.dash.hand.sent { tx.wake_at(x.until) }
+    // Another message was in its place for a moment. Without this one nobody can answer.
+    if let Some(a) = s.dash.hand.asked.as_ref().filter(|a| a.id == s.dash.hand.told && s.toast.is_none() && !window::gives(&s.over)) {
+        let left = s.dash.hand.asks - clock;
+        if left > 1.0 { s.say_for(format!("{} asks for {}", a.device, what(&a.names)), Some(Undo::SendKey), left, tx) }
+    }
     let Some(w) = &mut s.dash.hand.wait else { return };
     // Nobody looks at the code any more.
     if !window::waits(&s.over) { return stop(s) }
@@ -216,7 +230,7 @@ pub fn heard(s: &mut App, body: &[u8], clock: f64, tx: &mut Tx) {
             let device = s.dash.hand.sent.take().map(|x| x.device).unwrap_or_default();
             s.dash.hand.asked = None;
             window::given(s, tx);
-            s.say(format!("{device} has it now"), None, tx);
+            s.say(format!("{device} has the key now"), None, tx);
         },
         _ => {}
     }
@@ -268,6 +282,7 @@ pub fn done(s: &mut App, d: Done, tx: &mut Tx) {
             let Some(a) = s.dash.hand.asked.as_ref().filter(|a| a.id == id && s.dash.hand.told != id) else { return };
             let words = format!("{} asks for {}", a.device, what(&a.names));
             s.dash.hand.told = id;
+            s.dash.hand.asks = tx.clock() + 30.0;
             if !window::gives(&s.over) { s.say_for(words, Some(Undo::SendKey), 30.0, tx) }
         }
         Done::Locked { id, body, proof } => {

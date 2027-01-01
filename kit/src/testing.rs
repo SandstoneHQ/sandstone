@@ -99,12 +99,21 @@ pub fn ask(m: Json) -> Json {
                     .with("time", n.minute.map(|m| format!("{:02}:{:02}", m / 60, m % 60))).with("column", &n.column).with("column_name", &n.column_name).with("pinned", n.pinned)
                     .with("edited", n.edited).with("created", n.created).with("begins", &n.begins)).collect()));
             }
+            "tags" => {
+                let mut all: Vec<(String, usize)> = Vec::new();
+                for t in p.notes.iter().filter(|n| m.get("folder").str().is_empty() || n.0.folder == m.get("folder").str()).flat_map(|n| &n.0.tags) {
+                    match all.iter_mut().find(|x| x.0 == *t) { Some(x) => x.1 += 1, None => all.push((t.clone(), 1)) }
+                }
+                all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                return ok(Json::List(all.into_iter().map(|(t, n)| Json::map().with("tag", t).with("notes", n as f64)).collect()));
+            }
             "read" => return p.notes.iter().find(|n| n.0.id == note).map_or_else(|| no("That note is gone."), |n| ok(&n.1)),
+            "sign_groups" => return ok(Json::List(vec![Json::from("Systems"), Json::from("Logos")])),
             "signs" => return ok(Json::List(["database", "server", "redis"].iter().filter(|s| s.contains(m.get("words").str())).map(|s| Json::List(vec![Json::from(*s), Json::from(*s)])).collect())),
             "canvases" => return ok(Json::List(p.canvases.iter().map(|(c, _)| Json::map().with("id", &c.id).with("name", &c.name).with("space", &c.space).with("reads", c.reads)).collect())),
             "new_canvas" => {
                 let id = format!("c{}", p.canvases.len() + 1);
-                p.canvases.push((Canvas { id: id.clone(), name: m.get("name").str().into(), space: m.get("space").str().into(), reads: false }, Vec::new()));
+                p.canvases.push((Canvas { id: id.clone(), name: m.get("name").str().into(), space: m.get("space").str().into(), ..Canvas::default() }, Vec::new()));
                 p.did.push(m);
                 return ok(id);
             }
@@ -122,8 +131,10 @@ pub fn ask(m: Json) -> Json {
                 let gone = super::ids(m.get("gone"));
                 all.retain(|t| !gone.contains(&t.id) && !matches!(&t.is, crate::Kind::Arrow { from, to, .. } if gone.contains(from) || gone.contains(to)));
                 let mut out = Vec::new();
+                let off: Vec<String> = super::ids(m.get("known")).into_iter().filter(|k| !all.iter().any(|t| t.id == *k)).collect();
                 for t in m.get("put").list() {
                     let mut t = Thing::read(t);
+                    if off.contains(&t.id) || matches!(&t.is, crate::Kind::Arrow { from, to, .. } if off.contains(from) || off.contains(to)) { out.push(String::new()); continue }
                     if t.id.is_empty() { p.made += 1; t.id = format!("t{}", p.made) }
                     out.push(t.id.clone());
                     match all.iter_mut().find(|x| x.id == t.id) { Some(x) => *x = t, None => all.push(t) }
@@ -134,8 +145,9 @@ pub fn ask(m: Json) -> Json {
             "board" => {
                 let Some((_, b)) = p.boards.iter().find(|b| b.0 == m.get("folder").str()) else { return no("There is no such folder.") };
                 let card = |c: &crate::Card| if c.people.is_empty() { Json::from(&c.note) } else { Json::List(std::iter::once(&c.note).chain(&c.people).map(Json::from).collect()) };
+                let tags = b.lanes.iter().flat_map(|l| &l.cards).filter(|c| !c.tags.is_empty()).fold(Json::map(), |all, c| all.with(&c.note, c.tags.clone()));
                 let lanes = b.lanes.iter().map(|l| l.column.json().with("cards", Json::List(l.cards.iter().map(card).collect()))).collect();
-                return ok(Json::map().with("folder", &b.folder).with("mixed", b.mixed).with("may", b.may_change).with("lanes", Json::List(lanes)).with("people", b.people.clone()).with("me", &b.me)
+                return ok(Json::map().with("folder", &b.folder).with("mixed", b.mixed).with("may", b.may_change).with("lanes", Json::List(lanes)).with("tags", tags).with("people", b.people.clone()).with("me", &b.me)
                     .with("boards", Json::List(b.boards.iter().map(|x| Json::from(vec![x.0.as_str(), x.1.as_str()])).collect())));
             }
             "put" => for (_, b) in &mut p.boards {
@@ -164,6 +176,13 @@ pub fn ask(m: Json) -> Json {
             "tasks" => {
                 let (words, all) = (m.get("text").is(), m.get("text").is() || m.get("done").is());
                 let open = |id: &str| p.tasks.iter().any(|t| t.id == id && !t.done);
+                if m.get("cards").is() {
+                    let or = |s: String| if s.is_empty() { "-".to_owned() } else { s };
+                    return ok(Json::List(p.tasks.iter().filter(|t| all || !t.done || t.just_ticked || open(&t.part_of)).map(|t| {
+                        let is: String = [('c', t.card), ('d', t.done), ('j', t.just_ticked), ('l', t.late), ('t', !t.mine), ('g', t.given)].iter().filter(|x| x.1).map(|x| x.0).collect();
+                        Json::Str(format!("{} {} {} {} {} {} {} {} {}", t.id, t.note, t.level, or(is), or(t.day.map(|d| d.0.to_string()).unwrap_or_default()), or(t.minute.map(|m| m.to_string()).unwrap_or_default()), or(t.part_of.clone()), or(t.people.join(",")), or(t.place.clone())))
+                    }).collect()));
+                }
                 return ok(Json::List(p.tasks.iter().filter(|t| all || !t.done || t.just_ticked || open(&t.part_of)).map(|t| {
                     let x = Json::map().with("id", &t.id).with("note", &t.note).with("done", t.done).with("day", t.day).with("time", t.minute.map(|m| format!("{:02}:{:02}", m / 60, m % 60))).with("level", t.level as f32)
                         .with("part_of", &t.part_of).with("theirs", !t.mine).with("given", t.given).with("late", t.late).with("ticked", t.just_ticked);
@@ -304,6 +323,13 @@ impl<P: Plugin> Test<P> {
     /// Somebody in People.
     pub fn person(&mut self, c: Contact) {
         NOW.with_borrow_mut(|p| p.people.push(c));
+    }
+
+    /// Somebody else takes this off a canvas, with the arrows to it. Your plugin hears of it with the next [`Test::changed`].
+    pub fn takes_off(&mut self, canvas: &str, id: &str) {
+        NOW.with_borrow_mut(|p| for c in p.canvases.iter_mut().filter(|c| c.0.id == canvas) {
+            c.1.retain(|t| t.id != id && !matches!(&t.is, crate::Kind::Arrow { from, to, .. } if from == id || to == id));
+        });
     }
 
     /// A canvas with these on it.
@@ -480,11 +506,17 @@ impl<P: Plugin> Test<P> {
         self.tell(Json::map().with("is", "chosen").with("list", keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()));
     }
 
-    /// Makes something on a stage larger or smaller.
+    /// Pulls something on a stage at its right lower corner until it is this large.
     pub fn sizes(&mut self, key: &str, w: f32, h: f32) {
         let d = self.draw();
-        assert!(all(&d).iter().any(|p| p.get("key").str() == key && p.get("sizes").is()), "nothing called {key:?} can get another size");
-        self.tell(Json::map().with("is", "sized").with("what", key).with("w", w).with("h", h));
+        assert!(all(&d).iter().any(|p| p.get("key").str() == key && (p.get("sizes").is() || p.get("sizes").list().len() == 2)), "nothing called {key:?} can get another size");
+        let at = all(&d).iter().find(|p| p.get("key").str() == key).map(|p| p.get("at").clone()).unwrap_or(Json::Null);
+        self.tell(Json::map().with("is", "sized").with("list", Json::List(vec![Json::map().with("key", key).with("x", at.at(0).num()).with("y", at.at(1).num()).with("w", w).with("h", h)])));
+    }
+
+    /// Presses twice on a side of these, for their usual size.
+    pub fn usual(&mut self, keys: &[&str]) {
+        self.tell(Json::map().with("is", "usual").with("list", keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()));
     }
 
     /// Draws a line by hand on a stage with `.pen()`.
@@ -506,6 +538,14 @@ impl<P: Plugin> Test<P> {
 
     pub fn pastes(&mut self, words: &str) {
         self.tell(Json::map().with("is", "paste").with("text", words));
+    }
+
+    /// Puts these pictures on a stage, with their middle here.
+    pub fn pictures(&mut self, all: &[crate::Photo], x: f32, y: f32) {
+        let d = self.draw();
+        assert!(super::testing::all(&d).iter().any(|p| p.get("pictures").is()), "no stage has .pictures()");
+        let list = all.iter().map(|p| Json::map().with("file", &p.file).with("name", &p.name).with("w", f64::from(p.w)).with("h", f64::from(p.h))).collect();
+        self.tell(Json::map().with("is", "pictures").with("list", Json::List(list)).with("x", x).with("y", y));
     }
 
     /// Presses Delete with these chosen.

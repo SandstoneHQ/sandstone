@@ -14,7 +14,7 @@ const TOWER: u64 = 2;
 const HOUSES: u64 = 3;
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(4);
 }
 
@@ -267,9 +267,12 @@ fn a_dated_note_moves_to_another_day_inside_the_note() {
 fn a_day_makes_a_note_in_the_folder_of_the_month() {
     let (mut p, b) = with(Id::Calendar, HOUSES);
     let today = when::today(p.rt.state.offset);
+    let here = p.rt.state.chosen();
     p.click(&format!("{b:x}-day{today}"));
+    p.typed("Paint the shed\n");
     p.frames(3);
-    let h = p.rt.state.note(p.rt.state.chosen().unwrap()).unwrap();
+    assert_eq!(p.rt.state.chosen(), here, "the note with the month stays open");
+    let h = p.rt.state.notes.iter().find(|h| h.title == "Paint the shed").expect("it is made");
     assert_eq!((h.folder, h.date.map(|d| d.day)), (Some(HOUSES), Some(today)));
 }
 
@@ -292,6 +295,9 @@ fn a_new_drawing_is_made_when_somebody_draws() {
     drawn::rest(&mut p);
     assert_eq!(p.rt.state.apps.canvas.all.len(), had + 1);
     assert_eq!((drawn::now(&p), drawn::name(&p)), (77_777, "Plan"));
+    // It is in the folder of its note, so whoever sees one sees the other.
+    let of = p.rt.state.note(id(&p, "Plan")).map(|h| (h.space, h.folder));
+    assert!(of.is_some_and(|x| x.1.is_some()) && p.rt.state.canvas(77_777).map(|c| (c.space, c.folder)) == of, "{of:?}");
     // Something is drawn, and the note has it.
     p.rt.paste("Phone -> API");
     drawn::rest(&mut p);

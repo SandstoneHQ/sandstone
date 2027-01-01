@@ -108,9 +108,7 @@ pub fn here(utc: i64) -> i64 {
 fn days(c: &Calendar, span: (i64, i64)) -> BTreeMap<i64, Vec<Time>> {
     let mut out: BTreeMap<i64, Vec<Time>> = BTreeMap::new();
     for t in c.between(span.0, span.1, &here) {
-        // One that ends at midnight isn't on the next day.
-        let last = if t.end.day > t.start.day && t.end.minute == Some(0) { t.end.day - 1 } else { t.end.day };
-        for d in t.start.day.max(span.0)..=last.min(span.1) {
+        for d in t.start.day.max(span.0)..=t.last_day().min(span.1) {
             out.entry(d).or_default().push(t);
         }
     }
@@ -168,7 +166,7 @@ fn decode(s: &str) -> Option<String> {
 
 /// Asks for a calendar. None when it is the same as the one with `tag`.
 fn fetch(url: &str, tag: &str) -> Result<Option<(Arc<Calendar>, Fresh)>, String> {
-    const AWAY: &str = "That place can\u{2019}t be reached. Are you online?";
+    const AWAY: &str = "That calendar can\u{2019}t be reached. Are you online?";
     let agent = ureq::Agent::config_builder().http_status_as_error(false).https_only(!url.starts_with("http://")).max_redirects(5)
         .timeout_connect(Some(Duration::from_secs(15))).timeout_recv_response(Some(Duration::from_secs(60))).timeout_recv_body(Some(Duration::from_secs(120)))
         .user_agent(format!("Sandstone/{}", crate::update::VERSION)).build().new_agent();
@@ -184,8 +182,8 @@ fn fetch(url: &str, tag: &str) -> Result<Option<(Arc<Calendar>, Fresh)>, String>
         200 => {}
         304 => return Ok(None),
         401 | 403 | 404 | 410 => return Err("Nothing is at that link any more. Copy it again from your calendar".into()),
-        429 | 500.. => return Err("That place is busy. Sandstone asks again soon".into()),
-        n => return Err(format!("That place answered with {n}, and not with a calendar")),
+        429 | 500.. => return Err("The server of that calendar is busy. Sandstone tries again soon".into()),
+        n => return Err(format!("That link gave error {n} instead of a calendar")),
     }
     let tag = r.headers().get("ETag").and_then(|x| x.to_str().ok()).unwrap_or_default().to_owned();
     let body = r.body_mut().with_config().limit(LARGEST).read_to_vec().map_err(|e| if matches!(e, ureq::Error::BodyExceedsLimit(_)) { "That calendar is too large".to_owned() } else { AWAY.to_owned() })?;
@@ -235,7 +233,7 @@ pub fn try_one(s: &mut App, url: String) {
             let name = cal.name.clone().filter(|n| !n.contains('@')).unwrap_or(match host.as_str() { "calendar.google.com" => "Google".into(), h if h.starts_with("outlook.") => "Outlook".into(), h if h.ends_with("icloud.com") => "iCloud".into(), _ => host });
             Ok(Box::new((Kept { id, name: name.chars().take(80).collect(), url, tag: fresh.tag.clone(), at: when::now(), ..Kept::default() }, cal, fresh)))
         }
-        Ok(None) => Err("That place answered with nothing".into()),
+        Ok(None) => Err("There is nothing at that link".into()),
         Err(e) => Err(e),
     })));
 }
@@ -329,6 +327,13 @@ pub fn reach(s: &mut App, from: i64, to: i64) {
     if s.apps.outside.read { look(s) }
 }
 
+/// The device is in another time zone, where everything has another hour and some of it another day.
+pub fn moved(s: &mut App) {
+    if !s.apps.outside.read { return }
+    let all: Vec<u64> = s.apps.outside.all.iter().map(|x| x.kept.id).collect();
+    for id in all { count(s, id) }
+}
+
 /// Has the days around the month on the screen worked out.
 fn look(s: &mut App) {
     let today = when::today(s.offset);
@@ -403,7 +408,7 @@ pub fn on(s: &App, from: i64, to: i64) -> Vec<(i64, &One, &Time)> {
     for x in s.apps.outside.all.iter().filter(|x| !x.kept.off) {
         for (d, all) in x.days.range(from..=to) {
             for t in all {
-                let shown = s.note_of(x, t).is_some_and(|h| h.date.is_some_and(|n| n.day == *d) && s.within.has(h.space));
+                let shown = s.note_of(x, t).is_some_and(|h| h.date.is_some_and(|n| n.day == *d) && s.shown().has(h.space));
                 if !shown { out.push((*d, x, t)) }
             }
         }
@@ -421,7 +426,7 @@ pub fn find(s: &App, of: u64, event: usize, start: i64, day: i64) -> Option<(&On
 pub fn write(s: &mut App, id: u64, t: Time, tx: &mut Tx) {
     let Some(x) = s.apps.outside.all.iter().find(|x| x.kept.id == id) else { return };
     if let Some(h) = s.note_of(x, &t).map(|h| h.id) {
-        return s.read_note(h, tx);
+        return s.look_into(h, tx);
     }
     let Some(e) = x.event(&t) else { return };
     let mut blocks = vec![Data::new(Kind::Title, e.title.clone())];
@@ -434,7 +439,7 @@ pub fn write(s: &mut App, id: u64, t: Time, tx: &mut Tx) {
     blocks.push(Data::new(Kind::Text, ""));
     let mark = mark(e, &t);
     let place = (s.home(), None);
-    let Some(note) = s.note_with(place, blocks, |h| h.date = Some(t.start), tx) else { return };
+    let Some(note) = s.begin_note(place, blocks, |h| (h.date, h.times.long) = (Some(t.start), t.long()), tx) else { return };
     s.apps.outside.made.insert(mark, note);
     // Those whose note is gone are of no use.
     let all: Vec<String> = s.apps.outside.made.iter().filter(|(_, n)| s.note(**n).is_some()).map(|(k, n)| format!("{k:x} {n:x}")).collect();

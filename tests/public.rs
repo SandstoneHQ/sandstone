@@ -82,7 +82,7 @@ fn from_a_note_to_a_page_and_back() {
     // Another device knows that it is public, and takes it back.
     let mut b = Device::new(&s);
     b.sign_in(&s.again("ana@example.com"));
-    until(&mut [&mut b], "it is there too", |d| url(&s, d[0], id).as_deref() == Some(&*at) && d[0].app().notes.iter().any(|h| h.id == id));
+    until(&mut [&mut a, &mut b], "it is there too", |d| url(&s, d[1], id).as_deref() == Some(&*at) && d[1].app().notes.iter().any(|h| h.id == id));
     b.p.rt.state.open_note(id);
     until(&mut [&mut b], "it is open", |d| d[0].app().open.as_ref().is_some_and(|h| h.id == id));
     open_share(&mut b);
@@ -100,7 +100,7 @@ fn everything_a_note_can_hold() {
     let link = |t: &str, u: &str| Data::new(Kind::Text, t).marked(vec![MarkRange::new(0..t.len(), Mark::Link(u.into()))]);
     let mut blocks = vec![
         Data::new(Kind::Text, "żółty bold and marked").marked(vec![MarkRange::new(0.."żółty bold".len(), Mark::Bold), MarkRange::new("żółty ".len().."żółty bold and".len(), Mark::Italic), MarkRange::new("żółty bold and ".len().."żółty bold and marked".len(), Mark::Color(HIGHLIGHT.into()))]),
-        link("away", "https://example.com/"), link("another note", "sandstone://note/ff"),
+        link("away", "https://example.com/"), link("another note", "sandstone://note/ff"), text("See https://example.com/b."),
         Data::new(Kind::Bullet(0), "one"), Data::new(Kind::Bullet(1), "two"), Data::new(Kind::Number(0), "first"), Data::new(Kind::Todo { level: 0, done: true, plan: sandstone::plan::Plan::NONE }, "bought"),
         Data::new(Kind::Todo { level: 0, done: false, plan: sandstone::plan::Plan::read("d=20819 t=600 w=4 r=w1.16") }, "oven"),
         Data::new(Kind::Quote, "Said"), Data::new(Kind::Code, "let x = 1; // so"), Data::new(Kind::Rule, ""),
@@ -109,6 +109,7 @@ fn everything_a_note_can_hold() {
     let v = rune_json::to_string(&public::page(&blocks, &|_| None, &|_| None)).unwrap();
     for want in [
         r#"{"t":"żółty ","b":true},{"t":"bold","b":true,"i":true},{"t":" and","i":true},{"t":" "},{"t":"marked","m":true}"#,
+        r#"[{"t":"See "},{"t":"https://example.com/b","a":"https://example.com/b"},{"t":"."}]"#,
         r#"[{"t":"away","a":"https://example.com/"}]"#, r#"[{"t":"another note"}]"#, r#"{"kind":"bullet","level":1,"words":[{"t":"two"}]}"#,
         r#""done":true"#, r#"{"t":"oven"},{"t":" (Every Friday, 10:00)"}"#, r#"{"t":"let","p":"word"},{"t":" x = "},{"t":"1","p":"number"}"#, r#"{"kind":"rule"}"#,
         r#"{"kind":"table","rows":[[[{"t":"Name"}],[{"t":"Grams"}]],[[{"t":"Flour"}],[{"t":"500"}]]]}"#,
@@ -133,6 +134,9 @@ fn a_page_with_a_picture() {
     until(&mut [&mut a], "it has a page", |d| url(&s, d[0], id).is_some());
     let at = url(&s, &a, id).unwrap();
     let (_, head, page) = get(&at);
+    // Everybody may see it, so there is a copy without a lock. Its number says nothing about the one in the note.
+    assert!(!page.contains(&file.to_string()));
+    let file = page.split(&format!("{at}/")).nth(1).unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap();
     assert!(page.contains(&format!("{at}/{file}")) && page.contains("og:image") && head.contains("img-src 'self' http://127.0.0.1"), "{head}\n{page}");
     until(&mut [&mut a], "the picture can be seen", |_| get(&format!("{at}/{file}")).0 == 302);
     let (_, head, _) = get(&format!("{at}/{file}"));

@@ -98,7 +98,7 @@ fn key(conn: i64) -> String {
 
 /// The note or the canvas that is on the screen.
 fn here(s: &App) -> Option<u64> {
-    if let Some(c) = s.drawing() {
+    if let Some(c) = s.canvas_here() {
         return Some(c.0);
     }
     s.open.as_ref().filter(|_| s.in_notes()).map(|h| h.id)
@@ -498,13 +498,13 @@ mod tests {
     fn who_only_looks_at_a_canvas_moves_nothing_on_it() {
         let mut s = crate::sample::app();
         let space = crate::sample::together(&mut s);
-        s.apps.canvas.all.push(Canvas { id: 4242, name: "Ours".into(), space: Some(space), pos: 1.0 });
+        s.apps.canvas.all.push(Canvas { id: 4242, name: "Ours".into(), space: Some(space), pos: 1.0, ..Default::default() });
         let lets = |s: &mut App, item: i64, level: Level| {
             let me = s.sync.me.as_mut().unwrap();
             me.spaces.iter_mut().find(|x| x.id == space as i64).unwrap().people.iter_mut().find(|p| p.id == 6).unwrap().lets = vec![Let { item, level }];
         };
         let says = br#"{"p":[1,2],"l":[0,0,9,9],"m":[50,0],"z":["5",-900000000,0]}"#;
-        let mut drawn = |s: &mut App, by: i64| {
+        let drawn = |s: &mut App, by: i64| {
             s.beside = Beside { item: Some(4242), all: vec![Other::new(7, by, String::new())], ..Beside::default() };
             live(s, 7, 4242, says, 0.0);
             // Where they point is seen either way.

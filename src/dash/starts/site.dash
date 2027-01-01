@@ -4,9 +4,9 @@ dashboard "Website" {
   let all = days.results
   number "Visitors" { show sum(all, visitors); width 4; trend all.visitors }
   number "Pages seen" { show sum(all, pageviews); width 4; trend all.pageviews }
-  number "Pages for each visitor" { show round(sum(all, pageviews) / sum(all, visitors), 1); width 4 }
+  number "Pages per visitor" { show round(sum(all, pageviews) / sum(all, visitors), 1); width 4 }
 
-  line "By day" { rows all; x date; y visitors, pageviews }
+  line "By day" { rows all; x date; y visitors, "Pages seen" pageviews }
   rank "Where they came from" { rows places.results; by source; show visitors; width 12 }
 
   // Made-up numbers, to see how it looks.

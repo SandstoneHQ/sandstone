@@ -4,18 +4,22 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
-use rune::{Color, Cursor, Drag, El, Key, KeyEvent, MagnifyEvent, Mods, Phase, PointerButton, PointerEvent, Tx, WheelEvent, el, col, row, text};
+use rune::{ClipboardContent, Color, Cursor, Drag, El, Key, KeyEvent, MagnifyEvent, Mods, Phase, PointerButton, PointerEvent, Tx, WheelEvent, el, col, row, text};
 use rune_json::{Value, json};
 
 use super::view::Ear;
 use crate::beside;
 use super::{num, tell_all};
 use crate::app::App;
-use crate::apps::canvas::hand::{self, FAR};
+use crate::apps::canvas::hand::{self, FAR, Side};
 use crate::apps::canvas::route::{self, Rect, Route};
 use crate::apps::canvas::{Cam, LEAST, MOST, P, Thing, What, around, fit, view as cv};
 use crate::apps::canvas::{self, Hue};
+use crate::doc::Kind;
+use crate::pictures;
+use crate::store::MOST_SENT;
 use crate::walk::Way;
 use crate::pieces::draw::{self, Ears};
 use crate::pieces::{Edge, Is, Piece};
@@ -36,7 +40,7 @@ struct Node {
     press: String,
     moves: bool,
     behind: bool,
-    sizes: bool,
+    sizes: Option<P>,
 }
 
 impl Node {
@@ -58,11 +62,20 @@ struct Join {
     both: bool,
 }
 
+/// How far beside a thing the dots are that arrows are pulled from, on the screen.
+const OUT: f32 = 20.0;
+
+/// Shift and a press on something else chooses it too, also near the side of what is chosen.
+fn shift_adds(g: &Stage, p: P, shift: bool) -> bool {
+    shift && g.solid_at(p).is_some_and(|id| !g.sel.contains(&id))
+}
+
 enum Does {
     Nothing,
     Pan(Cam),
     Move(HashSet<u64>),
-    Size(u64),
+    /// What becomes larger or smaller, the side that is held, and the box around them.
+    Size { ids: Vec<u64>, side: Side, around: Rect },
     Draw(Vec<P>),
     Pull { from: u64, start: P, at: P, to: Option<u64> },
     Box { to: P, had: Vec<u64> },
@@ -152,6 +165,8 @@ pub struct Stage {
     may_join: bool,
     /// A drag on an empty place draws a line.
     pen: bool,
+    /// Pictures can be pasted and dropped on it.
+    pictures: bool,
     /// The next press says what this one is joined to.
     link: String,
 }
@@ -164,6 +179,7 @@ impl Stage {
     /// The plugin drew it again. `last` says that it has heard of everything that was done here.
     pub fn drawn(&mut self, p: &Piece, last: bool) {
         (self.may_join, self.pen) = if let Is::Stage { joins, pen, .. } = p.is { (joins, pen) } else { (false, false) };
+        self.pictures = matches!(p.is, Is::Stage { pictures: true, .. });
         self.link = if let Is::Stage { link, .. } = &p.is { link.clone() } else { String::new() };
         let canvas = if let Is::Stage { canvas, .. } = &p.is { u64::from_str_radix(canvas, 16).ok() } else { None };
         if canvas != self.canvas {
@@ -173,8 +189,8 @@ impl Stage {
             self.afar.clear();
         } else if canvas.is_some() { self.stay() }
         let was: HashMap<u64, Rect> = self.nodes.iter().map(|n| (n.id, n.place)).collect();
-        if last && !matches!(self.hold.as_ref().map(|h| &h.does), Some(Does::Move(_) | Does::Size(_))) { self.ahead.clear(); self.sized.clear() }
-        let held: HashSet<u64> = match self.hold.as_ref().map(|h| &h.does) { Some(Does::Move(ids)) => ids.clone(), Some(Does::Size(id)) => { self.sized.insert(*id, self.rects.get(id).map_or(SIZE, |r| [r[2], r[3]])); HashSet::from([*id]) } _ => HashSet::new() };
+        if last && !matches!(self.hold.as_ref().map(|h| &h.does), Some(Does::Move(_) | Does::Size { .. })) { self.ahead.clear(); self.sized.clear() }
+        let held: HashSet<u64> = match self.hold.as_ref().map(|h| &h.does) { Some(Does::Move(ids)) => ids.clone(), Some(Does::Size { ids, .. }) => { for id in ids { self.sized.insert(*id, self.rects.get(id).map_or(SIZE, |r| [r[2], r[3]])); } ids.iter().copied().collect() } _ => HashSet::new() };
         let mut rects = HashMap::new();
         (self.nodes, self.things) = (Vec::with_capacity(p.kids.len()), Vec::with_capacity(p.kids.len()));
         self.joins.clear();
@@ -194,7 +210,7 @@ impl Stage {
             let (at, size) = (k.at.unwrap_or_default(), self.sized.get(&id).copied().unwrap_or([len(k.w, SIZE[0]), len(k.h, SIZE[1])]));
             let mine = [at[0], at[1], size[0], size[1]];
             rects.insert(id, self.rects.get(&id).filter(|_| held.contains(&id)).or_else(|| self.ahead.get(&id)).map_or(mine, |r| [r[0], r[1], size[0], size[1]]));
-            let what = if matches!(k.is, Is::Line { .. }) { What::Pen { line: vec![at, [at[0] + size[0], at[1] + size[1]]] } } else if k.behind { What::Area { at, size, name: String::new(), hue: Hue::Grey } } else { What::Card { at, wide: size[0], words: String::new(), hue: Hue::Grey } };
+            let what = if matches!(k.is, Is::Line { .. }) { What::Pen { line: vec![at, [at[0] + size[0], at[1] + size[1]]] } } else if k.behind { What::Area { at, size, name: String::new(), hue: Hue::Grey } } else { What::Card { at, wide: size[0], tall: None, words: String::new(), hue: Hue::Grey } };
             self.things.push(Thing { id, pos: i as f64, what });
             let piece = Piece { key: String::new(), press: String::new(), drag: String::new(), drop: String::new(), at: None, ..k.clone() };
             self.nodes.push(Node { id, key, piece, place: mine, press: k.press.clone(), moves: k.moves, behind: k.behind, sizes: k.sizes });
@@ -292,6 +308,8 @@ impl Stage {
         if self.afar.len() != had { self.home(); moved = true }
         for a in self.afar.values_mut() {
             let to = [a.more[0] + a.by[0], a.more[1] + a.by[1]];
+            // What gets another size is where its other side stays, so it doesn't glide.
+            if a.size.is_some() { moved |= a.now != to; a.now = to }
             if a.now != to { a.now = [step(a.now[0], to[0], 0.3), step(a.now[1], to[1], 0.3)]; moved = true }
             more |= a.now != to || a.until.is_some();
             moved |= a.size.is_some();
@@ -343,7 +361,11 @@ impl Stage {
         if let Some(h) = self.hold.as_ref().filter(|h| h.moved) {
             match &h.does {
                 Does::Move(ids) => m.by = ids.iter().find_map(|id| Some((self.rects.get(id)?, h.was.get(id)?))).map(|(r, w)| [r[0] - w[0], r[1] - w[1]]),
-                Does::Size(id) => m.size = self.real(*id).zip(self.rects.get(id)).map(|(id, r)| (id, [r[2], r[3]])),
+                // Pulled at its left or its top it moves too. Of several others see the end.
+                Does::Size { ids, .. } => if let [id] = ids[..] && let (Some(r), Some(w)) = (self.rects.get(&id), h.was.get(&id)) {
+                    m.size = self.real(id).map(|id| (id, [r[2], r[3]]));
+                    m.by = Some([r[0] - w[0], r[1] - w[1]]);
+                },
                 Does::Draw(line) => m.line = hand::simple(line, 0.6),
                 _ => {}
             }
@@ -426,9 +448,38 @@ impl Stage {
         route::renew(&self.things, &self.rects, &mut self.routes, ids);
     }
 
-    fn size(&mut self, id: u64, to: P) {
-        if let Some(r) = self.rects.get_mut(&id) { (r[2], r[3]) = (to[0].round(), to[1].round()) }
-        route::renew(&self.things, &self.rects, &mut self.routes, &HashSet::from([id]));
+    /// Puts them there, with that size.
+    fn put(&mut self, all: &[(u64, Rect)]) {
+        for (id, to) in all { if let Some(r) = self.rects.get_mut(id) { *r = to.map(f32::round) } }
+        route::renew(&self.things, &self.rects, &mut self.routes, &all.iter().map(|x| x.0).collect());
+    }
+
+    /// What is chosen and can get another size, when all of it can, with the box around it.
+    fn sizes(&self) -> Option<Rect> {
+        if self.sel.is_empty() || !self.sel.iter().all(|id| self.node(*id).is_some_and(|n| n.sizes.is_some())) { return None }
+        around(self.sel.iter().filter_map(|id| self.rects.get(id).copied()))
+    }
+
+    /// Everything goes back to where it was before the mouse was pressed.
+    fn back(&mut self, h: Hold) {
+        self.guides.clear();
+        match h.does {
+            Does::Pan(c) => self.cam = Some(c),
+            Does::Move(ids) => self.shift(&ids, &h.was, [0.0; 2]),
+            Does::Size { ids, .. } => { for id in &ids { self.sized.remove(id); } self.put(&ids.iter().filter_map(|id| Some((*id, *h.was.get(id)?))).collect::<Vec<_>>()) }
+            _ => {}
+        }
+    }
+
+    /// The smallest it can be made when it is this wide. Words that go on in the next line are never cut off.
+    fn least(&self, id: u64, across: f32) -> P {
+        let Some(n) = self.node(id) else { return [8.0; 2] };
+        let least = n.sizes.unwrap_or([8.0; 2]);
+        let words = match &n.piece.kids[..] {
+            [k] if across > 0.0 && !n.behind => match &k.is { Is::Text(s) if k.wrap => Some(s.as_str()), Is::Field { value, .. } if k.lines > 1 => Some(value.as_str()), _ => None },
+            _ => None,
+        };
+        [least[0], words.map_or(0.0, |w| canvas::words_tall(w, across)).max(least[1])]
     }
 
     /// What the plugin hears of those that were moved.
@@ -493,15 +544,7 @@ impl Here {
         match d.phase {
             Phase::Down => self.down(s, p, d, tx),
             Phase::Move => self.moves(s, p, d, tx),
-            Phase::Up if d.cancelled() => if let Some(h) = g.hold.take() {
-                g.guides.clear();
-                match h.does {
-                    Does::Pan(c) => g.cam = Some(c),
-                    Does::Move(ids) => g.shift(&ids, &h.was, [0.0; 2]),
-                    Does::Size(id) => if let Some(r) = h.was.get(&id) { g.size(id, [r[2], r[3]]) },
-                    _ => {}
-                }
-            },
+            Phase::Up if d.cancelled() => if let Some(h) = g.hold.take() { g.back(h) },
             Phase::Up => self.up(s, p, d, tx),
         }
     }
@@ -521,13 +564,16 @@ impl Here {
             return match to { Some(to) => self.tell(s, "joined", vec![("from", Value::from(from)), ("to", Value::from(to))], tx), None => self.unlink(s, tx) };
         }
         let (mut had, alone) = (None, hit.is_some_and(|id| g.sel == [id]));
-        let sizes = if let [id] = g.sel[..] && !deaf && g.node(id).is_some_and(|n| n.sizes) && g.rects.get(&id).is_some_and(|r| (p[0] - r[0] - r[2]).hypot(p[1] - r[1] - r[3]) < near) { Some(id) } else { None };
-        let does = if middle { Does::Pan(cam) } else if let Some(id) = sizes { Does::Size(id) } else if g.pen && !deaf && !hit.and_then(|id| g.node(id)).is_some_and(Node::solid) {
+        // Arrows begin beside it, so that all of its sides are there for its size.
+        let out = OUT / cam.z;
+        let pulls = matches!(g.sel[..], [id] if g.may_join && !deaf && g.node(id).is_some_and(Node::solid) && g.rects.get(&id).is_some_and(|r| hand::handles(*r, out).iter().any(|h| (h[0] - p[0]).hypot(h[1] - p[1]) < near)));
+        let sizes = g.sizes().filter(|_| !deaf && !shift_adds(g, p, shift) && !pulls).and_then(|r| Some((hand::held(r, p, near, if d.touch() { 14.0 } else { 6.0 } / cam.z)?, r)));
+        let does = if middle { Does::Pan(cam) } else if let Some((side, around)) = sizes { Does::Size { ids: g.sel.clone(), side, around } } else if g.pen && !deaf && !hit.and_then(|id| g.node(id)).is_some_and(Node::solid) {
             if !g.sel.is_empty() { had = Some(std::mem::take(&mut g.sel)) }
             Does::Draw(vec![p])
         } else {
             let pull = if let [id] = g.sel[..] && g.may_join && !deaf && g.node(id).is_some_and(Node::solid) {
-                g.rects.get(&id).and_then(|r| hand::handles(*r).into_iter().find(|h| (h[0] - p[0]).hypot(h[1] - p[1]) < near)).map(|start| Does::Pull { from: id, start, at: p, to: None })
+                g.rects.get(&id).and_then(|r| hand::handles(*r, out).into_iter().find(|h| (h[0] - p[0]).hypot(h[1] - p[1]) < near)).map(|start| Does::Pull { from: id, start, at: p, to: None })
             } else { None };
             match (pull, hit) {
                 (Some(pull), _) => pull,
@@ -561,6 +607,7 @@ impl Here {
         let Some(g) = self.of(s) else { return };
         let z = g.cam().z;
         let Some(mut h) = g.hold.take() else { return tx.live_only() };
+        let (keep, middle, free) = (tx.mods().shift, tx.mods().alt, tx.mods().cmd || tx.mods().ctrl);
         if !h.moved && d.dx.hypot(d.dy) < FAR {
             g.hold = Some(h);
             return tx.live_only();
@@ -576,7 +623,7 @@ impl Here {
                 let by = match around(ids.iter().filter_map(|id| h.was.get(id).copied())) {
                     Some(b) => {
                         let to = [(b[0] + by[0]).round(), (b[1] + by[1]).round(), b[2], b[3]];
-                        let (to, guides) = if tx.mods().alt || whole { (to, Vec::new()) } else {
+                        let (to, guides) = if middle || free || whole { (to, Vec::new()) } else {
                             let others: Vec<&Rect> = g.nodes.iter().filter(|n| n.solid() && !ids.contains(&n.id)).filter_map(|n| g.rects.get(&n.id)).collect();
                             hand::level_with(&others, to, 6.0 / z)
                         };
@@ -587,7 +634,34 @@ impl Here {
                 };
                 g.shift(ids, &h.was, by);
             }
-            Does::Size(id) => if let Some(r) = h.was.get(id) { g.size(*id, [(r[2] + by[0]).max(40.0), (r[3] + by[1]).max(30.0)]) },
+            Does::Size { ids, side, around } => {
+                g.guides.clear();
+                // With Shift, and always when there is a picture among them.
+                let keep = keep || ids.iter().any(|id| g.node(*id).is_some_and(|n| n.piece.keeps));
+                let least = if let [id] = ids[..] { g.least(id, 0.0) } else { [24.0 * ids.len() as f32, 24.0] };
+                let mut to = hand::pulled(*around, *side, by, keep, middle, least);
+                if !keep && !free {
+                    let others: Vec<&Rect> = g.nodes.iter().filter(|n| n.solid() && !ids.contains(&n.id)).filter_map(|n| g.rects.get(&n.id)).collect();
+                    let (more, guides) = hand::as_large(&others, to, *side, middle, 6.0 / z);
+                    if more != [0.0; 2] { to = hand::pulled(*around, *side, [by[0] + more[0], by[1] + more[1]], false, middle, least) }
+                    g.guides = guides;
+                }
+                let one = ids.len() == 1;
+                let new: Vec<(u64, Rect)> = ids.iter().filter_map(|id| {
+                    let mut r = hand::along_with(*h.was.get(id)?, *around, to);
+                    // Its words may need more height than that.
+                    let least = g.least(*id, r[2]);
+                    for i in 0..2 {
+                        let more = least[i] - r[i + 2];
+                        if more <= 0.0 { continue }
+                        r[i + 2] += more;
+                        if one && side[i] < 0 { r[i] -= more } else if one && middle { r[i] -= more / 2.0 }
+                    }
+                    Some((*id, r))
+                }).collect();
+                for (id, r) in &new { g.sized.insert(*id, [r[2].round(), r[3].round()]); }
+                g.put(&new);
+            }
             Does::Draw(line) => if line.len() < 8000 && line.last().is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 1.5 / z) { line.push(p) },
             Does::Pull { from, at, to, .. } => (*at, *to) = (p, g.solid_at(p).filter(|id| id != from)),
             Does::Box { to, had } => {
@@ -610,13 +684,17 @@ impl Here {
                 let list = g.moved(&ids);
                 self.tell(s, "moved", vec![("list", list)], tx);
             }
-            Does::Size(id) if h.moved => {
-                let Some(r) = g.rects.get(&id).copied() else { return };
-                g.ahead.insert(id, r);
-                g.sized.insert(id, [r[2], r[3]]);
-                let key = g.name(id).unwrap_or_default().to_owned();
-                self.tell(s, "sized", vec![("what", Value::from(key)), ("w", Value::from(f64::from(r[2]))), ("h", Value::from(f64::from(r[3])))], tx);
+            Does::Size { ids, .. } if h.moved => {
+                let list: Vec<Value> = ids.iter().filter_map(|id| {
+                    let r = *g.rects.get(id)?;
+                    g.ahead.insert(*id, r);
+                    g.sized.insert(*id, [r[2], r[3]]);
+                    Some(json!({ "key": g.name(*id)?, "x": f64::from(r[0]), "y": f64::from(r[1]), "w": f64::from(r[2]), "h": f64::from(r[3]) }))
+                }).collect();
+                self.tell(s, "sized", vec![("list", Value::from(list))], tx);
             }
+            // Twice on a side: its usual size again.
+            Does::Size { .. } if d.clicks >= 2 => { let list = g.names(); self.tell(s, "usual", vec![("list", list)], tx) }
             // A dot is not a drawing.
             Does::Draw(line) if h.moved && line.len() > 2 => {
                 let line = hand::simple(&line, 0.6).into_iter().map(|p| Value::from(p.map(|n| Value::from((f64::from(n) * 10.0).round() / 10.0)).to_vec())).collect::<Vec<_>>();
@@ -750,6 +828,8 @@ impl Here {
     fn keys(&self, s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.mods.cmd || ev.mods.ctrl { return self.does(s, ev, tx) }
         if ev.key == Key::Escape && beside::let_go(s) { return true }
+        // While something is held, it is as if nobody had touched it.
+        if ev.key == Key::Escape && let Some(g) = self.of(s) && let Some(h) = g.hold.take_if(|h| h.moved) { g.back(h); return true }
         if ev.key == Key::Escape && self.of(s).is_some_and(|g| !std::mem::take(&mut g.link).is_empty()) { self.unlink(s, tx); return true }
         if ev.key == Key::Escape && has_panel(s, &self.ear.id) { self.tell(s, "done", vec![("what", Value::from(""))], tx); return true }
         let deaf = self.ear.deaf;
@@ -849,13 +929,14 @@ fn floats(s: &App, t: Theme, p: &Piece, g: &Stage, cam: Cam, room: P, here: &Her
         let mut f = if few || small { slim(f) } else { f.clone() };
         // Fingers want large ones, but none of them may be cut off.
         let tools = f.kids.iter().filter(|k| k.is != Is::Rule).count() as f32;
-        // The smallest phones have no room for air beside the lines.
-        let air = if wide < 350.0 { 1.0 } else { 4.0 };
-        let each = ((wide - 90.0 - (f.kids.len() as f32 - tools) * (2.0 * air + 3.0)) / tools.max(1.0) - 2.0).floor();
+        // Most phones have no room for the lines between them.
+        let tiny = wide < 430.0;
+        if tiny { f.kids.retain(|k| k.is != Is::Rule) }
+        let each = ((wide - if tiny { 68.0 } else { 90.0 } - (f.kids.len() as f32 - tools) * 11.0) / tools.max(1.0) - 2.0).floor();
         if few || small { for k in f.kids.iter_mut().filter(|k| matches!(k.is, Is::Tool { .. }) && each < t.tall(32.0)) { k.w = crate::pieces::Len::Points(each.max(28.0)) } }
         let bar = sheet(t, row()).h(h).px(4.0).gap(2.0).items_center().radius(12.0).max_w(wide - 12.0).key("plug-tools").role("toolbar").label("Tools")
-            .children(f.kids.iter().map(|k| if k.is == Is::Rule { el().w(1.0).h(18.0).mx(air).fill(t.line).shrink_by(0.0) } else { draws(k, wide) }))
-            .child(zoom(t, cam, here).min_w(56.0).px(8.0));
+            .children(f.kids.iter().map(|k| if k.is == Is::Rule { el().w(1.0).h(18.0).mx(4.0).fill(t.line).shrink_by(0.0) } else { draws(k, wide) }))
+            .child(zoom(t, cam, here).min_w(if tiny { 44.0 } else { 56.0 }).px(if tiny { 2.0 } else { 8.0 }));
         row().absolute(0.0, room[1] - 62.0 - low).w(wide).h(if t.phone { 54.0 } else { 46.0 }).center().child(bar)
     }));
     out.extend(panel.map(|f| {
@@ -887,7 +968,9 @@ fn over_chosen(s: &App, t: Theme, p: &Piece, g: &Stage, c: Cam, room: P, right: 
     let bar = if lines > 1.0 { bar.w(wide).flex_wrap() } else { bar };
     let bar = bar.children(f.kids.iter().map(|k| if k.is == Is::Rule { el().w(1.0).h(18.0).mx(3.0).fill(t.line) } else { draw::view(s, t, k, wide, &here.ear) })).children(says.then(|| remarks::tool(s, t)));
     let (a, b) = (c.over([r[0], r[1]]), c.over([r[0] + r[2], r[1] + r[3]]));
-    let (mid, over, under) = ((a[0] + b[0]) / 2.0, a[1] - tall - 14.0, b[1] + 14.0);
+    // The dots for arrows are beside it.
+    let gap = if matches!(g.sel[..], [id] if g.may_join && g.node(id).is_some_and(Node::solid)) { OUT + 14.0 } else { 14.0 };
+    let (mid, over, under) = ((a[0] + b[0]) / 2.0, a[1] - tall - gap, b[1] + gap);
     let covers = |y: f32| g.nodes.iter().filter(|n| n.solid() && !g.sel.contains(&n.id)).filter_map(|n| g.rects.get(&n.id)).map(|r| {
         let (a, b) = (c.over([r[0], r[1]]), c.over([r[0] + r[2], r[1] + r[3]]));
         ((mid + wide / 2.0).min(b[0]) - (mid - wide / 2.0).max(a[0])).max(0.0) * ((y + tall).min(b[1]) - y.max(a[1])).max(0.0)
@@ -928,13 +1011,17 @@ fn stage(s: &App, t: Theme, p: &Piece, room: P, whole: bool, ear: &Ear) -> El {
         base.on_pointer_move_local(move |s: &mut App, p: PointerEvent, tx: &mut Tx| m.points(s, (!p.touch()).then_some([p.x, p.y]), tx))
             .on_hover_change(move |s: &mut App, on, tx: &mut Tx| if on { tx.live_only() } else { n.points(s, None, tx) })
     } else { base };
+    let base = if g.pictures && !ear.deaf {
+        let n = here.clone();
+        base.accepts_files(|_| true).on_drop_files(move |s: &mut App, paths: &[PathBuf], tx: &mut Tx| n.dropped(s, paths, tx))
+    } else { base };
     let bare = !p.kids.iter().any(|k| edge_of(k) == Some(Edge::Bottom));
     let page = base.key(here.key("page")).focusable(true).cursor(cursor).label(if p.label.is_empty() { "Canvas".to_owned() } else { p.label.clone() })
         .on_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| a.drag(s, d, None, tx)).pointer_buttons([PointerButton::Middle])
         .on_wheel(move |s: &mut App, e: WheelEvent, tx: &mut Tx| b.wheel(s, &e, tx))
         .on_magnify(move |s: &mut App, e: MagnifyEvent, _: &mut Tx| { c.zoom(s, 1.0 + e.delta, Some([e.x, e.y])); true })
         .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| d.on_key(s, ev, tx))
-        .on_paste(move |s: &mut App, text: &str, tx: &mut Tx| f.tell(s, "paste", vec![("text", Value::from(text.replace("\r\n", "\n").chars().take(20_000).collect::<String>()))], tx))
+        .on_paste_content(move |s: &mut App, c: &ClipboardContent, tx: &mut Tx| f.pasted(s, c, tx))
         .child(cv::dots(t, cam).absolute(0.0, 0.0).w(w).h(h).inert())
         .child(el().absolute(cam.x, cam.y).size(1.0, 1.0).child(things(s, t, g, cam, [w, h], &here, p.kids.iter().any(|k| edge_of(k) == Some(Edge::Chosen))).scale(cam.z).origin(0.0, 0.0)))
         .children(watched.as_ref().map(|x| el().absolute(0.0, 0.0).w(w).h(h).radius(if whole { 0.0 } else { 12.0 }).border(3.0, x.1).inert()));
@@ -973,17 +1060,13 @@ fn things(s: &App, t: Theme, g: &Stage, cam: Cam, room: P, here: &Here, bar: boo
             label = if w.is_empty() { n.key.clone() } else { w.join(" ").chars().take(200).collect() };
         }
         let edge = (on.contains(&id) || target == Some(id)).then(|| el().absolute(-1.0, -1.0).w(r[2] + 2.0).h(r[3] + 2.0).radius(n.piece.radius + 1.0).border(2.0, if target == Some(id) { t.accent } else { t.ink }).inert());
-        let pulls = g.may_join && !here.ear.deaf && !n.behind && g.sel == [id];
-        let sizes = n.sizes && !here.ear.deaf && g.sel == [id];
         Some(el().absolute(r[0], r[1]).w(r[2]).h(r[3]).key(here.key(&format!("{id:x}"))).role("button").label(label).a11y_selected(on.contains(&id)).focusable(true).preserve_focus_on_press(true).cursor(hand)
             .on_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| h.drag(s, d, Some(id), tx)).pointer_buttons([PointerButton::Middle])
             .on_focus_change(move |s: &mut App, has, tx: &mut Tx| {
                 let new = h2.of(s).is_some_and(|g| has && g.hold.is_none() && !g.sel.contains(&id) && { g.sel = vec![id]; true });
                 if new { h2.chosen(s, tx) }
             })
-            .child(draw::view(s, t, &n.piece, r[2], &here.ear)).children(edge)
-            .children(pulls.then(|| el().absolute(0.0, 0.0).size(1.0, 1.0).children(hand::handles([0.0, 0.0, r[2], r[3]]).map(|p| cv::dot(t, p[0], p[1], 6.0, Cursor::Crosshair)))))
-            .children(sizes.then(|| cv::corner(t, r))))
+            .child(draw::view(s, t, &as_large(&n.piece, n.sizes.is_some(), r), r[2], &here.ear)).children(edge))
     };
     let mut out = el().size(1.0, 1.0).children(g.nodes.iter().filter(|n| n.behind).filter_map(one));
     let ink = t.ink.alpha(0.55);
@@ -997,6 +1080,7 @@ fn things(s: &App, t: Theme, g: &Stage, cam: Cam, room: P, here: &Here, bar: boo
     }
     if g.canvas.is_some() && here.ear.at.is_none() { out = out.children(together(s, t, g, cam, bar)) }
     for l in &g.guides { out = out.child(cv::path(l.to_vec(), cv::around(l), t.accent, 1.0 / cam.z, false)) }
+    if !here.ear.deaf { out = out.children(handles(t, g, cam, here)) }
     match g.hold.as_ref().filter(|h| h.moved).map(|h| (&h.does, h.from)) {
         Some((Does::Pull { start, at, .. }, _)) => out.child(cv::path(vec![*start, *at], cv::around(&[*start, *at]), t.ink, 1.6, true)),
         Some((Does::Draw(line), _)) if line.len() > 1 => out.child(cv::pen(line, cv::around(line), t.ink, false, t)),
@@ -1006,6 +1090,49 @@ fn things(s: &App, t: Theme, g: &Stage, cam: Cam, room: P, here: &Here, bar: boo
         }
         _ => out,
     }
+}
+
+/// What to pull at what is chosen: its corners and sides for its size, and the dots beside it for arrows. They are as large
+/// however far away the page is, and over everything else on it.
+fn handles(t: Theme, g: &Stage, cam: Cam, here: &Here) -> Vec<El> {
+    let back = 1.0 / cam.z;
+    let mut out = Vec::new();
+    let held = g.hold.as_ref().filter(|h| h.moved).map(|h| &h.does);
+    let still = held.is_none();
+    let cursor = |s: Side| match s { [0, _] => Cursor::ResizeNs, [_, 0] => Cursor::ResizeEw, [x, y] if x == y => Cursor::ResizeNwse, _ => Cursor::ResizeNesw };
+    if let Some(r) = g.sizes().filter(|_| still || matches!(held, Some(Does::Size { .. }))) {
+        if g.sel.len() > 1 { out.push(el().absolute(r[0], r[1]).w(r[2]).h(r[3]).border(1.0 * back, t.ink.alpha(0.5)).inert()) }
+        if still {
+            let wide = 12.0 * back;
+            for s in hand::SIDES {
+                let p = hand::side_at(r, s);
+                let e = if s[0] == 0 { el().absolute(r[0], p[1] - wide / 2.0).w(r[2]).h(wide) } else { el().absolute(p[0] - wide / 2.0, r[1]).w(wide).h(r[3]) };
+                out.push(e.cursor(cursor(s)));
+            }
+        }
+        for s in hand::CORNERS {
+            let p = hand::side_at(r, s);
+            out.push(el().key(here.key(&format!("corner {} {}", s[0], s[1]))).absolute(p[0], p[1]).size(1.0, 1.0).scale(back).origin(0.0, 0.0)
+                .child(el().absolute(-10.0, -10.0).size(20.0, 20.0).center().cursor(cursor(s)).child(el().size(10.0, 10.0).radius(3.0).fill(t.lift).border(2.0, t.ink).inert())));
+        }
+    }
+    if let [id] = g.sel[..] && still && g.may_join && g.node(id).is_some_and(Node::solid) && let Some(r) = g.rects.get(&id) {
+        for (i, p) in hand::handles(*r, OUT * back).into_iter().enumerate() {
+            out.push(el().key(here.key(&format!("arrow {i}"))).absolute(p[0], p[1]).size(1.0, 1.0).scale(back).origin(0.0, 0.0)
+                .child(el().absolute(-10.0, -10.0).size(20.0, 20.0).center().cursor(Cursor::Crosshair).help("Drag to draw an arrow").child(el().size(9.0, 9.0).radius(4.5).fill(t.accent).inert())));
+        }
+    }
+    out
+}
+
+/// A sign without a size of its own is as large as the box it stands in lets it be.
+fn as_large(p: &Piece, sizes: bool, r: Rect) -> Piece {
+    let mut p = p.clone();
+    if sizes {
+        (p.w, p.h) = (crate::pieces::Len::Points(r[2]), crate::pieces::Len::Points(r[3]));
+        for k in &mut p.kids { if matches!(k.is, Is::Sign(_)) && k.size <= 0.0 { k.size = canvas::sign_size(r[2], r[3]) } }
+    }
+    p
 }
 
 /// What there is of others on a canvas: what they have selected, where there are comments, and their pointers.
@@ -1094,8 +1221,73 @@ pub fn walk(s: &mut App, way: Way, tx: &mut Tx) -> Option<bool> {
     if elsewhere(tx) { None } else { Some(h.step(s, way, tx)) }
 }
 
-pub fn paste(s: &mut App, text: &str, tx: &mut Tx) -> bool {
-    let Some(h) = here(s).filter(|_| !tx.text_focused()) else { return false };
-    h.tell(s, "paste", vec![("text", Value::from(text.replace("\r\n", "\n").chars().take(20_000).collect::<String>()))], tx);
-    true
+pub fn paste(s: &mut App, c: &ClipboardContent, tx: &mut Tx) {
+    if let Some(h) = here(s).filter(|_| !tx.text_focused()) { h.pasted(s, c, tx) }
+}
+
+// Pictures that somebody puts on it.
+
+/// What it is called in a message, and the bytes of it or why there are none.
+type Came = (String, Result<Vec<u8>, String>);
+
+fn on_disk(p: &Path) -> Came {
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let got = match std::fs::metadata(p) {
+        Ok(m) if m.is_dir() => Err(format!("\u{201c}{name}\u{201d} is a folder")),
+        Ok(m) if m.len() > MOST_SENT => Err(format!("\u{201c}{name}\u{201d} is larger than {} MB", MOST_SENT >> 20)),
+        Ok(_) => std::fs::read(p).map_err(|_| format!("\u{201c}{name}\u{201d} could not be read")),
+        Err(_) => Err(format!("\u{201c}{name}\u{201d} could not be read")),
+    };
+    (name, got)
+}
+
+/// Asks for pictures, for the stage that is the page of this plugin.
+pub fn choose(s: &mut App, id: &str, tx: &mut Tx) {
+    let Some(h) = here(s).filter(|h| h.ear.id == id) else { return };
+    let was = h.of(s).and_then(|g| g.canvas);
+    pictures::ask(tx, move |s: &mut App, paths, tx| {
+        // Another canvas may be open by now, or none.
+        if here(s).is_none_or(|n| n.ear.id != h.ear.id) || h.of(s).is_none_or(|g| g.canvas != was) { return s.say("Nothing was added, because that canvas isn\u{2019}t open any more", None, tx) }
+        h.put_there(s, paths.iter().map(|p| on_disk(p)).collect(), None, tx);
+    });
+}
+
+impl Here {
+    /// Pictures lie on the stage, and everything else is words for the plugin.
+    fn pasted(&self, s: &mut App, c: &ClipboardContent, tx: &mut Tx) {
+        let words = c.text();
+        if !self.ear.deaf && self.of(s).is_some_and(|g| g.pictures) {
+            if !c.files().is_empty() { return self.put_there(s, c.files().iter().map(|p| on_disk(p)).collect(), None, tx) }
+            // Words copied in an office app come with a picture of them.
+            if let Some(i) = c.image().filter(|_| words.trim().is_empty()) { return self.put_there(s, vec![("Picture".into(), Ok(i.png().to_vec()))], None, tx) }
+        }
+        self.tell(s, "paste", vec![("text", Value::from(words.replace("\r\n", "\n").chars().take(20_000).collect::<String>()))], tx);
+    }
+
+    fn dropped(&self, s: &mut App, paths: &[PathBuf], tx: &mut Tx) {
+        let at = tx.drop_point().and_then(|p| self.of(s).map(|g| g.cam().under([p.x, p.y])));
+        self.put_there(s, paths.iter().map(|p| on_disk(p)).collect(), at, tx);
+    }
+
+    /// Keeps them and tells the plugin where they should lie. Without a place that is the middle of what is in sight.
+    fn put_there(&self, s: &mut App, all: Vec<Came>, at: Option<P>, tx: &mut Tx) {
+        let (mut new, mut wrong, mut given) = (Vec::new(), None, Vec::new());
+        for (name, bytes) in all {
+            match bytes.and_then(|b| pictures::block(b).map_err(|_| format!("\u{201c}{name}\u{201d} can\u{2019}t be shown as a picture"))) {
+                Ok((d, w)) => if let Kind::Picture(p) = d.kind {
+                    s.saver.write(w);
+                    given.push(p.file);
+                    new.push(json!({ "file": format!("{:x}", p.file), "name": name, "w": i64::from(p.w), "h": i64::from(p.h) }));
+                },
+                Err(why) => wrong = Some(why),
+            }
+        }
+        if let Some(p) = s.plugs.of(&self.ear.id) { p.given.extend(given) }
+        let Some(g) = self.of(s) else { return };
+        // An empty canvas would move to have the first one in its middle, away from where it was dropped.
+        g.cam = Some(g.cam());
+        let at = at.unwrap_or_else(|| { let [w, h] = g.room.get(); g.cam().under([w / 2.0, (h - 60.0) / 2.0]) });
+        if !new.is_empty() { self.tell(s, "pictures", vec![("list", Value::from(new)), ("x", Value::from(f64::from(at[0].round()))), ("y", Value::from(f64::from(at[1].round())))], tx) }
+        if let Some(why) = wrong { s.say(why, None, tx) }
+    }
 }

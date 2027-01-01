@@ -49,7 +49,7 @@ fn main() {
         if std::env::args().nth(1).as_deref() == Some(near::AWAY) { return near::away(&wire::path(&store::default_path())) }
     }
     if std::env::args().nth(1).as_deref() == Some("serve") {
-        std::process::exit(agents::client::main(std::env::args().any(|a| a == "--idle")));
+        std::process::exit(agents::client::main(std::env::args().any(|a| a == "--idle"), std::env::args().any(|a| a == "--clean")));
     }
     if std::env::args().nth(1).as_deref() == Some("call") {
         std::process::exit(agents::client::call(std::env::args().nth(2), std::env::args().nth(3)));

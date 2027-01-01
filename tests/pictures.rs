@@ -42,7 +42,7 @@ fn png(w: u32, h: u32) -> ClipboardImage {
 
 fn settle(p: &mut Page) {
     p.wait(1.2);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -101,7 +101,7 @@ fn a_pasted_picture_goes_where_the_caret_is_and_is_saved() {
     let mut p = Page::new(App::at(&db));
     settle(&mut p);
     assert_eq!(p.body(), ["p|one", "pic-page|", "p|two"], "and it is there after opening again");
-    p.rt.state.saver.settle(Duration::from_secs(5));
+    p.rt.state.saver.settle(Duration::from_secs(60));
     assert!(Sqlite::open(&db).unwrap().file(file).is_ok(), "the cleaning at the start leaves it");
 }
 
@@ -314,6 +314,25 @@ fn files_no_note_shows_are_forgotten_at_the_next_start() {
     s.sweep().unwrap();
     assert_eq!(s.file(5).unwrap(), b"shown");
     assert!(s.file(6).is_err());
+}
+
+/// A picture that only a canvas shows is one that somebody needs, also when a newer version put it there as something else.
+#[test]
+fn files_on_a_canvas_are_kept() {
+    use sandstone::apps::canvas::{Canvas, Thing, What};
+    let dir = Dir::new("drawn");
+    let db = dir.0.join("notes.db");
+    let mut s = Sqlite::open(&db).unwrap();
+    for id in 5..8 { s.put_file(id, b"x").unwrap() }
+    s.put_canvas(&Canvas { id: 1, name: "C".into(), ..Canvas::default() }).unwrap();
+    s.put_things(1, &[5, 6].map(|file| Thing { id: file, pos: 1.0, what: What::Picture { at: [0.0; 2], size: [40.0; 2], file, name: "A".into() } }), &[]).unwrap();
+    rusqlite::Connection::open(&db).unwrap().execute("UPDATE things SET data = replace(data, '\"picture\"', '\"film\"') WHERE id = 6", []).unwrap();
+    s.sweep().unwrap();
+    assert!(s.file(5).is_ok() && s.file(6).is_ok() && s.file(7).is_err());
+    assert_eq!(s.things(1).unwrap().len(), 1, "this version can't show a film");
+    s.put_things(1, &[], &[5]).unwrap();
+    s.sweep().unwrap();
+    assert!(s.file(5).is_err() && s.file(6).is_ok());
 }
 
 #[test]

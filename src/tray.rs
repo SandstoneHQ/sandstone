@@ -30,19 +30,24 @@ pub fn wanted(s: &App) -> bool {
     match s.hand.as_ref().filter(|h| !h.still).map(|h| h.what) {
         // A calendar has the days itself.
         Some(What::Task(_)) => !calendar::on_page(s),
-        Some(What::Note(_)) => s.phone.get() && matches!(s.trail.here(), Stop::Home | Stop::List(_)),
+        Some(What::Note(_)) => s.in_app(Id::Tasks) || s.phone.get() && matches!(s.trail.here(), Stop::Home | Stop::List(_)),
         _ => false,
     }
 }
 
 fn days(s: &App) -> bool {
-    matches!(s.hand.as_ref().map(|h| h.what), Some(What::Task(_)))
+    match s.hand.as_ref().map(|h| h.what) {
+        Some(What::Task(_)) => true,
+        // A card among the tasks.
+        Some(What::Note(_)) => s.in_app(Id::Tasks),
+        _ => false,
+    }
 }
 
 fn tiles(s: &App) -> Vec<(String, Tile, String, usize)> {
     if days(s) {
         let today = s.wall().day();
-        return (0..7).map(|n| (format!("drop-day{n}"), Tile::Day(Some(today + n)), String::new(), 0)).chain([("drop-day-none".into(), Tile::Day(None), "No day".into(), 0)]).collect();
+        return (0..7).map(|n| (format!("drop-day{n}"), Tile::Day(Some(today + n)), String::new(), 0)).chain([("drop-day-none".into(), Tile::Day(None), "No date".into(), 0)]).collect();
     }
     let all = s.shown_spaces();
     let mut out = Vec::new();
@@ -91,26 +96,45 @@ pub fn over(x: f32, y: f32, tx: &mut Tx) {
 }
 
 /// A task gets the day it was dropped on. How it comes back stays as it is: only this time is another day.
-pub fn put_day(s: &mut App, block: u64, day: Option<i32>, tx: &mut Tx) {
+pub fn put_day(s: &mut App, block: u64, day: Option<i32>, hour: Option<Option<u16>>, tx: &mut Tx) {
     let Some(note) = s.apps.tasks.all.iter().find(|t| t.data.id == block).map(|t| t.note) else { return };
     let Some(was) = tasks::plan_of(s, note, block) else { return };
-    if was.due(s.wall().day()) == day {
+    if was.due(s.wall().day()) == day && hour.is_none_or(|h| h == was.minute) {
         return;
     }
     s.replan(note, block, tx, |p| {
         p.day = day;
+        if let Some(h) = hour { p.minute = h }
         if day.is_none() { (p.minute, p.every) = (None, None) }
     });
     if tasks::plan_of(s, note, block) != Some(was) {
-        let words = match day {
-            Some(d) => match d - s.wall().day() {
-                0 => "Moved to today".into(),
-                1 => "Moved to tomorrow".into(),
-                _ => format!("Moved to {}", when::day_words(i64::from(d), i64::from(s.wall().day()))),
-            },
-            None => "It has no day now".into(),
+        let words = match (day, hour.flatten()) {
+            (Some(d), Some(m)) => format!("Moved to {}", when::date_words(when::Date { day: d.into(), minute: Some(m) }, when::today(s.offset))),
+            _ => moved(s, day),
         };
         s.say(words, Some(Undo::Task { note, block, plan: was }), tx);
+    }
+}
+
+/// The same for a card of a board.
+pub fn put_card_day(s: &mut App, id: u64, day: Option<i32>, tx: &mut Tx) {
+    let Some(h) = s.note(id) else { return };
+    if !s.may_edit(h) { return s.refuse() }
+    let date = day.map(|d| when::Date { day: i64::from(d), minute: h.date.and_then(|d| d.minute) });
+    if h.date == date { return }
+    let was = s.place(id, |h| h.date = date);
+    let words = moved(s, day);
+    s.say(words, was.map(|w| Undo::notes(vec![w])), tx);
+}
+
+fn moved(s: &App, day: Option<i32>) -> String {
+    match day {
+        Some(d) => match d - s.wall().day() {
+            0 => "Moved to today".into(),
+            1 => "Moved to tomorrow".into(),
+            _ => format!("Moved to {}", when::day_words(i64::from(d), i64::from(s.wall().day()))),
+        },
+        None => "It has no date now".into(),
     }
 }
 
@@ -129,7 +153,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     if days(s) {
         let today = s.wall().day();
         let name = |tile: &Tile| -> (String, String) {
-            let Tile::Day(Some(d)) = tile else { return ("No day".into(), String::new()) };
+            let Tile::Day(Some(d)) = tile else { return ("No date".into(), String::new()) };
             let day = i64::from(*d);
             let first = match d - today { 0 => "Today".into(), 1 => "Tomorrow".into(), _ => when::DAYS[when::weekday(day)][..3].to_owned() };
             let (_, m, n) = when::date(day);
@@ -156,7 +180,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let one = |(key, tile, name, depth): &(String, Tile, String, usize)| {
         let (pic, tint) = match tile {
             Tile::Place(Scope::Trash) => (&icons::TRASH, None),
-            Tile::Place(Scope::Folder(f)) => (&icons::FOLDER, s.folder(*f).and_then(|f| f.color.as_deref()).and_then(rune::hex)),
+            Tile::Place(Scope::Folder(f)) => (s.folder_icon(*f), s.folder(*f).and_then(|f| f.color.as_deref()).and_then(rune::hex)),
             _ => (&icons::INBOX, None),
         };
         let tile = mark(row().key(key.clone()).w_full().h(TILE - 6.0).px(12.0).gap(11.0).items_center().radius(9.0).label(name.clone()), tile)

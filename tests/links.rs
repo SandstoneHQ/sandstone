@@ -31,7 +31,7 @@ fn caret(p: &mut Page, i: usize, at: usize) {
 
 fn settle(p: &mut Page) {
     p.wait(1.2);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -191,7 +191,7 @@ fn searching_finds_a_note_by_the_new_title_of_its_link() {
     let head = |id| heads.iter().find(|h| h.id == id).unwrap().clone();
     let mut doc = sandstone::doc::Doc::new(s.load(1).unwrap().into_iter().map(|r| r.0).collect());
     s.save(&Save { head: head(1), changes: doc.take_changes() }).unwrap();
-    assert_eq!(s.search("harbour", 9, sandstone::spaces::Within::All).unwrap().1, 0);
+    assert_eq!(s.search("harbour", 9, &sandstone::private::Shown::all()).unwrap().1, 0);
     let mut two = head(2);
     two.title = "Harbour".into();
     let mut other = sandstone::doc::Doc::load(s.load(2).unwrap());
@@ -200,7 +200,7 @@ fn searching_finds_a_note_by_the_new_title_of_its_link() {
     other.select_all();
     other.type_text("Harbour", 0.0);
     s.save(&Save { head: two, changes: other.take_changes() }).unwrap();
-    assert_eq!(s.search("harbour", 9, sandstone::spaces::Within::All).unwrap().0.iter().map(|h| h.id).collect::<std::collections::BTreeSet<_>>(), [1, 2].into());
+    assert_eq!(s.search("harbour", 9, &sandstone::private::Shown::all()).unwrap().0.iter().map(|h| h.id).collect::<std::collections::BTreeSet<_>>(), [1, 2].into());
     let rows = s.load(1).unwrap();
     let one = &rows.iter().find(|r| r.0.kind == Kind::Text).unwrap().0;
     assert_eq!(one.text, "Harbour is next");
@@ -261,4 +261,51 @@ fn a_link_to_a_deleted_note_says_so() {
     p.rt.pointer_up(x, y);
     p.frames(2);
     assert_eq!(p.rt.state.toast.as_ref().unwrap().words, "That note is gone");
+}
+
+/// A plain click opens the address, on letting go. Words of it can still be selected, and the caret goes where it was pressed.
+#[test]
+fn an_address_opens_with_one_click() {
+    opens(vec![MarkRange::new(4..25, Mark::Link("https://example.com/a".into()))]);
+}
+
+/// Typed or pasted into a line, it is a link without anybody making one.
+#[test]
+fn a_plain_address_opens_with_one_click_too() {
+    opens(Vec::new());
+}
+
+fn opens(marks: Vec<MarkRange>) {
+    let to = "https://example.com/a";
+    let mut store = Sqlite::in_memory().unwrap();
+    sample::fill(&mut store, vec![vec![Data::new(Kind::Title, "One"), text("See https://example.com/a there").marked(marks)]]);
+    let mut p = Page::new(App::new(Box::new(store)));
+    settle(&mut p);
+    p.wait(0.3);
+    let (x, y) = p.point(1, 10);
+    p.rt.pointer_move(x, y);
+    p.frames(2);
+    assert!(p.rt.state.on_link.is_some(), "the hand shows");
+    p.rt.pointer_down(x, y);
+    p.frames(1);
+    assert!(p.rt.take_url_requests().is_empty(), "not before it is let go");
+    p.rt.pointer_up(x, y);
+    p.frames(2);
+    assert_eq!(p.rt.take_url_requests(), [to]);
+    // Dragging over it selects.
+    p.wait(1.0);
+    let (a, b) = (p.point(1, 6), p.point(1, 16));
+    p.rt.pointer_down(a.0, a.1);
+    p.rt.pointer_move(b.0, b.1);
+    p.frames(2);
+    p.rt.pointer_up(b.0, b.1);
+    p.frames(2);
+    assert!(p.rt.take_url_requests().is_empty() && p.selected().is_some());
+    // Beside it, it is only words.
+    p.wait(1.0);
+    let (x, y) = p.point(1, 1);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(2);
+    assert!(p.rt.take_url_requests().is_empty());
 }

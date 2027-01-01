@@ -159,7 +159,7 @@ pub enum Is {
     /// Things at places of their own, on a sheet of this size that grows or shrinks to the room there is.
     Layer([f32; 2]),
     /// A page without edges, where things are moved by hand and joined by arrows. With `joins`, people can join them.
-    Stage { joins: bool, pen: bool, chosen: Vec<String>, canvas: String, link: String },
+    Stage { joins: bool, pen: bool, pictures: bool, chosen: Vec<String>, canvas: String, link: String },
     /// Columns with cards. What else is in it lies above them. Cards of notes in another folder than this one say where they are.
     Board { folder: Option<u64> },
     /// One column. Its key is what the plugin hears when a card is dropped on it, and a press on New is its press.
@@ -168,8 +168,12 @@ pub enum Is {
     Card(u64),
     /// A checkbox of a note, `level` steps in. `from` says which note it is of.
     Task { id: u64, level: u8, from: bool },
+    /// A card of a board in a line, among tasks. `from` says which folder it is of.
+    Todo { note: u64, from: bool },
     /// The name of a note over its tasks, with its folder.
     Name(u64),
+    /// The name of a folder with its colour, over what is in it.
+    Place(crate::spaces::Id, Option<u64>),
     /// Things under each other of which only those are made that can be seen. The plugin's own are in there too, and not among `kids`.
     List(std::sync::Arc<Rows>),
     /// The face of somebody a space is shared with.
@@ -188,6 +192,8 @@ pub enum Is {
     Icon(String),
     /// The first picture of a note, by the id of the note.
     Cover(String),
+    /// A picture on a canvas, by the id of its file.
+    Picture(u64),
     /// The logo or the sign of something, as Canvas has them.
     Sign(String),
     Line { points: Vec<[f32; 2]>, thick: f32, dash: bool },
@@ -203,20 +209,23 @@ pub enum Is {
     /// Where somebody writes. What is in it is kept by whoever shows it.
     Field { value: String, hint: String, icon: String },
     Check(bool),
-    /// The month that this day is in. In it are the `Dates` and what stands beside it. Notes made on its days go in this folder.
-    Month { day: i32, folder: Option<u64> },
+    /// The month that this day is in, or its week. In it are the `Dates` and what stands beside it. Notes made on its days go in this folder.
+    Month { day: i32, folder: Option<u64>, week: bool },
     /// What is on which day. The plugin's own are among `kids`.
     Dates(std::sync::Arc<Vec<(i32, Mark)>>),
     /// Something of the plugin's own on a day.
     Entry { day: i32, words: String },
     /// The next things, of the month it is in or of the dates in it.
     Coming,
+    /// Tasks without a date, of this folder or of all.
+    Undated(Option<u64>),
     /// The calendars somebody connected, and how to have more.
     Calendars,
     /// A box to show or hide something: a folder or an Inbox, or what the words say.
     Pick { words: String, on: bool, place: Option<(crate::spaces::Id, Option<u64>)> },
     /// Notes as rows with a column for each thing they have. A press on the head of a column is the press of this piece.
-    Notes { which: Which, by: Option<By>, down: bool },
+    /// Only those with this tag, unless it is empty.
+    Notes { which: Which, by: Option<By>, down: bool, tag: String },
     /// People by their names, with how to reach them. What is written in the field with the key `find` finds some of them, and what is in
     /// it stands beside how many there are.
     People { which: Which, find: String },
@@ -293,6 +302,7 @@ pub struct Rows {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row {
     Task { id: u64, level: u8, from: bool },
+    Todo { note: u64, from: bool },
     /// The name of a note, with so much room above it.
     Name(u64, f32),
     /// Which of the plugin's own it is.
@@ -364,6 +374,8 @@ pub struct Piece {
     pub scroll: bool,
     /// Of a tool: it is on, or the one that was chosen.
     pub picked: bool,
+    /// A press on it closes the menu it is in.
+    pub closes: bool,
     /// Said aloud as the name of a part of the page.
     pub head: bool,
     /// A field that is empty again as soon as somebody pressed Return.
@@ -377,7 +389,10 @@ pub struct Piece {
     /// On a stage: it can be moved by hand.
     pub moves: bool,
     /// On a stage: it can be made larger and smaller at its corner.
-    pub sizes: bool,
+    /// It can be made larger and smaller, and this is the least.
+    pub sizes: Option<[f32; 2]>,
+    /// It is always as wide for its height as it was.
+    pub keeps: bool,
     /// On a stage: it lies under everything, arrows don't go around it, and what is in it moves with it.
     pub behind: bool,
     pub kids: Vec<Piece>,
@@ -424,9 +439,9 @@ impl Piece {
 }
 
 /// The icons that a drawing can name.
-static ICONS: [&rune::Icon; 101] = {
+static ICONS: [&rune::Icon; 102] = {
     use crate::icons::*;
-    [&H2, &H3, &TASKS, &LIST, &OLIST, &QUOTE, &CODE, &HR, &LINK, &HEAD, &PLUS, &MINUS, &SEARCH, &NEW, &INBOX, &NOTES, &FOLDER, &NEWF, &PEN, &TRASH, &BACK, &PIN, &UNPIN, &COPY, &MORE, &PANEL, &CHEV, &CHECK, &UNDO, &TAG, &CLOCK, &PLUG, &SHAPES, &AREA, &ARROWTO, &SUN, &MOON, &UPLOAD, &STOP, &SHIELD, &EYE, &SWAP, &DASH, &NET, &FILES, &LAYERS, &PHONE, &MAIL, &USER, &PEOPLE, &INVITE, &LEFT, &FILTER, &PALETTE, &KANBAN, &CALENDAR, &TABLE, &CANVAS, &APPS, &SHARE, &X, &PIC, &GLOBE, &UPDOWN, &DOWN, &RIGHT, &HAND, &STICKY, &QUICK, &COMMENT, &MENU, &FIT, &KEYS, &RENEW, &ROW_ABOVE, &ROW_BELOW, &COL_BEFORE, &COL_AFTER, &UP, &FILE, &GRIP, &BELL, &REDO, &DEEPER, &SHALLOWER, &RAISE, &LOWER, &KEY, &SERVER, &TIME, &PLACE, &DOWNLOAD, &OUTSIDE, &LESS, &SOUND, &PLAY, &PAUSE, &SECTION, &FLAG, &CHART, &NOTICE]
+    [&PIC, &H2, &H3, &TASKS, &LIST, &OLIST, &QUOTE, &CODE, &HR, &LINK, &HEAD, &PLUS, &MINUS, &SEARCH, &NEW, &INBOX, &NOTES, &FOLDER, &NEWF, &PEN, &TRASH, &BACK, &PIN, &UNPIN, &COPY, &MORE, &PANEL, &CHEV, &CHECK, &UNDO, &TAG, &CLOCK, &PLUG, &SHAPES, &AREA, &ARROWTO, &SUN, &MOON, &UPLOAD, &STOP, &SHIELD, &EYE, &SWAP, &DASH, &NET, &FILES, &LAYERS, &PHONE, &MAIL, &USER, &PEOPLE, &INVITE, &LEFT, &FILTER, &PALETTE, &KANBAN, &CALENDAR, &TABLE, &CANVAS, &APPS, &SHARE, &X, &PIC, &GLOBE, &UPDOWN, &DOWN, &RIGHT, &HAND, &STICKY, &QUICK, &COMMENT, &MENU, &FIT, &KEYS, &RENEW, &ROW_ABOVE, &ROW_BELOW, &COL_BEFORE, &COL_AFTER, &UP, &FILE, &GRIP, &BELL, &REDO, &DEEPER, &SHALLOWER, &RAISE, &LOWER, &KEY, &SERVER, &TIME, &PLACE, &DOWNLOAD, &OUTSIDE, &LESS, &SOUND, &PLAY, &PAUSE, &SECTION, &FLAG, &CHART, &NOTICE]
 };
 
 pub fn icon(name: &str) -> Option<&'static rune::Icon> {

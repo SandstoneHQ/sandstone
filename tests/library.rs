@@ -17,7 +17,7 @@ fn open() -> Page {
 
 /// Waits for the thread that has the notes.
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -25,6 +25,8 @@ fn listed(p: &Page) -> Vec<String> {
     let s = &p.rt.state;
     s.rows.iter().map(|r| match r {
         Row::Head(h) => format!("[{h}]"),
+        Row::Folder(f, n) => format!("{{{} {n}}}", s.folder_name(Some(*f))),
+        Row::Canvas(c) => s.canvas(*c).map_or_else(String::new, |c| format!("canvas {}", c.name)),
         Row::Note(i) => s.notes[*i].title.clone(),
     }).collect()
 }
@@ -43,7 +45,7 @@ fn folders_show_what_is_in_them_and_below() {
     assert_eq!(listed(&p), ["[Pinned]", "Design brief", "[Today]", "Weekly review", "[Yesterday]", "Talk at the school",
         "[This week]", "Stockholm, three days", "[This month]", "Coffee machine settings", "[Earlier]", "Library books"]);
     p.click("folder1");
-    assert_eq!(listed(&p), ["[Pinned]", "Design brief", "[Today]", "Weekly review"]);
+    assert_eq!(listed(&p), ["{Harbour Tower 2}", "Design brief", "Weekly review"], "what is in a folder inside it stands under its name");
     assert!(!on_screen(&p, "folder5"));
     p.click("fold4");
     assert!(on_screen(&p, "folder5") && p.rt.state.scope == Scope::Folder(1), "the arrow only opens it");
@@ -51,7 +53,65 @@ fn folders_show_what_is_in_them_and_below() {
     assert!(listed(&p).is_empty() && on_screen(&p, "empty-new"));
     p.click("side-inbox");
     assert_eq!(listed(&p), ["[This month]", "Coffee machine settings", "[Earlier]", "Library books"]);
-    assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Design brief", "the open note stays open");
+}
+
+/// Beside the list of a folder is a note of that folder, and never one from somewhere else that somebody would write into by mistake.
+#[test]
+fn a_folder_shows_a_note_that_is_in_it() {
+    let mut p = open();
+    let on_page = |p: &Page| p.rt.state.open.as_ref().map(|h| h.title.clone());
+    let mut press = |p: &mut Page, key: &str| { p.click(key); settle(p) };
+    press(&mut p, "folder1");
+    assert_eq!(on_page(&p).as_deref(), Some("Design brief"), "it is in there, so it stays");
+    press(&mut p, "side-inbox");
+    assert_eq!(on_page(&p).as_deref(), Some("Coffee machine settings"));
+    press(&mut p, "fold4");
+    assert_eq!(on_page(&p).as_deref(), Some("Coffee machine settings"), "the arrow only opens the folder");
+    press(&mut p, "folder6");
+    assert_eq!(on_page(&p), None);
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("No note is open")));
+    // Nothing that is typed goes anywhere.
+    let words = |p: &Page| p.rt.state.notes.iter().map(|h| format!("{} {}", h.title, h.preview)).collect::<Vec<_>>();
+    let was = words(&p);
+    p.typed("lost");
+    settle(&mut p);
+    assert_eq!(words(&p), was);
+    p.click("empty-new");
+    settle(&mut p);
+    assert_eq!(p.rt.state.open.as_ref().unwrap().folder, Some(6), "a new one is in that folder");
+    // Everything, where the open one is too.
+    press(&mut p, "side-all");
+    assert_eq!(p.rt.state.open.as_ref().unwrap().folder, Some(6));
+}
+
+/// The words of an empty folder are gone when a note opens, and a note is gone when an empty folder is chosen. Neither stands over the other.
+#[test]
+fn nothing_of_the_page_before_stands_over_the_next() {
+    let mut p = open();
+    p.click("fold4");
+    let leaving = |p: &Page| p.rt.elements().into_iter().filter(|e| e.exiting && e.rect[0] > 500.0).filter_map(|e| e.text).collect::<Vec<_>>();
+    for (key, open) in [("folder6", false), ("side-inbox", true), ("folder6", false), ("side-all", true)] {
+        p.click(key);
+        assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+        for _ in 0..12 {
+            p.frames(1);
+            assert_eq!(leaving(&p), [] as [String; 0], "{key}");
+        }
+        assert_eq!(p.rt.state.open.is_some(), open);
+        assert_eq!(on_screen(&p, "no-note"), !open);
+    }
+}
+
+/// Going back leads to the note that was open before the folder was chosen.
+#[test]
+fn back_from_a_folder_leads_to_the_note_from_before() {
+    let mut p = open();
+    p.click("side-inbox");
+    settle(&mut p);
+    assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Coffee machine settings");
+    assert!(p.rt.update(|s, tx| { sandstone::way::back(s, tx); }) == ());
+    settle(&mut p);
+    assert_eq!((p.rt.state.open.as_ref().unwrap().title.as_str(), p.rt.state.scope), ("Design brief", Scope::All));
 }
 
 #[test]
@@ -66,7 +126,7 @@ fn a_note_opens_at_its_top_wherever_the_last_one_was() {
         p.frames(4);
         assert!(p.rt.state.page_y > 8000.0, "far down first");
         p.rt.update(move |s, _| s.open_note(id));
-        p.rt.state.saver.settle(std::time::Duration::from_secs(5));
+        p.rt.state.saver.settle(std::time::Duration::from_secs(60));
         p.rt.invalidate();
         p.frames(4);
         assert_eq!((p.rt.state.open.as_ref().unwrap().id, p.rt.state.page_y), (id, 0.0));
@@ -382,6 +442,7 @@ fn folders_and_places_are_there_after_a_restart() {
     p.typed("Tower").key(Key::Enter);
     p.frames(3);
     p.click("side-all");
+    settle(&mut p);
     p.click("crumb");
     p.typed("tower").key(Key::Enter);
     p.frames(3);

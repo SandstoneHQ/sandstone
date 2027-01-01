@@ -24,12 +24,18 @@ pub fn note_in(path: &str) -> Option<u64> {
     parts.find_map(|p| u64::from_str_radix(p.strip_prefix('n')?, 16).ok())
 }
 
+/// The folder in the sidebar whose row has the keyboard.
+pub fn folder_in(path: &str) -> Option<u64> {
+    path.split('/').skip_while(|p| *p != "side").find_map(|p| u64::from_str_radix(p.strip_prefix("folder")?, 16).ok())
+}
+
 /// The row of the sidebar that is chosen.
-fn side_row(s: &App) -> String {
+pub fn side_row(s: &App) -> String {
     match s.apps.page {
         Page::Apps => return "all-apps".into(),
         Page::Agents => return "agents".into(),
         Page::Projects => return "side-projects".into(),
+        Page::Today => return "side-today".into(),
         Page::One(id) => return format!("side-{}", id.info().key),
         Page::Plug(n) => return format!("side-plug{n:x}"),
         Page::Notes | Page::Project(_) => {}
@@ -64,6 +70,10 @@ pub fn go(s: &mut App, way: Way, tx: &mut Tx) -> bool {
     }
     let side = tx.focus_within("side");
     let list = tx.focus_within("list");
+    if s.peek.is_some() {
+        near(Some("peek"), way, tx);
+        return true;
+    }
     if let Some(went) = crate::plug::stage::walk(s, way, tx) {
         if !went && way == Way::Left && s.side_shown.get() {
             let row = side_row(s);
@@ -118,6 +128,10 @@ pub fn end(s: &mut App, last: bool, tx: &mut Tx) -> bool {
     }
     if s.aside() {
         return false;
+    }
+    if s.peek.is_some() {
+        if last { tx.scroll_to_bottom("page") } else { tx.scroll_to_y("page", 0.0) }
+        return true;
     }
     let side = tx.focus_within("side");
     if !side && !s.in_notes() {
@@ -385,7 +399,7 @@ pub fn next_view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
     let one = |(a, k): &(&'static actions::Action, String)| {
         let run = a.run;
         let name = a.name.strip_prefix("Go to ").unwrap_or(a.name);
-        row().key(format!("next-{}", a.id)).h(32.0).pl(8.0).pr(if wide.is_some() { 2.0 } else { 12.0 }).gap(10.0).items_center().radius(8.0).hover_fill(t.wash)
+        row().key(format!("next-{}", a.id)).h(32.0).pl(8.0).pr(if wide.is_some() { 2.0 } else { 12.0 }).gap(if wide.is_some() { 5.0 } else { 10.0 }).items_center().radius(8.0).hover_fill(t.wash)
             .role("button").label(name).preserve_focus_on_press(true)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 s.seq = None;

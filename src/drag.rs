@@ -21,6 +21,7 @@ use crate::theme::{self, Theme};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
     Note(u64),
+    Canvas(u64),
     /// The block whose handle it is.
     Block(u64),
     Folder(u64),
@@ -35,10 +36,15 @@ pub enum What {
 #[derive(Clone, Debug)]
 pub struct Hand {
     pub what: What,
+    /// Of an event in a month: the day on which that time of it begins, and the one it was taken from.
+    pub time: Option<(i64, i64)>,
     pub words: String,
     pub at: [f32; 2],
     /// How far right of where it began.
     pub dx: f32,
+    /// Where that was, and how far under its upper edge it was taken, as soon as that is known.
+    pub from: [f32; 2],
+    pub grab: Option<f32>,
     /// It was let go, and lands as soon as the place under it is known.
     pub down: bool,
     /// A finger holds it and hasn't moved yet. Letting go now opens its menu.
@@ -63,11 +69,14 @@ const TURN: f64 = 0.8;
 const FAR: f32 = 5.0;
 
 /// Makes `e` something that can be dragged. `words` are shown at the pointer.
-pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'static) -> El {
+pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'static) -> El { source_at(t, e, what, None, words) }
+
+/// The same for something in a month: the day on which it begins, and the one it was taken from.
+pub fn source_at(t: Theme, e: El, what: What, time: Option<(i64, i64)>, words: impl Fn(&App) -> String + 'static) -> El {
     let words = std::rc::Rc::new(words);
     let name = words.clone();
     // A finger that moves is scrolling, so it rests on something first to take it.
-    let e = e.long_press_delay(HOLD).on_long_press_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| held(s, d, what, &*name, tx));
+    let e = e.long_press_delay(HOLD).on_long_press_drag(move |s: &mut App, d: &mut Drag, tx: &mut Tx| held(s, d, what, time, &*name, tx));
     if t.phone {
         return e;
     }
@@ -84,7 +93,7 @@ pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'sta
             Phase::Move => match &mut s.hand {
                 Some(h) => (h.at, h.dx) = (at, d.dx),
                 None if d.dx.hypot(d.dy) < FAR => return tx.live_only(),
-                None => s.hand = Some(Hand { what, words: words(s), at, dx: d.dx, down: false, still: false, finger: None, rolled: 0.0, turned: 0.0 }),
+                None => s.hand = Some(Hand { what, time, words: words(s), at, dx: d.dx, from: [at[0] - d.dx, at[1] - d.dy], grab: None, down: false, still: false, finger: None, rolled: 0.0, turned: 0.0 }),
             },
             Phase::Down => return tx.live_only(),
         }
@@ -93,12 +102,12 @@ pub fn source(t: Theme, e: El, what: What, words: impl Fn(&App) -> String + 'sta
 }
 
 /// The same with a finger that rested on it.
-fn held(s: &mut App, d: &mut Drag, what: What, words: &dyn Fn(&App) -> String, tx: &mut Tx) {
+fn held(s: &mut App, d: &mut Drag, what: What, time: Option<(i64, i64)>, words: &dyn Fn(&App) -> String, tx: &mut Tx) {
     let at = d.window_point();
     match d.phase {
         Phase::Down => {
             tx.haptic(Haptic::Impact(ImpactStrength::Medium));
-            s.hand = Some(Hand { what, words: words(s), at, dx: 0.0, down: false, still: true, finger: Some(at), rolled: 0.0, turned: 0.0 });
+            s.hand = Some(Hand { what, time, words: words(s), at, dx: 0.0, from: at, grab: None, down: false, still: true, finger: Some(at), rolled: 0.0, turned: 0.0 });
         }
         Phase::Move => {
             let Some(h) = &mut s.hand else { return tx.live_only() };
@@ -124,6 +133,7 @@ fn menu(s: &mut App, what: What, at: At, tx: &mut Tx) {
     match what {
         What::Note(id) if s.with_list() && !(s.phone.get() && s.trail.here() == Stop::Home) => picks::note_menu(s, id, at, tx),
         What::Note(id) => popup::open(s, Menu::Note { id, at }, tx),
+        What::Canvas(id) => popup::open(s, Menu::Canvas { id, at }, tx),
         What::Folder(id) => picks::menu(s, id, at, tx),
         What::Section(id) => popup::open(s, Menu::Section { id, at }, tx),
         What::Block(id) => if let Some(note) = s.open.as_ref().map(|h| h.id).filter(|_| s.doc.plan(id).is_some() && !s.reads()) { planned::open(s, note, id, at, tx) },
@@ -136,6 +146,7 @@ fn menu(s: &mut App, what: What, at: At, tx: &mut Tx) {
 fn page(s: &App, h: &Hand) -> &'static str {
     if tray::wanted(s) && s.phone.get() { return tray::KEY }
     if s.phone.get() {
+        if s.peek.is_some() { return "page" }
         return match s.trail.here() { Stop::Home => "home", Stop::App(_) => crate::apps::SCROLL, Stop::Note(_) => "page", Stop::List(_) => "list-scroll" };
     }
     match h.what {
@@ -231,9 +242,10 @@ pub fn look(s: &mut App, tx: &mut Tx) {
             inset::aim(s, id, x, y, all);
             landed(s, [x, y], tx);
         }),
-        What::Note(_) => tx.elements_at_in("side", x, y, move |s: &mut App, hit, tx| {
+        What::Note(_) | What::Canvas(_) => tx.elements_at_in("side", x, y, move |s: &mut App, hit, tx| {
             s.apps.drop = None;
-            let to = hit.iter().find_map(|p| scope(s, p.key.as_deref()?)).filter(|to| *to != Scope::Trash || s.scope != Scope::Trash);
+            let drawn = matches!(s.hand, Some(Hand { what: What::Canvas(_), .. }));
+            let to = hit.iter().find_map(|p| scope(s, p.key.as_deref()?)).filter(|to| if drawn { matches!(to, Scope::Folder(_)) } else { *to != Scope::Trash || s.scope != Scope::Trash });
             s.drop_on = to;
             s.drop_space = if to.is_some() { None } else { hit.iter().find_map(|p| space(s, p.key.as_deref()?)) };
             shelf::linger(s, tx);
@@ -260,7 +272,7 @@ fn space(s: &App, key: &str) -> Option<crate::spaces::Id> {
 /// Puts it down, if it was let go at `at`. What was found for a point before that may only come now, when the pointer is
 /// somewhere else already, and doesn't count.
 pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
-    let Some(Hand { what, down: true, at: now, .. }) = s.hand else { return };
+    let Some(Hand { what, time, down: true, at: now, .. }) = s.hand else { return };
     if at != now {
         return;
     }
@@ -269,15 +281,26 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         What::Block(_) => carry::dropped(s, tx),
         What::Folder(id) => shelf::dropped(s, id, tx),
         What::Task(id) => match (s.apps.drop.take(), s.drop_day) {
-            (Some(Drop::Day(d)), _) => tray::put_day(s, id, i32::try_from(d).ok(), tx),
-            (_, Some(day)) => tray::put_day(s, id, day, tx),
+            (Some(Drop::Day(d)), _) => tray::put_day(s, id, i32::try_from(d).ok(), None, tx),
+            (Some(Drop::Hour(d, m)), _) => tray::put_day(s, id, i32::try_from(d).ok(), Some(m), tx),
+            (_, Some(day)) => tray::put_day(s, id, day, None, tx),
             _ => {}
         },
         What::Plug(n) => crate::plug::view::dropped(s, n, tx),
+        What::Canvas(id) => match (to, s.drop_space) {
+            (Some(Scope::Folder(f)), _) => {
+                let space = s.folder(f).and_then(|f| f.space);
+                s.move_canvas_to(id, space, Some(f), tx);
+            }
+            (_, Some(space)) => s.move_canvas_to(id, space, None, tx),
+            _ => {}
+        },
         What::Section(id) => if let Some(g) = s.gap { s.move_section(id, g.after) },
+        What::Note(id) if s.drop_day.is_some() => if let Some(day) = s.drop_day { tray::put_card_day(s, id, day, tx) },
         What::Note(id) if s.apps.drop.is_some() => match s.apps.drop.take() {
             Some(Drop::Lane(i, before)) => lanes::put(s, s.apps.over, id, i, before, tx),
-            Some(Drop::Day(d)) => calendar::dropped(s, id, d, tx),
+            Some(Drop::Day(d)) => crate::event::dropped(s, id, time, d, None, At::Point(at), tx),
+            Some(Drop::Hour(d, m)) => crate::event::dropped(s, id, time, d, Some(m), At::Point(at), tx),
             None => {}
         },
         What::Note(id) if s.picks.has_note(id) => match to {
@@ -295,7 +318,10 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
         What::Note(id) => match to {
             Some(Scope::Inbox) => s.move_note(id, None, tx),
             Some(Scope::Folder(f)) => s.move_note(id, Some(f), tx),
-            Some(Scope::Trash) => s.trash(id, tx),
+            Some(Scope::Trash) => {
+                if let Some((start, _)) = time { s.time = Some((id, start)) }
+                crate::event::trash(s, id, At::Point(at), tx);
+            }
             _ => if let Some(space) = s.drop_space { s.move_note_to(id, space, None, tx) }
         },
     }
@@ -303,7 +329,8 @@ pub fn landed(s: &mut App, at: [f32; 2], tx: &mut Tx) {
 }
 
 pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
-    let h = s.hand.as_ref()?;
+    // Over the hours of a week it is drawn where it would go.
+    let h = s.hand.as_ref().filter(|_| !matches!(s.apps.drop, Some(Drop::Hour(_, Some(_)))))?;
     let [x, y] = h.at;
     // Above a finger, which would cover it.
     let (x, y) = if t.phone { ((x - 60.0).clamp(12.0 + t.room.left, (win.0 - 252.0 - t.room.right).max(12.0 + t.room.left)), (y - 62.0).max(s.room.get().top + 8.0)) } else { ((x + 14.0).min((win.0 - 252.0).max(0.0)), y + 12.0) };

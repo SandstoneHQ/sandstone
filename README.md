@@ -42,18 +42,18 @@ Every folder is already a board. Drag a card and the note goes with it.
 
 ### Bye ~~Miro~~ ~~Excalidraw~~
 
-117 shapes, 70 logos, arrows that find their own way. Too lazy to draw? Same. Type it as text, or let your agent draw it.
+2,700 shapes, icons and logos, arrows that find their own way. Too lazy to draw? Same. Type it as text, or let your agent draw it.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/canvas-dark.webp">
-  <img src="docs/pictures/canvas-light.webp" width="100%" alt="A canvas of a system with logos, areas and arrows, and a list of 117 shapes and logos to pick from">
+  <img src="docs/pictures/canvas-light.webp" width="100%" alt="A canvas of a system with logos, areas and arrows, and a list of shapes, icons and logos to pick from">
 </picture>
 </p>
 
 ### Bye ~~Google Calendar~~
 
-Put a date on a note and it’s on the calendar. Your Google and Outlook dates show up right beside it.
+Put a date on a note and it’s on the calendar. See the month, or plan the week by the hour. Your Google and Outlook dates show up right beside it. And Today puts what’s late, what’s on and what’s left to do on one page.
 
 <p>
 <picture>
@@ -102,11 +102,21 @@ Write a few lines, get a dashboard. Live from any web API or MCP server. Your ke
 
 ## Build the app we forgot
 
-Kanban, Calendar, Tasks, Table, Canvas and People are all made with the plugin kit, and you get the exact same one. Plugins run in a sealed box and only do what you allow. [Make your own](kit/GUIDE.md), or throw that page at your agent and go get coffee.
+Board, Calendar, Tasks, Table, Canvas and People are all made with the plugin kit, and you get the exact same one. Plugins run in a sealed box and only do what you allow. [Make your own](kit/GUIDE.md), or throw that page at your agent and go get coffee.
 
 ## Move in, burn the boat
 
 Bring everything from **Notion, Evernote, Obsidian, Apple Notes or Markdown** in one go. Folders, tags, pictures, boards, all of it. Hate it here? Export it all as Markdown and leave. We won’t even send a sad email.
+
+## We can’t read your notes
+
+Turn on sync and your notes get locked on your computer before they leave it. Our server holds a scrambled copy and no keys. If somebody broke in, that’s all they’d find.
+
+Lost your laptop? Get back in with your other device, your recovery key or a person you trust. [What our server does see](https://usesandstone.com/data) is on one page.
+
+## Bring your whole team
+
+One bill, $5 for each person, and guests are free. Say who can read, comment or edit. Put the salaries in a private folder, and nobody else even sees it’s there. Work and private live in one app, and your company never sees the private part.
 
 ## Go on, compare us
 
@@ -116,7 +126,7 @@ Bring everything from **Notion, Evernote, Obsidian, Apple Notes or Markdown** in
 | **With sync, by the month** | **$5**, on Mac and Linux | $12 | $14.99 | $5 |
 | **With the internet off** | All of it works | Pages you downloaded before | Works on a computer | All of it works |
 | **Boards** | Yes | Yes | We found none | Yes |
-| **Whiteboard** | 117 shapes, and text that turns into a drawing | We found none | We found none | Cards and arrows |
+| **Whiteboard** | 2,700 shapes, icons and logos, and text that turns into a drawing | We found none | We found none | Cards and arrows |
 | **AI over MCP** | Off, read, ask or change, for each folder | Sees all that you can | For each notebook, on paid plans | We found none, but it has its own connectors |
 
 Prices for one person, billed monthly, as listed on 26 December 2026.

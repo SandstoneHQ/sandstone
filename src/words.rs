@@ -21,6 +21,30 @@ pub fn fold(s: &str) -> String {
     s.chars().map(plain).collect()
 }
 
+/// Letters that people without them on their keyboard write as two: Djordje for Đorđe, Strasse for Straße. With what each is in the index.
+const PAIRS: [(char, &str, &str); 3] = [('đ', "dj", "d"), ('ß', "ss", "ß"), ('æ', "ae", "æ")];
+
+fn pair(c: char) -> Option<&'static str> {
+    if c.is_ascii() { return None }
+    let c = match c { 'Đ' => 'đ', 'ẞ' => 'ß', 'Æ' => 'æ', c => c };
+    PAIRS.iter().find(|p| p.0 == c).map(|p| p.1)
+}
+
+/// How else a word to look for can be in the index, when it has two letters that can be one.
+pub fn others(term: &str) -> Vec<String> {
+    let mut out = vec![term.to_owned()];
+    for (_, two, one) in PAIRS {
+        out.extend(out.iter().filter(|t| t.contains(two)).map(|t| t.replace(two, one)).collect::<Vec<_>>());
+    }
+    out.remove(0);
+    out
+}
+
+/// Whether `want`, already folded, is in `text`.
+pub fn has(text: &str, want: &str) -> bool {
+    want.is_empty() || !inside(text, want).is_empty()
+}
+
 /// The words to look for.
 pub fn terms(query: &str) -> Vec<String> {
     fold(query).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
@@ -51,7 +75,7 @@ pub fn inside(text: &str, want: &str) -> Vec<Range<usize>> {
     let Some(first) = want.chars().next() else { return out };
     let mut from = 0;
     for (at, c) in text.char_indices() {
-        if at >= from && plain(c) == first && let Some(n) = starts(&text[at..], want) {
+        if at >= from && (plain(c) == first || pair(c).is_some()) && let Some(n) = starts(&text[at..], want) {
             out.push(at..at + n);
             from = at + n;
         }
@@ -60,13 +84,12 @@ pub fn inside(text: &str, want: &str) -> Vec<Range<usize>> {
 }
 
 fn starts(text: &str, term: &str) -> Option<usize> {
-    let mut have = text.char_indices();
-    for want in term.chars() {
-        if have.next().map(|(_, c)| plain(c)) != Some(want) {
-            return None;
-        }
+    let mut want = term;
+    for (i, c) in text.char_indices() {
+        if want.is_empty() { return Some(i) }
+        want = pair(c).and_then(|two| want.strip_prefix(two)).or_else(|| want.strip_prefix(plain(c)))?;
     }
-    Some(have.next().map_or(text.len(), |(i, _)| i))
+    want.is_empty().then_some(text.len())
 }
 
 /// How well a title answers `terms`: more when it begins with one, less when a later word does.
@@ -105,6 +128,18 @@ mod tests {
         let s = "Žuta čaša i case";
         assert_eq!(find(s, &terms("cas")).into_iter().map(|r| &s[r]).collect::<Vec<_>>(), ["čaš", "cas"]);
         assert!(find("facade", &terms("cade")).is_empty(), "only from the start of a word");
+    }
+
+    #[test]
+    fn two_letters_for_one() {
+        let of = |s: &str, w: &str| find(s, &terms(w)).into_iter().map(|r| s[r].to_owned()).collect::<Vec<_>>();
+        for w in ["Djordje", "djo", "Đorđe", "dorde"] { assert_eq!(of("Za Đorđa i Đorđe", w).last().map(|x| x.chars().next()), Some(Some('Đ')), "{w}") }
+        assert_eq!((of("Lange Straße 4", "strasse"), of("ÆTHER", "aeth")), (vec!["Straße".to_owned()], vec!["ÆTH".to_owned()]));
+        assert!(of("Dorde", "djordje").is_empty() && of("Straße", "strasse 5").len() == 1);
+        assert_eq!(others("djordje"), ["dorde"]);
+        assert_eq!(others("note"), [""; 0]);
+        assert!(has("Milica Đurić", "djuric") && has("Milica Đurić", "duric") && has("x", "") && !has("Milica", "djuric"));
+        assert_eq!(inside("maßstab", "ss"), [2..4]);
     }
 
     #[test]

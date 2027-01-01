@@ -86,13 +86,18 @@ fn id(key: &str) -> Option<i64> {
 
 // Into the document.
 
+/// What this version knows of a note besides its lines, its tags and its people. A later one may write more, and that stays.
+pub const FACTS: [&str; 17] = ["created", "edited", "pinned", "trashed", "date", "status", "place", "card", "does", "phone", "mail", "update", "long", "every", "until", "skip", "remind"];
+/// The same for a thing on a canvas.
+const FIELDS: [&str; 16] = ["is", "x", "y", "w", "h", "key", "name", "sub", "words", "hue", "note", "line", "from", "to", "dash", "both"];
+
 /// Puts into `doc` what is in `now` and was not in `was`, which is what the document says.
 pub fn fold(doc: &LoroDoc, was: &Note, now: &Note) -> Res<()> {
     let facts = doc.get_map("facts");
     for (k, v) in now.facts.iter().filter(|(k, v)| was.facts.get(*k) != Some(v)) {
         facts.insert(k, value(v)).map_err(why)?;
     }
-    for k in was.facts.keys().filter(|k| !now.facts.contains_key(*k)) {
+    for k in was.facts.keys().filter(|k| !now.facts.contains_key(*k) && FACTS.contains(&k.as_str())) {
         facts.delete(k).map_err(why)?;
     }
     let tags = doc.get_map("tags");
@@ -156,7 +161,7 @@ pub fn fold_things(doc: &LoroDoc, was: &Things, now: &Things) -> Res<()> {
         for (k, v) in now.iter().filter(|(k, v)| old.get(*k) != Some(v)) {
             m.insert(&format!(".{k}"), v.as_str()).map_err(why)?;
         }
-        let gone: Vec<String> = m.keys().filter_map(|k| k.strip_prefix('.').map(str::to_owned)).filter(|k| !now.contains_key(k)).collect();
+        let gone: Vec<String> = m.keys().filter_map(|k| k.strip_prefix('.').map(str::to_owned)).filter(|k| !now.contains_key(k) && FIELDS.contains(&k.as_str())).collect();
         for k in gone {
             m.delete(&format!(".{k}")).map_err(why)?;
         }

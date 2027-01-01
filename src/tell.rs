@@ -116,7 +116,7 @@ fn send(s: &mut App, tx: &mut Tx) {
     let (wrong, field) = if words == 0 {
         ("Write a few words first".to_owned(), "tell-words")
     } else if words > LONGEST {
-        (format!("This is too long. {} letters are enough", crate::side::thousands(LONGEST)), "tell-words")
+        (format!("This is too long. The limit is {} characters", crate::side::thousands(LONGEST)), "tell-words")
     } else if !email.is_empty() && !looks_like_an_address(&email) {
         ("This isn\u{2019}t an email address".into(), "tell-email")
     } else if s.tell.waiting.len() >= MANY {
@@ -269,9 +269,9 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> El {
             let shown = pictures::image_by(s, p.key, 64.0, || move |_| Ok(png)).filter(|i| i.error().is_none());
             let thumb = el().size(64.0, 48.0).radius(7.0).clip_corners([7.0; 4]).fill(t.wash);
             let thumb = match shown { Some(i) => thumb.pixels_fit(i.pixels(), SurfaceFit::Fill), None => thumb };
-            row().w_full().gap(12.0).items_center().child(thumb.child(el().absolute(0.0, 0.0).size(64.0, 48.0).radius(7.0).border(1.0, t.ink.alpha(0.14))).role("img").label("The picture that goes along"))
-                .child(text("This picture goes along").font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap())
-                .child(crate::list::tool("tell-off", &icons::X, "Take the picture out", t).on_press(|s: &mut App, _: &mut Tx| s.tell.picture = None))
+            row().w_full().gap(12.0).items_center().child(thumb.child(el().absolute(0.0, 0.0).size(64.0, 48.0).radius(7.0).border(1.0, t.ink.alpha(0.14))).role("img").label("The picture you are sending"))
+                .child(text("This picture is sent too").font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap())
+                .child(crate::list::tool("tell-off", &icons::X, "Remove the picture", t).on_press(|s: &mut App, _: &mut Tx| s.tell.picture = None))
         }
         None => row().w_full().gap(12.0).items_center().child(ui::outline_with(t, "tell-picture", &icons::PIC, if me.reading { "One moment" } else { "Add a picture" }).opacity(if me.reading { 0.6 } else { 1.0 }).on_press(choose))
             .children((!t.phone).then(|| ui::small(t, "or paste one above").min_w(0.0).truncate())),
@@ -288,7 +288,7 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> El {
         .child(kind).child(words).child(picture).child(ui::boxed(t, None, me.email.focused, email))
         .children(bad.then(|| row().w_full().gap(8.0).items_center().role("alert").child(icon(&icons::STOP, 15.0).color(t.red)).child(text(me.wrong.clone().unwrap_or_default()).font(theme::UI).color(t.ink).grow(1.0).min_w(0.0).wrap())))
         .child(go)
-        .child(ui::small(t, format!("Sandstone {} on {SYSTEM_NAME} goes along. Your notes don\u{2019}t.", crate::update::VERSION)).w_full().wrap());
+        .child(ui::small(t, format!("We also get your app version ({}) and system ({SYSTEM_NAME}). Your notes are never sent.", crate::update::VERSION)).w_full().wrap());
     ui::window_around(t, win, 460.0, "Feedback", page)
 }
 

@@ -128,6 +128,74 @@ pub struct Drawn {
     pub cut: bool,
 }
 
+/// What somebody moved by hand. It is drawn there at once, before the plugin heard of it.
+#[derive(Clone)]
+enum Moved {
+    Card { at: At, what: String, lane: usize, before: Option<String> },
+    Day { what: pieces::Mark, was: i32, now: i32 },
+    New { what: pieces::Mark, day: i32 },
+    Own { at: At, what: String, day: i32 },
+}
+
+impl Moved {
+    fn draw(&self, at: At, d: &mut Drawn) {
+        use pieces::{Is, Mark};
+        fn has(p: &Piece, what: (i32, Mark)) -> bool {
+            matches!(&p.is, Is::Dates(all) if all.contains(&what)) || p.kids.iter().any(|k| has(k, what))
+        }
+        fn redate(p: &mut Piece, what: (i32, Mark), now: i32) {
+            if let Is::Dates(all) = &mut p.is && all.contains(&what) {
+                for x in Arc::make_mut(all).iter_mut().filter(|x| **x == what) { x.0 = now }
+            }
+            p.kids.iter_mut().for_each(|k| redate(k, what, now));
+        }
+        fn add(p: &mut Piece, new: (i32, Mark)) -> bool {
+            if let Is::Dates(all) = &mut p.is && all.first().is_some_and(|a| a.0 <= new.0) && all.last().is_some_and(|b| new.0 <= b.0) {
+                Arc::make_mut(all).push(new);
+                return true;
+            }
+            p.kids.iter_mut().any(|k| add(k, new))
+        }
+        fn own(p: &mut Piece, what: &str, day: i32) {
+            if let Is::Dates(all) = &mut p.is && let Some(i) = p.kids.iter().position(|k| k.drag == what) {
+                for x in Arc::make_mut(all).iter_mut().filter(|x| x.1 == Mark::Own(i)) { x.0 = day }
+            }
+            p.kids.iter_mut().for_each(|k| own(k, what, day));
+        }
+        match self {
+            Moved::Card { at: a, what, lane, before } => if *a == at { card(Arc::make_mut(&mut d.piece), what, *lane, before.as_deref()) },
+            Moved::Day { what, was, now } => if has(&d.piece, (*was, *what)) { redate(Arc::make_mut(&mut d.piece), (*was, *what), *now) },
+            Moved::New { what, day } => if !has(&d.piece, (*day, *what)) { add(Arc::make_mut(&mut d.piece), (*day, *what)); },
+            Moved::Own { at: a, what, day } => if *a == at { own(Arc::make_mut(&mut d.piece), what, *day) },
+        }
+    }
+}
+
+/// Puts a card into another column of the board in this, or elsewhere in its own.
+fn card(p: &mut Piece, what: &str, lane: usize, before: Option<&str>) {
+    use pieces::{Is, Slot};
+    fn find(p: &mut Piece) -> Option<&mut Piece> {
+        if matches!(p.is, Is::Board { .. }) { Some(p) } else { p.kids.iter_mut().find_map(find) }
+    }
+    let Some(b) = find(p) else { return };
+    let mut all: Vec<&mut Piece> = b.kids.iter_mut().filter(|k| matches!(k.is, Is::Lane { .. })).collect();
+    let is = |l: &Piece, c: &Slot, what: &str| match c { Slot::Note(n) => format!("{n:x}") == what, Slot::Own(i) => l.kids.get(*i).is_some_and(|k| k.drag == what) };
+    let Some((from, i)) = all.iter().enumerate().find_map(|(n, l)| if let Is::Lane { cards, .. } = &l.is { Some((n, cards.iter().position(|c| is(l, c, what))?)) } else { None }) else { return };
+    if lane >= all.len() { return }
+    let l = &mut *all[from];
+    let Is::Lane { cards, .. } = &mut l.is else { return };
+    let mut card = cards.remove(i);
+    if let Slot::Own(n) = card && from != lane {
+        // Another column has its own things.
+        let own = l.kids[n].clone();
+        all[lane].kids.push(own);
+        card = Slot::Own(all[lane].kids.len() - 1);
+    }
+    let l = &mut *all[lane];
+    let to = if let (Is::Lane { cards, .. }, Some(b)) = (&l.is, before) { cards.iter().position(|c| is(l, c, b)) } else { None };
+    if let Is::Lane { cards, .. } = &mut l.is { let to = to.unwrap_or(cards.len()); cards.insert(to, card) }
+}
+
 enum Job {
     /// Something happened. Then it is drawn again in these places.
     Tell(Value, Vec<(At, Value)>),
@@ -177,6 +245,8 @@ pub struct Plug {
     pub stop: Option<String>,
     run: Option<Run>,
     drawn: HashMap<At, Drawn>,
+    /// What was moved by hand, and how many jobs it had to do before that. What it draws in those doesn't know of it yet.
+    moved: Vec<(usize, Moved)>,
     asked: HashMap<At, Place>,
     pub fields: HashMap<(At, String), TextEdit>,
     /// Where people look on its stages, and what they have in their hand.
@@ -199,6 +269,9 @@ pub struct Plug {
     pub folder: Option<u64>,
     /// A menu of its own that it wants to open.
     opens: Option<String>,
+    /// The pictures it was given, by their files: those on canvases it read, and those that somebody put on its stage. It can
+    /// show no others.
+    pub given: std::collections::HashSet<u64>,
     /// It asked for tasks, so it hears at once when one changes.
     pub tasks: bool,
     /// The same for what is on in calendars from elsewhere.
@@ -207,7 +280,12 @@ pub struct Plug {
 
 impl Plug {
     fn new(about: About, from: From, allowed: Vec<Want>, spots: Vec<Spot>, file: Arc<[u8]>, makes: Option<(PathBuf, Option<SystemTime>)>) -> Plug {
-        Plug { about, from, allowed, spots, file, makes, stop: None, run: None, drawn: HashMap::new(), asked: HashMap::new(), fields: HashMap::new(), stages: HashMap::new(), rows: HashMap::new(), met: HashMap::new(), sets: HashMap::new(), wrote: HashMap::new(), folder: None, opens: None, tasks: false, events: false, knows: (0, 0), read: 0 }
+        Plug { about, from, allowed, spots, file, makes, stop: None, run: None, drawn: HashMap::new(), moved: Vec::new(), asked: HashMap::new(), fields: HashMap::new(), stages: HashMap::new(), rows: HashMap::new(), met: HashMap::new(), sets: HashMap::new(), wrote: HashMap::new(), folder: None, opens: None, given: std::collections::HashSet::new(), tasks: false, events: false, knows: (0, 0), read: 0 }
+    }
+
+    fn by_hand(&mut self, m: Moved) {
+        for (at, d) in &mut self.drawn { m.draw(*at, d) }
+        if let Some(n) = self.run.as_ref().map(|r| r.waits).filter(|n| *n > 0) { self.moved.push((n, m)) }
     }
 
     pub fn num(&self) -> u64 {
@@ -382,59 +460,24 @@ impl Plugs {
 
     /// A card on a board of this plugin was let go somewhere else. It is drawn there until the plugin says where it stays.
     pub fn moved(&mut self, id: &str, at: At, what: &str, lane: usize, before: Option<&str>) {
-        use pieces::{Is, Slot};
-        fn find(p: &mut Piece) -> Option<&mut Piece> {
-            if matches!(p.is, Is::Board { .. }) { Some(p) } else { p.kids.iter_mut().find_map(find) }
-        }
-        let Some(b) = self.of(id).and_then(|p| p.drawn.get_mut(&at)).and_then(|d| find(Arc::make_mut(&mut d.piece))) else { return };
-        let mut all: Vec<&mut Piece> = b.kids.iter_mut().filter(|k| matches!(k.is, Is::Lane { .. })).collect();
-        let is = |l: &Piece, c: &Slot, what: &str| match c { Slot::Note(n) => format!("{n:x}") == what, Slot::Own(i) => l.kids.get(*i).is_some_and(|k| k.drag == what) };
-        let Some((from, i)) = all.iter().enumerate().find_map(|(n, l)| if let Is::Lane { cards, .. } = &l.is { Some((n, cards.iter().position(|c| is(l, c, what))?)) } else { None }) else { return };
-        if lane >= all.len() { return }
-        let l = &mut *all[from];
-        let Is::Lane { cards, .. } = &mut l.is else { return };
-        let mut card = cards.remove(i);
-        if let Slot::Own(n) = card && from != lane {
-            // Another column has its own things.
-            let own = l.kids[n].clone();
-            all[lane].kids.push(own);
-            card = Slot::Own(all[lane].kids.len() - 1);
-        }
-        let l = &mut *all[lane];
-        let to = if let (Is::Lane { cards, .. }, Some(b)) = (&l.is, before) { cards.iter().position(|c| is(l, c, b)) } else { None };
-        if let Is::Lane { cards, .. } = &mut l.is { let to = to.unwrap_or(cards.len()); cards.insert(to, card) }
+        if let Some(p) = self.of(id) { p.by_hand(Moved::Card { at, what: what.to_owned(), lane, before: before.map(str::to_owned) }) }
     }
 
     /// Something has another day. Where it is on the old one it is drawn on the new one, until the plugin says what is where.
     pub fn redated(&mut self, what: pieces::Mark, was: Option<i32>, now: Option<i32>) {
-        use pieces::Is;
-        fn has(p: &Piece, what: (i32, pieces::Mark)) -> bool {
-            matches!(&p.is, Is::Dates(all) if all.contains(&what)) || p.kids.iter().any(|k| has(k, what))
-        }
-        fn put(p: &mut Piece, what: (i32, pieces::Mark), now: i32) {
-            if let Is::Dates(all) = &mut p.is && all.contains(&what) {
-                for x in Arc::make_mut(all).iter_mut().filter(|x| **x == what) { x.0 = now }
-            }
-            p.kids.iter_mut().for_each(|k| put(k, what, now));
-        }
         let (Some(was), Some(now)) = (was, now) else { return };
         if was == now { return }
-        for d in self.all.iter_mut().flat_map(|p| p.drawn.values_mut()) {
-            if has(&d.piece, (was, what)) { put(Arc::make_mut(&mut d.piece), (was, what), now) }
-        }
+        for p in &mut self.all { p.by_hand(Moved::Day { what, was, now }) }
+    }
+
+    /// Something new has this day. It is drawn where that day is, until the plugin says so too.
+    pub fn put_date(&mut self, what: pieces::Mark, day: i32) {
+        for p in self.all.iter_mut().filter(|p| p.app() == Some(crate::apps::Id::Calendar)) { p.by_hand(Moved::New { what, day }) }
     }
 
     /// Something of its own was let go on a day, and lies there until the plugin draws it.
     pub fn put_on(&mut self, id: &str, at: At, what: &str, day: i32) {
-        use pieces::{Is, Mark};
-        fn put(p: &mut Piece, what: &str, day: i32) {
-            if let Is::Dates(all) = &mut p.is && let Some(i) = p.kids.iter().position(|k| k.drag == what) {
-                for x in Arc::make_mut(all).iter_mut().filter(|x| x.1 == Mark::Own(i)) { x.0 = day }
-            }
-            p.kids.iter_mut().for_each(|k| put(k, what, day));
-        }
-        let Some(d) = self.all.iter_mut().find(|p| p.about.id == id).and_then(|p| p.drawn.get_mut(&at)) else { return };
-        put(Arc::make_mut(&mut d.piece), what, day);
+        if let Some(p) = self.of(id) { p.by_hand(Moved::Own { at, what: what.to_owned(), day }) }
     }
 
     pub fn kept(&mut self, id: &str) -> SharedKept {
@@ -612,6 +655,14 @@ impl App {
         let own = if p.may(&Want::Canvases { change: true }) { Level::Change } else if p.may(&Want::Canvases { change: false }) { Level::Read } else { Level::Off };
         own.min(if self.may_add(space, None) { Level::Change } else { Level::Read })
     }
+
+    /// The same for one that is there. Somebody may draw in a folder of a space where they can only read.
+    pub(crate) fn plug_canvas(&self, id: &str, c: &crate::apps::canvas::Canvas) -> Level {
+        let level = self.plug_canvases(id, c.space);
+        if level == Level::Off || c.folder.is_none() { return level }
+        let own = self.plugs.get(id).is_some_and(|p| p.may(&Want::Canvases { change: true }));
+        if own && self.may_draw(c.id) { Level::Change } else { Level::Read }
+    }
 }
 
 impl App {
@@ -639,8 +690,8 @@ impl App {
 
     /// The page of a plugin that shows a canvas, when that is on the screen and the plugin may see the canvas.
     pub(crate) fn stage(&self) -> Option<(&Plug, &str, &stage::Stage)> {
-        let p = self.plugs.by(self.plug_page()?).filter(|_| !self.in_notes())?;
-        p.stages.iter().filter(|x| x.0.0.is_none()).find(|x| x.1.canvas.is_some_and(|c| self.apps.canvas.all.iter().any(|k| k.id == c && self.plug_canvases(&p.about.id, k.space) >= Level::Read))).map(|x| (p, x.0.1.as_str(), x.1))
+        let p = self.plugs.by(self.plug_page()?).filter(|_| !self.notes_page())?;
+        p.stages.iter().filter(|x| x.0.0.is_none()).find(|x| x.1.canvas.is_some_and(|c| self.apps.canvas.all.iter().any(|k| k.id == c && self.plug_canvas(&p.about.id, k) >= Level::Read))).map(|x| (p, x.0.1.as_str(), x.1))
     }
 
     /// The canvas that is on the screen, for tests.
@@ -652,6 +703,11 @@ impl App {
     pub(crate) fn stage_mut(&mut self) -> Option<&mut stage::Stage> {
         let (id, key) = self.stage().map(|(p, k, _)| (p.about.id.clone(), k.to_owned()))?;
         self.plugs.of(&id)?.stages.get_mut(&(None, key))
+    }
+
+    /// The same, when no note is over it.
+    pub(crate) fn canvas_here(&self) -> Option<(u64, spaces::Id)> {
+        self.drawing().filter(|_| self.peek.is_none())
     }
 
     /// The canvas that is on the screen.
@@ -680,7 +736,7 @@ fn shown(s: &App) -> Vec<(String, At, Place)> {
         out.push((p.about.id.clone(), None, Place { width: view::page_width(s.pane.get(), phone), height: view::page_height(s), phone, text: String::new(), reads: false, day, folder: s.plug_folder(p) }));
     }
     if let Some(_) = s.open.as_ref().filter(|h| s.in_notes() && !s.aside() && h.trashed.is_none()) {
-        let width = (pictures::column(s, s.theme()) - 2.0).round();
+        let width = (pictures::column(s, s.note_theme()) - 2.0).round();
         for b in s.doc.blocks().iter().filter(|b| b.kind == Kind::Plug) {
             let (id, text) = split(&b.edit.text);
             if s.plugs.get(id).is_some_and(|p| !p.about.block.is_empty()) { out.push((id.into(), Some(b.id), Place { width, height: 0.0, phone, text: text.into(), reads: s.reads(), day, folder: None })) }
@@ -771,7 +827,8 @@ fn give(s: &mut App, id: &str, job: Job, clock: f64) {
                 news(News::Done { id: id.clone(), run: n });
             }
         });
-        if made.is_err() { return p.stop = Some("There is no room for it to run in just now.".into()) }
+        if made.is_err() { return p.stop = Some("There isn\u{2019}t enough free memory to run it.".into()) }
+        p.moved.clear();
         p.run = Some(Run { n, jobs, ended, pressed, waits: 0, since: clock, again: None });
     }
     if let Some(r) = &mut p.run {
@@ -799,7 +856,7 @@ pub fn tell(s: &mut App, id: &str, at: At, is: &str, more: &[(&str, &str)], cloc
 }
 
 /// Things that somebody did by hand, after which it may do what needs a press.
-const BY_HAND: [&str; 21] = ["again", "pulled", "next", "done", "press", "command", "drop", "moved", "joined", "place", "remove", "chosen", "sized", "drawn", "enter", "copy", "cut", "paste", "double", "undo", "redo"];
+const BY_HAND: [&str; 22] = ["pictures", "again", "pulled", "next", "done", "press", "command", "drop", "moved", "joined", "place", "remove", "chosen", "sized", "drawn", "enter", "copy", "cut", "paste", "double", "undo", "redo"];
 
 pub(crate) fn tell_all(s: &mut App, id: &str, at: At, is: &str, more: Vec<(String, Value)>, clock: f64) {
     // Whoever presses Return right after a letter has written that letter first, also while the plugin is busy.
@@ -823,8 +880,15 @@ pub(crate) fn tell_all(s: &mut App, id: &str, at: At, is: &str, more: Vec<(Strin
     if BY_HAND.contains(&is) && let Some(r) = s.plugs.get(id).and_then(|p| p.run.as_ref()) { r.pressed.store(when::now() as u64 + 5, Ordering::Relaxed) }
 }
 
-fn changed(s: &mut App, id: &str) {
+/// The page of this one shows at once what was just done on it, and doesn't wait for its turn.
+pub(crate) fn changed(s: &mut App, id: &str) {
     if s.plugs.get(id).is_some_and(|p| p.run.is_some()) { tell(s, id, None, "changed", &[], 0.0) }
+}
+
+/// Every page that is shown asks again, since today is another day.
+pub fn new_day(s: &mut App) {
+    let ids: HashSet<String> = shown(s).into_iter().map(|x| x.0).collect();
+    for id in ids { changed(s, &id) }
 }
 
 /// Stops it, and says why.
@@ -989,7 +1053,9 @@ fn heard(s: &mut App, n: News, clock: f64, tx: &mut Tx) {
     }
     match n {
         News::Drawn { id, run, at, piece, cut, width } => if let Some(p) = runs(s, &id, run) {
-            p.drawn.insert(at, Drawn { piece: Arc::new(piece), width, cut });
+            let mut d = Drawn { piece: Arc::new(piece), width, cut };
+            for (_, m) in &p.moved { m.draw(at, &mut d) }
+            p.drawn.insert(at, d);
             view::fields(p, at, tx);
             view::stages(p, at);
             p.sets.clear();
@@ -1003,6 +1069,7 @@ fn heard(s: &mut App, n: News, clock: f64, tx: &mut Tx) {
         News::Done { id, run } => if let Some(p) = runs(s, &id, run) && let Some(r) = p.run.as_mut() {
             r.waits = r.waits.saturating_sub(1);
             r.since = clock;
+            p.moved.retain_mut(|m| { m.0 -= 1; m.0 > 0 });
             if r.waits == 0 { for g in p.stages.values_mut() { g.answered() } }
         },
         News::Stopped { id, run, why } => if let Some(p) = runs(s, &id, run) {
@@ -1112,7 +1179,7 @@ pub fn first_task(s: &App) -> Option<u64> {
     fn first(p: &Piece) -> Option<u64> {
         match &p.is {
             pieces::Is::Task { id, .. } => Some(*id),
-            pieces::Is::List(r) => r.all.iter().find_map(|x| match x { pieces::Row::Task { id, .. } => Some(*id), pieces::Row::Own(i) => first(&r.own[*i]), pieces::Row::Name(..) => None }),
+            pieces::Is::List(r) => r.all.iter().find_map(|x| match x { pieces::Row::Task { id, .. } => Some(*id), pieces::Row::Own(i) => first(&r.own[*i]), pieces::Row::Name(..) | pieces::Row::Todo { .. } => None }),
             _ => p.kids.iter().find_map(first),
         }
     }
@@ -1121,7 +1188,7 @@ pub fn first_task(s: &App) -> Option<u64> {
 
 /// Notes were changed, by whomever. Those that may read some look again, when they are on the screen.
 pub fn notes_changed(s: &mut App) {
-    if s.in_notes() { crate::apps::table::again(s); crate::apps::people::again(s) }
+    if s.notes_page() { crate::apps::table::again(s); crate::apps::people::again(s) }
     let ids: HashSet<String> = shown(s).into_iter().map(|x| x.0).filter(|id| s.plugs.get(id).is_some_and(|p| p.run.is_some() && p.allowed.iter().any(|w| matches!(w, Want::Notes { .. } | Want::Every | Want::People { .. } | Want::Canvases { .. })))).collect();
     for id in ids {
         // One that may read a single folder doesn't hear when something else is written.
@@ -1141,13 +1208,14 @@ fn notes_mark(s: &App, id: &str) -> (u64, bool) {
     if app_of(id).is_some() { format!("{:?}", s.within).hash(&mut h) }
     if let Some(p) = s.plugs.get(id) && p.may(&Want::Canvases { change: false }) {
         s.apps.canvas.changes.hash(&mut h);
-        for c in s.apps.canvas.all.iter().filter(|c| s.plug_canvases(id, c.space) >= Level::Read) { (c.id, &c.name, c.space).hash(&mut h) }
+        for c in s.apps.canvas.all.iter().filter(|c| s.plug_canvas(id, c) >= Level::Read) { (c.id, &c.name, c.space, c.folder.map(|f| s.folder_name(Some(f)))).hash(&mut h) }
     }
     if s.plugs.get(id).is_some_and(|p| p.may(&Want::People { change: false })) {
         for n in s.notes.iter().filter(|n| n.card.is_some() && n.trashed.is_none() && s.plug_people(id, n.space) >= Level::Read) {
             let c = n.card.as_deref();
             (n.id, n.space, n.folder, &n.title, c.map(|c| (&c.does, &c.phone, &c.mail))).hash(&mut h);
         }
+        if app_of(id).is_some() { for p in crate::apps::people::mates(s) { (p.id, &p.name, &p.email).hash(&mut h) } }
     }
     if s.plugs.get(id).is_none_or(|p| !p.allowed.iter().any(|w| matches!(w, Want::Notes { .. } | Want::Every))) { return (h.finish(), false) }
     for f in s.folders.iter().filter(|f| s.level(&who, f.space, Some(f.id)) >= Level::Read) { (f.id, &f.name, f.parent).hash(&mut h); for c in s.columns(Some(f.id)) { (&c.id, &c.name, c.stage as u8).hash(&mut h) } }

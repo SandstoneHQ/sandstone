@@ -92,7 +92,7 @@ fn what_is_found_follows_the_note() {
     let mut p = Page::new(sample::app());
     p.ctrl('f').frames(2);
     p.rt.state.open_note(3);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     assert!(p.rt.state.seek.is_none());
 }

@@ -167,13 +167,15 @@ never fails. `j.there()` says whether it is.
 
     let found = app.notes(&Find { folder, tag, words, most })?;   // Find::default() is all it may read
     let words = app.read(&note.id)?;                              // as Markdown
+    let tags = app.tags(folder)?;                                 // each with how many notes have it, the most used first
     let folders = app.folders()?;                                 // with the columns of their boards
     let tasks = app.tasks()?;                                     // the checkboxes in those notes
     let some = app.tasks_in(app.folder(), false)?;                // for a list: where and when, without the words, and quick
+    let work = app.work_in(app.folder(), false)?;                 // the same with the cards of boards that are to do
 
 A `Note` has `id title folder folder_name tags day minute column column_name pinned edited created begins`. A `Folder` has
 `id name inside space columns`. A `Task` has
-`id note note_title text done day minute level part_of mine given late just_ticked`. `tasks_in` leaves `text` and `note_title` empty, and its
+`id note note_title text done day minute level part_of mine given late just_ticked card people place`. `tasks_in` leaves `text` and `note_title` empty, and its
 second part says whether the done ones come too.
 
 With `"notes": "change"`:
@@ -253,11 +255,12 @@ room there is. A phone has about 350, so put things under each other below 600.
 | `dot(r)`, `line(points)`, `shape(points)`, `ring(from, to, r, thick)` | For a layer. A ring goes from 0 to 1 and begins at the top |
 | `menu("key", "Name", […])` | A name that opens a menu. In it `tool("icon", "Words").on("…")`, `rule()` between them and `text("…")` over a group. `.picked(true)` ticks one |
 | `cover(note)` | The first picture of a note it may read, with a `.height(n)` |
-| `card(note)`, `person(id)` | A note as Kanban shows it, and the face of somebody |
+| `picture(file)` | A picture that is on a canvas, by its `Kind::Picture`. With `.pictures()` on a stage people paste pictures and drop them there, `app.choose_pictures()` asks for some, and both end in `Event::Pictures`. Each is yours to put on a canvas with `app.draw` |
+| `card(note)`, `person(id)` | A note as Board shows it, and the face of somebody |
 | `board([…])`, `lane("id", "Name", […])` | Columns with cards that people drag. See below |
 | `notes_in(folder)`, `notes(ids)` | Notes as rows that people sort by a column. See below |
 | `people_in(folder)`, `people(ids)` | People with how to reach them. See below |
-| `list("key", […])`, `task(id, level)`, `name(note)` | Thousands of things under each other. See below |
+| `list("key", […])`, `task(id, level)`, `todo(note)`, `name(note)`, `place(id)` | Thousands of things under each other. See below |
 | `stage("key", […])`, `wire("key", "from", "to")` | A page without edges with things on it, and arrows between them. See below |
 
 What you can add to each:
@@ -303,29 +306,35 @@ What is in a lane is a card. `card(note)` is one of a note, with all that Sandst
 and isn't a lane is in a line above it. A board that is all of your page gets all of the room, and `bar([…]).align("end")` puts
 something at the end of the bar.
 
-With `"notes"` in `wants` the boards of the person are yours too, those that Kanban shows:
+With `"notes"` in `wants` the boards of the person are yours too, those that Board shows:
 
-    let b = app.board(app.folder())?;                          // lanes with cards, people, may_change
+    let b = app.board(app.folder())?;                          // lanes with cards, their tags, people, may_change
     app.put_card(&b.folder, note, lane, before)?;              // what came with Event::Drop
-    app.new_card(&b.folder, lane)?;                            // makes a note there and opens it, after a press
+    app.new_card(&b.folder, lane)?;                            // after a press. Names are written in the lane, one after another
     app.set_columns(&b.folder, &columns)?;                     // after a press. One without an id is new
 
 `person(id)` is the face of somebody in `b.people`, and `{}` in its `.tip` and `.label` is what they are called. Your plugin isn't told.
-`kit/examples/kanban` is the Kanban of Sandstone itself, made this way in a little more than a hundred lines.
+`kit/examples/kanban` is the Board app of Sandstone itself, made this way in a little more than a hundred lines.
 
-In a menu a button and Return in a field close it, and `app.open_menu("key")` opens one after a press, also one that you only draw then.
+In a menu a button, what `.closes()` and Return in a field close it, and `app.open_menu("key")` opens one after a press, also one that you only draw then.
 
 ### Notes as rows
 
     notes_in(app.folder()).sorted(&self.by, self.down).on("by")
 
-All notes in a folder and in those below it, or all that you may read when that is `""`, with a column for the name, the status, the day, the folder and
-when each was edited, or fewer where there is no room. Sandstone puts them in order and draws those that show, so twenty thousand are as quick
+All notes in a folder and in those below it, or all that you may read when that is `""`, with a column for the name, the status, who has it, the day, the
+folder and when each was edited, or fewer where there is no room. Tags, checkboxes and comments stand beside the name, and there is a line for a new note. Sandstone puts them in order and draws those that show, so twenty thousand are as quick
 as twenty. A press on a name opens the note, one on a status or a day changes it, with Undo, and a note that changed goes to its new place at once.
 You do nothing for that, and you don't have to ask for the notes. It only needs `"notes"` in `wants`.
 
 `.sorted(by, down)` is the order: `title`, `status`, `date` or `edited`, where `down` is the other way round. With `.on("by")` people press the names of
 the columns, and you hear `Event::Press("by title")` and so on. Keep which one it is and draw it so.
+
+`.tagged(tag)` leaves only the notes with that tag, and `""` all of them. `app.tags(folder)` says which tags there are and how many notes have each, and
+`tag_menu(&tags, &now)` is the menu to choose one with, the same as in Board and Table. You hear `Event::Press("tag client")`, and `"tag "` for all:
+
+    let rows = notes_in(app.folder()).tagged(&self.tag);
+    match tag_menu(&self.tags, &self.tag) { Some(m) => rows.with(bar([m]).align("end")), None => rows }
 
 To choose the notes yourself, `notes(ids)` shows these in the order you give them:
 
@@ -334,7 +343,7 @@ To choose the notes yourself, `notes(ids)` shows these in the order you give the
 
 Rows that are all of your page get all of the room, and the names of the columns stay at the top. `bar([…]).align("end")`, added with `.with(…)`, puts something at
 the end of the bar. There are such rows once in a page or a block, and in a block of a note the first 200 are there. `kit/examples/table` is the Table of
-Sandstone itself, and it is about thirty lines.
+Sandstone itself, and it is about fifty lines.
 
 ### People
 
@@ -378,6 +387,10 @@ and gives it another day, and it is dragged to one, so you do nothing for that. 
 note over its tasks. Everything else in a list needs a `.key("…")` and a `.height(n)`. `.above(n)` is room over it, which is part of that height, and
 `.heading()` says to somebody who listens to the page that a part begins.
 
+`todo(note)` is a card of a board as a line among them, and `place(id)` the name of a folder with its colour. Both come with
+`app.work_in(folder, done)`, which gives tasks and also the cards that somebody has or that have a due date. Those have `card`, all have the ids
+of their `people`, oneself first, and the `place` they are in.
+
 Ask for them with `app.tasks_in(folder, done)`, at the start and on `Event::Changed`. What was ticked a moment before still comes, with `just_ticked`, so that nothing
 jumps away under the hand. `app.settle_ticks()` ends that, for when somebody chose to see something else.
 
@@ -400,7 +413,8 @@ Ask for events of up to 400 days at a time. There are some for ten years around 
 
 A `Dated` has `day place tasks line`: what one folder has on one day, notes and tasks apart, so leave out a line to hide it. `ids()` goes through
 what is in it. The first week that is drawn can begin in the month before, and the last one ends in the next, so ask from a week before to two weeks after. With a month more on both sides
-the next one is there at once. A task that comes back is on each of its days when you ask for up to 400 days, and once when you ask for more.
+the next one is there at once. A task or an event that comes back is on each of its days when you ask for up to 400 days, and once when you ask for more. An event of
+several days is on each of them, and Sandstone draws it as one bar.
 
 Put something of your own on a day with `dates::<String>([]).with(entry(day, "Dentist").color("green").on("open 7"))`. With `.drag("7")` it
 can be dragged, and you hear `Event::Drop { what, on, .. }` with the day as `on`. With `.on("new")` on the month a press on a day comes to you, as
@@ -413,6 +427,10 @@ other months, and what else is in it stands beside it, or in a menu where there 
 - `pick("Tasks", self.tasks).on("tasks")` is a box to show or hide something. With `.place(&place.id)` it has the name and the colour of a folder, and
   `app.places()?` gives those that have something with a day
 - `calendars()` has the calendars of the person, to show, hide and add them. Your plugin isn't told their links
+
+`week(day, […])` takes the same and draws the seven days of that week with their hours. What has an hour is as long as it goes on, can be
+dragged to another hour, and gets longer when its lower edge is pulled. On a phone the days are a list. With `.on("new")` a press on an hour
+says `new 2026-12-28 14:00`. `undated()` beside either has the tasks without a date, to be dragged in.
 
 `kit/examples/calendar` is the Calendar of Sandstone itself.
 
@@ -431,11 +449,13 @@ came of it: `Event::Moved(list)` with the new `x` and `y` of each, `Event::Joine
 people pull arrows. A `wire` can have `.says("words")`, `.dash()` and `.both()`. `app.height()` is how much of the page can be seen
 at once.
 
-`.sizes()` gives a thing a corner to pull, and you hear `Event::Sized { key, w, h }`. With `.pen()` on the stage a drag on an empty
+`.sizes()` lets people pull a thing at any side or corner, and you hear `Event::Sized(list)` with the new `x`, `y`, `w` and `h` of each.
+With `.sizes_from(w, h)` it never gets smaller than that. Two presses on a side are `Event::Usual(keys)`: give them their usual size
+again. A `sign` without a `.size(n)` grows with its box. With `.pen()` on the stage a drag on an empty
 place draws a line: `Event::Drawn(points)`, which you draw again with `ink(points)`. `Event::Enter(key)` is a double press on a
 thing or Return on it. Put a `field` with `.focus()` in it then, and people write on it where it lies. `.chosen(&keys)` on the stage chooses
 what you just made. `sign("postgres")` is a logo
-or a sign, and `app.signs("post")` finds them. The usual shortcuts come as `Event::Copy(keys)`, `Cut(keys)`, `Double(keys)`,
+or a sign, and `app.signs("post")` finds them. `app.signs_in("Logos", "")` has those of one of the `app.sign_groups()`. The usual shortcuts come as `Event::Copy(keys)`, `Cut(keys)`, `Double(keys)`,
 `Paste(words)`, `Undo` and `Redo`.
 
 **A stage that is all of your page** gets all of the room, up to the edges. What belongs to it floats over it:
@@ -460,7 +480,7 @@ that one is joined to. For words on a thing, `field(…).plain()` looks like the
 With `"canvases": "change"` in `wants` a plugin draws on the canvases of the person. Everybody who has one open sees it at
 once, agents can draw on it too, and it is on every device.
 
-    let all = app.canvases()?;                                 // id, name, space, reads
+    let all = app.canvases()?;                                 // id, name, space, folder, reads
     let things = app.things(&all[0].id)?;                      // cards, shapes, areas, notes, lines and arrows, with their places
     let card = Thing { words: "Call the mill".into(), hue: "yellow".into(), x: 40.0, y: 40.0, w: 220.0, ..Thing::default() };
     let ids = app.put(&all[0].id, &[card], &[])?;              // the last is what to take off, by ids
@@ -491,7 +511,7 @@ Sandstone offers to undo, and `app.raise(id, &things, true)` to put some over th
     }
 
 `press` fails when that isn't on the screen. There are also `write(field, words)`, `command(id)`, `drop(what, on)`, `drops(card, lane, before)`, `board(folder, Board { … })`, `on_board(folder)`, `folder(id)`, `changed()`, `moves(key, x, y)`, `joins(from, to)`, `pulls(from, x, y)`, `again_on(key, x, y)`, `next(field)`, `done(field)`, `shows(canvas)`, `chooses(&[key])`, `removes(&[key])`, `place(x, y)`,
-`sizes(key, w, h)`, `draws(&[(x, y)])`, `enters(key)`, `does("undo", &[])`, `pastes("words")`, `canvas(Canvas { … }, things)`, `on_canvas(id)`,
+`sizes(key, w, h)`, `draws(&[(x, y)])`, `enters(key)`, `does("undo", &[])`, `pastes("words")`, `pictures(&[Photo { … }], x, y)`, `canvas(Canvas { … }, things)`, `on_canvas(id)`,
 `time()`, `day(d)`, `minute(m)`, `width(350.0)`, `block("text")`, `block_text()`, `kept(key, value)`, `load(key)`, `note(Note { … }, "text")`,
 `web("https://api.example.com/", Ok("{…}"))`, `not_allowed("notes")`, `words()` for all that is on the screen, and `closes()`, `did("remind")`
 for what it asked Sandstone to do.

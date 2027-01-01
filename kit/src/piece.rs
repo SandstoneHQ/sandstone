@@ -77,6 +77,17 @@ pub fn name(note: &str) -> Piece {
     Piece(Json::Str(format!("n {note}")))
 }
 
+/// A card of a board in a line, among [`task`]s: a box that puts it in the Done column, its title, its column, its day and its people. Take the
+/// ids from [`App::work_in`](crate::App::work_in). With [`Piece::from`] it says which folder it is of. A press opens it.
+pub fn todo(note: &str) -> Piece {
+    Piece(Json::Str(format!("k {note}")))
+}
+
+/// The name of a folder or an Inbox with its colour, by the id of a [`Place`](crate::Place) or a [`Task::place`](crate::Task::place).
+pub fn place(id: &str) -> Piece {
+    new("place").set("place", id)
+}
+
 /// A task and the name of a note are only a few letters, because there can be thousands. This says the same in full, for whoever wants
 /// to say more about one.
 pub(crate) fn whole(j: Json) -> Json {
@@ -84,6 +95,7 @@ pub(crate) fn whole(j: Json) -> Json {
     let w: Vec<&str> = s.split(' ').collect();
     match w[..] {
         ["n", note, ref above @ ..] => Json::map().with("is", "name").with("note", note).with("pad", vec![above.first().and_then(|a| a.parse().ok()).unwrap_or(0.0_f32), 0.0, 0.0, 0.0]),
+        ["k", note, ref from @ ..] => Json::map().with("is", "todo").with("note", note).with("from", !from.is_empty()),
         [task, level, ref from @ ..] => Json::map().with("is", "task").with("task", task).with("level", level.parse().unwrap_or(0.0_f32)).with("from", !from.is_empty()),
         _ => Json::Null,
     }
@@ -134,12 +146,27 @@ pub fn people(ids: impl IntoIterator<Item = impl Into<String>>) -> Piece {
 ///
 /// A month that isn't in anything else gets the whole page, and the page is called like it. What else is in it stands beside it in
 /// a column that is 196 points wide. In a narrow window that is in a menu, and on a phone only [`coming`] stands under the month. A
-/// [`bar`] in it is for the ways to other months.
+/// [`bar`] in it is for the ways to other months, and a [`float`] at the top stands over the days, for what has no room in the bar.
 ///
 /// A press on a day begins a note with that date, in the [`Piece::folder`] of the month. With `.on("new")` your plugin hears
 /// `new 2026-12-28` instead.
 pub fn month(of: Day, kids: impl IntoIterator<Item = Piece>) -> Piece {
     holding("month", kids).set("month", of)
+}
+
+/// The week that this day is in, from Monday, with the hours under each other. What is in it is the same as in a [`month`], and Sandstone
+/// does the same with it. What has an hour is as long as it goes on and can be dragged to another one, and what has none stands over the
+/// hours. In a narrow window and on a phone the days are under each other, as a list.
+///
+/// With `.on("new")` a press on a day says `new 2026-12-28`, and one on an hour `new 2026-12-28 14:00`.
+pub fn week(of: Day, kids: impl IntoIterator<Item = Piece>) -> Piece {
+    month(of, kids).set("week", true)
+}
+
+/// Tasks without a date, which can be dragged to a day or an hour of the [`month`] or [`week`] they stand beside. Of its
+/// [`Piece::folder`], or of all that your plugin may read.
+pub fn undated() -> Piece {
+    new("undated")
 }
 
 /// What is on which day, for a [`month`] or [`coming`]: the [`line`](crate::Dated::line)s of [`App::dated`](crate::App::dated) and
@@ -237,9 +264,29 @@ pub fn tool(icon: &str, words: impl Into<String>) -> Piece {
     new("tool").set("icon", icon).set("text", words.into())
 }
 
+/// The menu for a [`bar`] to choose one tag with, as in Board and Table: All tags, and each of these with how many have it. `now` is the one that
+/// was chosen, or `""`. Your plugin hears `tag` and the tag, or `tag` and nothing for all of them. `None` when there are no tags.
+/// [`App::tags`](crate::App::tags) says which there are.
+pub fn tag_menu(all: &[(String, usize)], now: &str) -> Option<Piece> {
+    if all.is_empty() { return None }
+    let line = |tag: &str, words: String, n: Option<usize>| {
+        let on = tag == now;
+        row([icon(if on { "check" } else { "tag" }).color("soft"), text(words).grow(1.0)].into_iter().chain(n.map(|n| small(n.to_string())))).gap(9.0).pads(6.0, 9.0).radius(7.0).least(32.0)
+            .key(format!("tag {tag}")).on(format!("tag {tag}")).closes()
+    };
+    let lines = std::iter::once(line("", "All tags".into(), None)).chain(all.iter().take(40).map(|(t, n)| line(t, format!("#{t}"), Some(*n))));
+    let (words, says) = if now.is_empty() { ("All tags".to_owned(), "Show only notes with a tag".to_owned()) } else { (format!("#{now}"), format!("Only notes with #{now}")) };
+    Some(menu("tags", words, lines).label(says).width(240.0).picked(!now.is_empty()))
+}
+
 /// A name that opens a menu. In it go [`tool`]s, a [`rule`] between them, and [`text`] over a group.
 pub fn menu(key: &str, words: impl Into<String>, kids: impl IntoIterator<Item = Piece>) -> Piece {
     holding("menu", kids).set("key", key).set("text", words.into())
+}
+
+/// A picture on a canvas, by the id of its file, see [`Kind::Picture`](crate::Kind::Picture).
+pub fn picture(file: &str) -> Piece {
+    new("picture").set("file", file)
 }
 
 /// The first picture of a note that your plugin may read.
@@ -488,9 +535,14 @@ impl Piece {
         self.set("scroll", true)
     }
 
-    /// Of a [`tool`]: it is on.
+    /// Of a [`tool`]: it is on. Of a [`menu`]: something other than the usual was chosen in it.
     pub fn picked(self, on: bool) -> Piece {
         self.set("picked", on)
+    }
+
+    /// In a [`menu`]: a press on it was the choice, so the menu closes, as with a [`button`].
+    pub fn closes(self) -> Piece {
+        self.set("closes", true)
     }
 
     /// Room above it.
@@ -507,7 +559,7 @@ impl Piece {
         self.set("head", true)
     }
 
-    /// Of a [`task`]: it says which note it is from.
+    /// Of a [`task`]: it says which note it is from. Of a [`todo`]: it says which folder.
     pub fn from(mut self) -> Piece {
         if let Json::Str(s) = &mut self.0 {
             if !s.ends_with(" f") { s.push_str(" f") }
@@ -548,6 +600,11 @@ impl Piece {
         self.set("by", by).set("down", down)
     }
 
+    /// Of [`notes_in`] and [`notes`]: only those with this tag, or all when it is `""`. [`App::tags`](crate::App::tags) says which there are.
+    pub fn tagged(self, tag: &str) -> Piece {
+        self.set("tag", tag)
+    }
+
     /// Of [`people_in`] and [`people`]: only those that the words in the field with this key find, by name, work, phone or email.
     pub fn found_by(self, field: &str) -> Piece {
         self.set("find", field)
@@ -585,9 +642,24 @@ impl Piece {
         self.set("behind", true)
     }
 
-    /// On a stage: people can make it larger and smaller, see [`Event::Sized`](crate::Event::Sized).
+    /// On a stage: people can make it larger and smaller at any side or corner, see [`Event::Sized`](crate::Event::Sized).
     pub fn sizes(self) -> Piece {
         self.set("sizes", true)
+    }
+
+    /// The same, but never smaller than this.
+    pub fn sizes_from(self, w: f32, h: f32) -> Piece {
+        self.set("sizes", vec![w, h])
+    }
+
+    /// With [`Piece::sizes_from`]: it is always as wide for its height as it was.
+    pub fn keeps(self) -> Piece {
+        self.set("keeps", true)
+    }
+
+    /// For a stage: people can paste pictures and drop them on it, see [`Event::Pictures`](crate::Event::Pictures).
+    pub fn pictures(self) -> Piece {
+        self.set("pictures", true)
     }
 
     /// For a stage: a drag on an empty place draws a line, see [`Event::Drawn`](crate::Event::Drawn).

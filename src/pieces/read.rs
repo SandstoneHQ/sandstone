@@ -196,6 +196,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         left.pieces -= 1;
         return match short(s)? {
             Row::Task { id, level, from } => Some(Piece::new(Is::Task { id, level, from })),
+            Row::Todo { note, from } => Some(Piece::new(Is::Todo { note, from })),
             Row::Name(id, above) => { let mut p = Piece::new(Is::Name(id)); p.pad[0] = above; Some(p) }
             Row::Own(_) => None,
         };
@@ -210,12 +211,14 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
             let [w, h] = v.get("size").and_then(|s| pair(s, 20_000.0)).unwrap_or([100.0, 100.0]);
             Is::Layer([w.max(1.0), h.max(1.0)])
         }
-        "stage" => Is::Stage { joins: flag(v, "joins"), pen: flag(v, "pen"), link: word(v, "link"), canvas: v.get("canvas").and_then(|c| c.as_str()).unwrap_or_default().chars().take(20).collect(), chosen: v.get("chosen").and_then(|c| c.as_array()).unwrap_or_default().iter().take(5000).filter_map(|k| Some(k.as_str()?.chars().take(200).collect())).collect() },
+        "stage" => Is::Stage { joins: flag(v, "joins"), pen: flag(v, "pen"), pictures: flag(v, "pictures"), link: word(v, "link"), canvas: v.get("canvas").and_then(|c| c.as_str()).unwrap_or_default().chars().take(20).collect(), chosen: v.get("chosen").and_then(|c| c.as_array()).unwrap_or_default().iter().take(5000).filter_map(|k| Some(k.as_str()?.chars().take(200).collect())).collect() },
         "board" => Is::Board { folder: id(v, "folder") },
         "lane" => Is::Lane { name: left.letters(word(v, "text")).chars().take(120).collect(), stage: Stage::read(&word(v, "stage")), cards: Vec::new() },
         "card" => Is::Card(id(v, "note")?),
         "task" => Is::Task { id: id(v, "task")?, level: num(v, "level", 0.0, 12.0).unwrap_or(0.0) as u8, from: flag(v, "from") },
+        "todo" => Is::Todo { note: id(v, "note")?, from: flag(v, "from") },
         "name" => Is::Name(id(v, "note")?),
+        "place" => { let p = place(&word(v, "place"))?; Is::Place(p.0, p.1) }
         "list" => Is::List(Default::default()),
         "person" => Is::Person(word(v, "who").parse().ok()?),
         "wire" => Is::Wire { from: word(v, "from"), to: word(v, "to"), words: left.letters(word(v, "text")).chars().take(200).collect(), dash: flag(v, "dash"), both: flag(v, "both") },
@@ -226,6 +229,7 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         "text" => Is::Text(left.letters(word(v, "text"))),
         "icon" => Is::Icon(word(v, "name")),
         "cover" => Is::Cover(word(v, "note")),
+        "picture" => Is::Picture(id(v, "file")?),
         "sign" => Is::Sign(word(v, "name")),
         "rule" => Is::Rule,
         "button" => Is::Button { strong: flag(v, "strong") },
@@ -237,13 +241,14 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
         "ring" => Is::Arc { from: num(v, "from", -1.0, 1.0).unwrap_or(0.0), to: num(v, "to", -1.0, 2.0).unwrap_or(1.0), r: num(v, "r", 1.0, 1000.0)?, thick: num(v, "thick", 0.5, 1000.0).unwrap_or(4.0) },
         "chart" => Is::Chart(Box::new(chart(v, left)?)),
         "table" => Is::Table(Box::new(table(v, left))),
-        "month" => Is::Month { day: day(v, "month")?, folder: id(v, "folder") },
+        "month" => Is::Month { day: day(v, "month")?, folder: id(v, "folder"), week: flag(v, "week") },
         "dates" => Is::Dates(Default::default()),
         "entry" => Is::Entry { day: day(v, "day")?, words: left.letters(word(v, "text")).chars().take(200).collect() },
         "coming" => Is::Coming,
+        "undated" => Is::Undated(id(v, "folder")),
         "calendars" => Is::Calendars,
         "pick" => Is::Pick { words: left.letters(word(v, "text")).chars().take(120).collect(), on: flag(v, "ticked"), place: v.get("place").and_then(|p| place(p.as_str()?)) },
-        "notes" => Is::Notes { which: which(v), by: By::read(&word(v, "by")), down: flag(v, "down") },
+        "notes" => Is::Notes { which: which(v), by: By::read(&word(v, "by")), down: flag(v, "down"), tag: crate::tags::name(&word(v, "tag")) },
         "people" => Is::People { which: which(v), find: word(v, "find") },
         _ => return None,
     };
@@ -252,8 +257,8 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
     let mut p = Piece::new(is);
     if kind == "button" { p.kids.push(Piece::text(word(v, "text").chars().take(80).collect::<String>(), 14.0, Tint::Ink)) }
     p.tabs = flag(v, "tabs");
-    (p.picked, p.plain, p.lifted) = (flag(v, "picked"), flag(v, "plain"), flag(v, "lifted"));
-    (p.focus, p.live, p.clears, p.head) = (flag(v, "focus"), flag(v, "live"), flag(v, "clears"), flag(v, "head"));
+    (p.picked, p.plain, p.lifted, p.closes) = (flag(v, "picked"), flag(v, "plain"), flag(v, "lifted"), flag(v, "closes"));
+    (p.focus, p.live, p.clears, p.head, p.keeps) = (flag(v, "focus"), flag(v, "live"), flag(v, "clears"), flag(v, "head"), flag(v, "keeps"));
     (p.key, p.tip, p.label, p.press, p.drag, p.drop) = (word(v, "key"), word(v, "tip"), word(v, "label"), word(v, "on"), word(v, "drag"), word(v, "drop"));
     p.at = v.get("at").and_then(|a| pair(a, 100_000.0));
     (p.w, p.h) = (long(v, "w"), long(v, "h"));
@@ -272,7 +277,11 @@ fn one(v: &Value, deep: usize, left: &mut Left) -> Option<Piece> {
     };
     (p.fill, p.border, p.color) = (tint(v, "fill"), tint(v, "border"), tint(v, "color"));
     (p.mono, p.wrap, p.scroll) = (flag(v, "mono"), flag(v, "wrap"), flag(v, "scroll"));
-    (p.moves, p.behind, p.sizes) = (flag(v, "moves"), flag(v, "behind"), flag(v, "sizes"));
+    (p.moves, p.behind) = (flag(v, "moves"), flag(v, "behind"));
+    p.sizes = match v.get("sizes").and_then(|x| x.as_array()) {
+        Some(l) => Some([0, 1].map(|i| l.get(i).and_then(Value::as_f64).map_or(30.0, |n| (n as f32).clamp(8.0, 4000.0)))),
+        None => flag(v, "sizes").then_some([40.0, 30.0]),
+    };
     p.align = align(v, "align").unwrap_or_default();
     p.across = align(v, "across");
     if lane {
@@ -381,6 +390,7 @@ fn short(s: &str) -> Option<Row> {
     let mut w = s.split(' ');
     match w.next()? {
         "n" => Some(Row::Name(hex(w.next()?)?, w.next().and_then(|a| a.parse().ok()).filter(|a: &f32| a.is_finite()).unwrap_or(0.0).clamp(0.0, 200.0))),
+        "k" => Some(Row::Todo { note: hex(w.next()?)?, from: w.next().is_some() }),
         id => Some(Row::Task { id: hex(id)?, level: w.next()?.parse().unwrap_or(0).min(12), from: w.next().is_some() }),
     }
 }
@@ -395,12 +405,13 @@ fn list(v: &Value, deep: usize, left: &mut Left) -> Rows {
             if left.pieces == 0 { left.cut = true; break }
             one(k, deep + 1, left).map(|k| match k.is {
                 Is::Task { id, level, from } => Row::Task { id, level, from },
+                Is::Todo { note, from } => Row::Todo { note, from },
                 Is::Name(id) => Row::Name(id, k.pad[0]),
                 _ => { r.own.push(k); Row::Own(r.own.len() - 1) }
             })
         };
         // Each is there once.
-        let Some(new) = new.filter(|n| match n { Row::Task { id, .. } => there.insert((0, *id)), Row::Name(id, _) => there.insert((1, *id)), Row::Own(_) => true }) else { continue };
+        let Some(new) = new.filter(|n| match n { Row::Task { id, .. } => there.insert((0, *id)), Row::Name(id, _) => there.insert((1, *id)), Row::Todo { note, .. } => there.insert((2, *note)), Row::Own(_) => true }) else { continue };
         left.rows -= 1;
         r.all.push(new);
     }

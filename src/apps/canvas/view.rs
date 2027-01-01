@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use rune::{Color, Cursor, El, StrokeStyle, TextStyle, canvas_with, col, el, icon, row, text};
+use rune::{Color, El, StrokeStyle, TextStyle, canvas_with, col, el, icon, row, text};
 use rune::Shape as Lines;
 
 use super::hand;
@@ -31,12 +31,24 @@ impl Hue {
 
 /// The icon of a shape. A logo has its own colour, lighter on a dark page.
 pub fn glyph(s: &'static Shape, size: f32, t: Theme) -> El {
-    let tint = s.color.map_or(t.ink, |[r, g, b]| {
-        let up = |c: u8| if t.dark { (f32::from(c) * 0.78 + 255.0 * 0.22).round() as u8 } else { c };
-        Color::srgb_u8(up(r), up(g), up(b))
-    });
-    icon(&s.icon, size).color(tint)
+    icon(&s.icon, size).color(sign_color(s.color, t))
 }
+
+/// The colour of a logo, or the one of words where it could not be seen: a black one in a dark theme, a white one in a
+/// light theme.
+pub fn sign_color(color: Option<[u8; 3]>, t: Theme) -> Color {
+    let Some([r, g, b]) = color else { return t.ink };
+    let up = |c: u8| if t.dark { (f32::from(c) * 0.78 + 255.0 * 0.22).round() as u8 } else { c };
+    let c = Color::srgb_u8(up(r), up(g), up(b));
+    let seen = |c: Color| { let (a, b) = (c.luminance(), t.lift.luminance()); (a.max(b) + 0.05) / (a.min(b) + 0.05) >= SEEN };
+    if seen(c) { return c }
+    // Black, white and grey ones have no colour to keep. Of the others as much as can be seen.
+    if r.max(g).max(b) - r.min(g).min(b) < 40 { return t.ink }
+    (1..10).map(|i| c.mix(t.ink, i as f32 / 10.0)).find(|c| seen(*c)).unwrap_or(t.ink)
+}
+
+/// The contrast that a logo needs.
+const SEEN: f32 = 1.8;
 
 /// Dots that move with the page, further apart when it is small.
 pub(crate) fn dots(t: Theme, c: Cam) -> El {
@@ -77,9 +89,10 @@ pub fn draw(s: &App, t: Theme, things: &[Thing], rects: &HashMap<u64, Rect>, rou
         let solid = |e: El| el().absolute(r[0], r[1]).w(r[2]).h(r[3]).child(e);
         out = match &x.what {
             What::Pen { line } => out.child(pen(line, r, t.ink, false, t)),
-            What::Shape { key, name, sub, .. } => out.child(solid(shape(t, super::shape(key), name, sub))),
+            What::Shape { key, name, sub, .. } => out.child(solid(shape(t, super::shape(key), name, sub, r))),
             What::Card { words, hue, .. } => out.child(solid(card(t, words, *hue, r))),
             What::Note { note, .. } => out.child(solid(note_card(s, t, *note, r))),
+            What::Picture { file, .. } => out.child(solid(pictures::lying(s, t, *file, r[2], r[3]))),
             _ => out,
         };
     }
@@ -135,19 +148,12 @@ pub(crate) fn pen(line: &[P], b: Rect, c: Color, on: bool, t: Theme) -> El {
     })
 }
 
-pub(crate) fn dot(t: Theme, x: f32, y: f32, round: f32, cursor: Cursor) -> El {
-    el().absolute(x - 6.0, y - 6.0).size(12.0, 12.0).radius(round).fill(t.lift).border(2.0, t.ink).cursor(cursor)
-}
-
-pub(crate) fn corner(t: Theme, r: Rect) -> El {
-    dot(t, r[2], r[3], 4.0, Cursor::ResizeNwse)
-}
-
-fn shape(t: Theme, z: &'static Shape, name: &str, sub: &str) -> El {
+fn shape(t: Theme, z: &'static Shape, name: &str, sub: &str, r: Rect) -> El {
+    let lines = super::name_lines(r[3], !sub.is_empty());
     let under = (!sub.is_empty()).then(|| text(sub.to_owned()).font(theme::UI_SMALL).color(t.soft).w_full().truncate());
     row().w_full().h_full().px(14.0).gap(13.0).items_center().radius(12.0).fill(t.lift).border(1.0, t.line)
         .shadow(1.0, 3.0, Color::BLACK.alpha(if t.dark { 0.2 } else { 0.06 }))
-        .child(glyph(z, 28.0, t)).child(col().grow(1.0).min_w(0.0).child(text(name.to_owned()).font(SHAPE_NAME).color(t.ink).w_full().truncate()).children(under))
+        .child(glyph(z, super::sign_size(r[2], r[3]), t)).child(col().grow(1.0).min_w(0.0).child(text(name.to_owned()).font(SHAPE_NAME).color(t.ink).w_full().max_lines(lines)).children(under))
 }
 
 fn card(t: Theme, words: &str, hue: Hue, r: Rect) -> El {
@@ -160,14 +166,17 @@ fn card(t: Theme, words: &str, hue: Hue, r: Rect) -> El {
 
 fn note_card(s: &App, t: Theme, note: u64, r: Rect) -> El {
     let Some(h) = s.note(note) else { return el() };
-    let pic = h.picture.map(|f| pictures::filling(s, t, f, r[2], super::thing::PICTURE).radius(8.0));
+    // The picture has what the words leave.
+    let left = r[3] - super::thing::NOTE[1];
+    let pic = h.picture.filter(|_| left > 40.0).map(|f| pictures::filling(s, t, f, r[2], left).radius(8.0));
+    let lines = if pic.is_some() { 2 } else { (((r[3] - 48.0) / 19.0) as usize).clamp(1, 30) };
     let gone = h.trashed.is_some();
     let under = if gone { "In the Trash".to_owned() } else { h.preview.clone() };
     col().w_full().h_full().radius(8.0).clip_corners([8.0; 4]).fill(t.lift).border(1.0, t.line).shadow(1.0, 4.0, Color::BLACK.alpha(if t.dark { 0.2 } else { 0.07 }))
         .children(pic)
         .child(col().w_full().px(14.0).pt(12.0).gap(2.0).opacity(if gone { 0.6 } else { 1.0 })
             .child(text(title(h).to_owned()).font(theme::UI_STRONG).color(t.ink).w_full().truncate())
-            .child(text(under).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(2)))
+            .child(text(under).font(theme::UI_SMALL).color(t.soft).w_full().max_lines(lines)))
 }
 
 fn area(t: Theme, name: &str, hue: Hue, r: Rect) -> El {

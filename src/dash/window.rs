@@ -213,6 +213,7 @@ fn get(s: &mut App, names: Vec<String>) {
 
 /// Asks for the code of the other device.
 pub fn give(s: &mut App, tx: &mut Tx) {
+    s.dash.hand.answered();
     let way = Some(Way::Give { edit: ui::typing(""), busy: false, wrong: None });
     if let Some(w) = at(s) {
         w.way = way;
@@ -300,7 +301,7 @@ fn for_ai(s: &mut App, tx: &mut Tx) {
 fn made_up(t: Theme, source: &str, w: f32) -> Option<El> {
     if !source.contains(gallery::MADE_UP) { return None }
     let who = board::plan(source).ok().and_then(|p| gallery::real(&p)).map(|r| r.0);
-    let words = col().min_w(0.0).gap(2.0).child(text("These numbers are made up").font(theme::UI_ON).color(t.ink))
+    let words = col().min_w(0.0).gap(2.0).child(text("These are example numbers").font(theme::UI_ON).color(t.ink))
         .child(text(match who { Some(w) => format!("Put yours in with a key from {w}."), None => "Connect the tool you use, and a first dashboard is made from what it sends.".into() }).font(theme::UI_SMALL).color(t.soft).w_full().wrap());
     let buttons = match who {
         Some(w) => row().child(ui::primary(t, "dash-real", &format!("Use my {w}")).on_press(use_real)),
@@ -320,7 +321,7 @@ fn service(s: &mut App, kind: Kind, tx: &mut Tx) {
 fn clean(a: &str) -> Result<String, &'static str> {
     let a = a.trim();
     let a = if a.contains("://") { a.to_owned() } else { format!("https://{a}") };
-    if (a.starts_with("https://") || a.starts_with("http://127.0.0.1:")) && board::host(&a).contains('.') && !a.contains(char::is_whitespace) { Ok(a) } else { Err("A web address that begins with https:// belongs here") }
+    if (a.starts_with("https://") || a.starts_with("http://127.0.0.1:")) && board::host(&a).contains('.') && !a.contains(char::is_whitespace) { Ok(a) } else { Err("Type an address that begins with https://") }
 }
 
 fn ask(s: &mut App, tx: &mut Tx) {
@@ -442,11 +443,11 @@ pub fn names(s: &mut App, all: Result<Vec<String>, String>) {
     }
 }
 
-fn save_key(s: &mut App, _: &mut Tx) {
+fn save_key(s: &mut App, tx: &mut Tx) {
     let Some(x) = at(s).and_then(|w| w.secret.as_mut()).filter(|x| !x.busy) else { return };
     let words = x.edit.expose_secret(|k| k.trim().to_owned());
-    if words.is_empty() { x.wrong = Some("Paste the key first".into()); return }
-    if words.contains(['\n', '\r']) || !words.is_ascii() { x.wrong = Some("That isn\u{2019}t a key. It is one word without spaces".into()); return }
+    if words.is_empty() { x.wrong = Some("Paste the key first".into()); return over::again("dash-secret", tx) }
+    if words.contains(['\n', '\r']) || !words.is_ascii() { x.wrong = Some("That isn\u{2019}t a key. It is one word without spaces".into()); return over::again("dash-secret", tx) }
     // People copy the word in front of it too.
     let words = words.strip_prefix("Bearer ").unwrap_or(&words).to_owned();
     (x.busy, x.wrong) = (true, None);
@@ -513,7 +514,7 @@ fn pick(s: &App, t: Theme, win: (f32, f32)) -> El {
         let one = ((room - (n - 1.0) * 12.0) / n).floor();
         let ways = row().w_full().flex_wrap().gap(12.0)
             .child(way(t, "dash-web", &icons::GLOBE, "From a web address", "Any API that answers with JSON, or a sheet as CSV", one).on_press(|s: &mut App, tx: &mut Tx| service(s, Kind::Web, tx)))
-            .child(way(t, "dash-mcp", &icons::PLUG, "From an MCP service", "Sign in, choose what to ask, and that is all", one).on_press(|s: &mut App, tx: &mut Tx| service(s, Kind::Mcp, tx)))
+            .child(way(t, "dash-mcp", &icons::PLUG, "From an MCP service", "Sign in and choose the data to show", one).on_press(|s: &mut App, tx: &mut Tx| service(s, Kind::Mcp, tx)))
             .child(way(t, "dash-ai", &icons::QUICK, "Let an AI write it", "Copy the guide, give it to your AI, and paste what you get", one).on_press(|s: &mut App, tx: &mut Tx| {
                 tx.copy(gallery::brief("", &[]));
                 begin(s, "");
@@ -555,7 +556,7 @@ fn ask_view(s: &App, w: &Win, t: Theme, win: (f32, f32)) -> El {
     let Step::Service { kind, wants_key, tools, busy, wrong, signs } = &w.step else { return el() };
     let (title, about, hint) = match kind {
         Kind::Web => ("From a web address", "The address of an API that answers with JSON, or of a sheet as CSV. It is asked from this device and from nowhere else.", "https://api.example.com/stats"),
-        Kind::Mcp => ("From an MCP service", "Many tools give AI apps a door to their data. A dashboard can use the same door, without an AI in between.", "https://mcp.example.com/mcp"),
+        Kind::Mcp => ("From an MCP service", "Many tools have an MCP server that gives AI apps their data. A dashboard can read from it too, and needs no AI.", "https://mcp.example.com/mcp"),
     };
     let field = row().w_full().h(t.tall(40.0)).px(12.0).items_center().radius(8.0).border(1.0, if wrong.is_some() { t.red } else if w.address.focused { t.soft } else { t.line })
         .child(ui::input(&w.address, "dash-address", hint, t).on_edit_opt(|s: &mut App| at(s).map(|w| &mut w.address)).on_input_change(|s: &mut App, _| if let Some(Win { step: Step::Service { wrong, tools, .. }, .. }) = at(s) { (*wrong, *tools) = (None, None) }).on_submit(ask));
@@ -670,7 +671,7 @@ fn get_view(s: &App, t: Theme, win: (f32, f32)) -> El {
     let parts = x.code.as_bytes().chunks(4).map(|c| text(String::from_utf8_lossy(c).into_owned()).font(theme::UI_ALOUD).color(t.ink)).collect::<Vec<_>>();
     let step = |n: &str, words: &str| row().w_full().gap(11.0).items_start().child(el().size(22.0, 22.0).shrink_by(0.0).center().radius(11.0).fill(t.wash).child(text(n.to_owned()).font(theme::UI_LABEL).color(t.ink))).child(text(words.to_owned()).font(theme::UI).color(t.ink).pt(1.0).grow(1.0).min_w(0.0).wrap());
     let page = col().w_full().px(26.0).pt(26.0).pb(24.0)
-        .child(text("Get it from another device").font(theme::UI_PAGE).color(t.ink).w_full().wrap().pr(30.0).pb(6.0))
+        .child(text("Get the key from another device").font(theme::UI_PAGE).color(t.ink).w_full().wrap().pr(30.0).pb(6.0))
         .child(soft(t, format!("You don\u{2019}t have to type {what} again when one of your devices has it.")))
         .child(row().key("hand-shows").w_full().mt(18.0).py(18.0).gap(if t.phone { 14.0 } else { 18.0 }).justify_center().radius(10.0).fill(t.wash).role("group").label(format!("Code {}", x.code.chars().map(String::from).collect::<Vec<_>>().join(" "))).children(parts))
         .child(col().w_full().pt(18.0).gap(10.0)
@@ -678,26 +679,26 @@ fn get_view(s: &App, t: Theme, win: (f32, f32)) -> El {
             .child(step("2", "It says that this device asks for it. Press Send it."))
             .child(step("3", "Type the code there.")))
         .children(away.then(|| text("You are offline. Both devices need a connection for this.").font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(14.0).role("alert")))
-        .child(locked(t, "The other device locks the key with this code before it sends it. We pass it on, can\u{2019}t open it, and keep no copy."))
+        .child(locked(t, "The other device encrypts the key with this code before it is sent. We can\u{2019}t read it, and we keep no copy."))
         .child(row().w_full().pt(18.0).justify_end().child(ui::plain(t, "hand-back", "Back").on_press(back_out)));
-    ui::window_around(t, win, 460.0, "Get it from another device", page)
+    ui::window_around(t, win, 460.0, "Get the key from another device", page)
 }
 
 fn give_view(s: &App, t: Theme, edit: &TextEdit, busy: bool, wrong: Option<&str>, win: (f32, f32)) -> El {
-    let page = col().w_full().px(26.0).pt(26.0).pb(24.0).child(text("Send it to another device").font(theme::UI_PAGE).color(t.ink).w_full().wrap().pr(30.0).pb(6.0));
+    let page = col().w_full().px(26.0).pt(26.0).pb(24.0).child(text("Send the key to another device").font(theme::UI_PAGE).color(t.ink).w_full().wrap().pr(30.0).pb(6.0));
     let page = match &s.dash.hand.asked {
-        None => page.child(soft(t, "None of your devices asks for a key now. Open the dashboard on the other device, press Add key, and then Get it from another device."))
+        None => page.child(soft(t, "None of your devices asks for a key now. Open the dashboard on the other device, press Add key, and then Get the key from another device."))
             .children(wrong.map(|e| text(e.to_owned()).font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert"))),
         Some(a) => page.child(soft(t, format!("{} asks for {}. Only send it if that is you. Type the code that is on its screen.", a.device, hand::what(&a.names))))
             .child(row().w_full().h(t.tall(44.0)).mt(16.0).px(12.0).items_center().radius(8.0).border(1.0, if wrong.is_some() { t.red } else if edit.focused { t.soft } else { t.line })
                 .child(ui::input(edit, "hand-code", "Twelve letters and numbers", t).on_edit_opt(|s: &mut App| match at(s).and_then(|w| w.way.as_mut()) { Some(Way::Give { edit, .. }) => Some(edit), _ => None })
                     .on_input_change(|s: &mut App, _| if let Some(Way::Give { wrong, .. }) = at(s).and_then(|w| w.way.as_mut()) { *wrong = None }).on_submit(give_now)))
             .children(wrong.map(|e| text(e.to_owned()).key("hand-wrong").font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert")))
-            .child(locked(t, "It is locked with that code here, and opened there. We pass it on, can\u{2019}t open it, and keep no copy.")),
+            .child(locked(t, "The key is encrypted with that code before it is sent. We can\u{2019}t read it, and we keep no copy.")),
     };
     let page = page.child(row().w_full().pt(20.0).gap(6.0).justify_end().child(ui::plain(t, "hand-back", "Back").on_press(back_out))
         .children(s.dash.hand.asked.is_some().then(|| ui::primary(t, "hand-go", if busy { "Sending\u{2026}" } else { "Send" }).h(36.0).opacity(if busy { 0.6 } else { 1.0 }).on_press(give_now))));
-    ui::window_around(t, win, 460.0, "Send it to another device", page)
+    ui::window_around(t, win, 460.0, "Send the key to another device", page)
 }
 
 fn secret(s: &App, t: Theme, x: &Secret, win: (f32, f32)) -> El {
@@ -710,10 +711,10 @@ fn secret(s: &App, t: Theme, x: &Secret, win: (f32, f32)) -> El {
         .child(el().h(16.0)).child(field)
         .children(x.wrong.clone().map(|e| text(e).key("dash-key-wrong").font(theme::UI_SMALL).color(t.red).w_full().wrap().pt(8.0).role("alert")))
         .child(row().w_full().pt(16.0).gap(9.0).items_start().child(icon(&icons::SHIELD, 16.0).color(t.green).mt(1.0)).child(text("It stays in the secure storage of this device. It isn\u{2019}t in your note, and we keep no copy.").font(theme::UI_SMALL).color(t.soft).grow(1.0).min_w(0.0).wrap()))
-        .children(hand::can(s).then(|| { let n = keys::name(&x.host, &x.account); row().w_full().pt(14.0).child(ui::outline(t, "hand-get", "Get it from another device").on_press(move |s: &mut App| get(s, vec![n.clone()]))) }))
+        .children(hand::can(s).then(|| { let n = keys::name(&x.host, &x.account); row().w_full().pt(14.0).child(ui::outline(t, "hand-get", "Get the key from another device").on_press(move |s: &mut App| get(s, vec![n.clone()]))) }))
         .child(row().w_full().pt(20.0).gap(6.0).justify_end()
             .child(ui::plain(t, "dash-key-no", "Not now").on_press(|s: &mut App, tx: &mut Tx| { let alone = seen(s).and_then(|w| w.secret.as_ref()).is_none_or(|x| x.alone); if alone { over::close(s, tx) } else if let Some(w) = at(s) { w.secret = None } }))
-            .child(ui::primary(t, "dash-key-save", if x.busy { "Keeping\u{2026}" } else { "Keep" }).h(36.0).opacity(if x.busy { 0.6 } else { 1.0 }).on_press(save_key)));
+            .child(ui::primary(t, "dash-key-save", if x.busy { "Saving\u{2026}" } else { "Save key" }).h(36.0).opacity(if x.busy { 0.6 } else { 1.0 }).on_press(save_key)));
     ui::window_around(t, win, 460.0, "Key", page)
 }
 
@@ -734,7 +735,7 @@ fn list(s: &App, t: Theme, all: Option<&[String]>, win: (f32, f32)) -> El {
     let page = col().w_full().px(26.0).pt(26.0).pb(24.0).child(text("Keys and sign-ins").font(theme::UI_PAGE).color(t.ink).w_full().wrap().pr(30.0).pb(6.0))
         .child(soft(t, "What your dashboards use on this device. They are in its secure storage, in no note, and we never get them.")).child(body)
         .children(hand::can(s).then(|| row().w_full().flex_wrap().pt(18.0).gap(8.0)
-            .children(all.is_some_and(|a| a.iter().any(|n| !n.starts_with("mcp "))).then(|| ui::outline(t, "hand-give", "Send to another device").on_press(give)))
-            .child(ui::outline(t, "hand-get", "Get from another device").on_press(|s: &mut App| get(s, Vec::new())))));
+            .children(all.is_some_and(|a| a.iter().any(|n| !n.starts_with("mcp "))).then(|| ui::outline(t, "hand-give", "Send keys to another device").on_press(give)))
+            .child(ui::outline(t, "hand-get", "Get keys from another device").on_press(|s: &mut App| get(s, Vec::new())))));
     ui::window_around(t, win, 480.0, "Keys and sign-ins", page)
 }

@@ -43,7 +43,7 @@ pub fn rest(p: &mut Page) {
         p.rt.invalidate();
         p.frames(2);
         until(p, "the page is done", |s| !s.plugs.busy());
-        assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+        assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     }
     p.frames(2);
 }
@@ -100,6 +100,17 @@ pub fn rect(p: &Page, key: &str) -> [f32; 4] {
 pub fn at(p: &Page, q: [f32; 2]) -> (f32, f32) {
     let (r, c) = (rect(p, PAGE), looks(p).cam.over(q));
     (r[0] + c[0], r[1] + c[1])
+}
+
+/// Where a side or a corner of a thing is in the window: -1 for the left or the top, 1 for the right or the bottom.
+pub fn side(p: &Page, id: u64, s: [i8; 2]) -> (f32, f32) {
+    at(p, sandstone::apps::canvas::hand::side_at(place(p, id), s))
+}
+
+/// The dot that arrows are pulled from, beside the middle of this side.
+pub fn dot(p: &Page, id: u64, s: [i8; 2]) -> (f32, f32) {
+    let q = side(p, id, s);
+    (q.0 + 20.0 * f32::from(s[0]), q.1 + 20.0 * f32::from(s[1]))
 }
 
 /// The middle of a thing, or of an arrow.

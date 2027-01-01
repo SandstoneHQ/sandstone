@@ -2,6 +2,7 @@
 
 1. Raise `version` in `Cargo.toml` and write what is new in `docs/releases/VERSION.md`.
 2. `regression/run` has to pass, `cargo test` on a Mac too, and `tools/random` finds nothing.
+   When something about syncing or keys changed, `regression/run --sync` first, it is quicker. And an account of the version before with thousands of notes has to open: `BEFORE=FOLDER cargo test --test safe -- a_large_account_from_before`, where FOLDER is what that version left, with `server.sql` in it. Accounts of all kinds too, a hundred or more: put `tests/data/messy/leaves.rs` into `tests` of the version before, run it with `TO=ALL/NUMBER SEED=NUMBER cargo test --test leaves` and the server of that version, make an empty `files` in each, and then `BEFORE_ALL=ALL SEED=NUMBER cargo test --test safe -- accounts_from_before` here. An odd NUMBER is closed with something that wasn't sent.
 3. Commit, then `git tag vVERSION && git push --tags`, in the public repository, where the builds are free. GitHub builds the Mac and Linux files with `bin/pack`, which also turns on counting, see docs/counting.md.
    When GitHub has no Mac free, a job is given up after 15 minutes. `gh run rerun ID --failed` asks again for that one, and `gh workflow run packages.yml -f mac=macos-15-intel` asks for another kind.
    Without GitHub, `tools/older-system FOLDER` and `SYSTEM=FOLDER bin/pack` make the Linux files here, for every system since Ubuntu 22.04 and Debian 12. `bin/release --files target/release-files` takes them from there.

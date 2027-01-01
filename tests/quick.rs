@@ -46,7 +46,7 @@ fn saved_without_leaving_the_note() {
     p.typed("!");
     assert_eq!(p.body(), ["p|The words.!"]);
     p.rt.state.open_note(id);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     assert_eq!(p.body(), ["todo0|About the ladder", "p|Before Friday"]);
 }

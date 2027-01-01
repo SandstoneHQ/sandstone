@@ -53,7 +53,37 @@ pub enum Kind {
     Cell(Cell),
 }
 
+/// The first words under the title of a note, of all its lines. A list of facts says little in a line, so what is written under it comes
+/// first, and without any the facts themselves, not what they are called.
+pub fn preview<'a>(all: impl Iterator<Item = (Kind, &'a str)>) -> String {
+    let all: Vec<_> = all.skip(1).collect();
+    let fact = |k: Kind| matches!(k, Kind::Cell(c) if c.side);
+    if !all.iter().any(|x| fact(x.0)) { return first_words(all.iter()) }
+    let out = first_words(all.iter().filter(|x| !fact(x.0) && !matches!(x.0, Kind::Heading | Kind::Subheading | Kind::File(_))));
+    if !out.is_empty() { return out }
+    first_words(all.iter().filter(|x| !matches!(x.0, Kind::Cell(c) if c.names())))
+}
+
+fn first_words<'a>(all: impl Iterator<Item = &'a (Kind, &'a str)>) -> String {
+    let (mut out, mut last) = (String::new(), None);
+    for &(kind, text) in all.filter(|x| !matches!(x.0, Kind::Dash | Kind::Plug) && !x.1.trim().is_empty()) {
+        // Lines under each other are one line here. Whatever ended with the line gets a comma in a list and else a full stop.
+        if let Some(before) = last.replace(kind) && before != Kind::Code && !out.ends_with(['.', ',', ':', ';', '!', '?', '\u{2026}']) {
+            out.push(if before.is_item() && kind.is_item() { ',' } else { '.' });
+        }
+        for w in text.split_whitespace() {
+            if out.len() + w.len() > 160 { return out }
+            if !out.is_empty() { out.push(' ') }
+            out.push_str(w);
+        }
+    }
+    out
+}
+
 impl Kind {
+    /// One of several short things under each other.
+    fn is_item(self) -> bool { matches!(self, Kind::Bullet(_) | Kind::Number(_) | Kind::Todo { .. } | Kind::Cell(_) | Kind::File(_)) }
+
     pub fn level(self) -> Option<u8> {
         match self {
             Kind::Bullet(l) | Kind::Number(l) | Kind::Todo { level: l, .. } => Some(l),
@@ -109,6 +139,47 @@ pub struct Ticker {
 
 /// How highlighted words are kept: as a colour, the one inline mark Rune has to spare.
 pub const HIGHLIGHT: &str = "#ffe99a";
+
+/// Words between two signs, as Markdown has them.
+pub struct Signed {
+    from: usize,
+    /// How long the sign before them is.
+    open: usize,
+    end: usize,
+    /// Where the sign after them ends.
+    at: usize,
+    mark: Mark,
+}
+
+/// `**bold**`, `*italic*`, `_italic_`, `~~crossed out~~`, `==marked==`, code between two backticks and `[words](address)`, when they
+/// end at `at`. What is only a star or a line between words, a name like `one_two_` or a part of a web address stays as it is.
+pub fn signed(words: &str, marks: &[MarkRange], at: usize) -> Option<Signed> {
+    let own = |s: &Signed| {
+        let sign = |r: &Range<usize>| r.start < s.from + s.open && r.end > s.from || r.start < s.at && r.end > s.end;
+        let web = || if matches!(s.mark, Mark::Link(_)) { Vec::new() } else { crate::links::bare(words, marks) };
+        !marks.iter().any(|m| matches!(m.mark, Mark::Link(_) | Mark::Code) && sign(&m.range())) && !web().iter().any(sign)
+    };
+    let inner_is = |s: &str| !s.is_empty() && !s.starts_with(char::is_whitespace) && !s.ends_with(char::is_whitespace) && !s.contains('\n');
+    if words[..at].ends_with(')') {
+        let end = words[..at].rfind("](")?;
+        let from = words[..end].rfind('[')?;
+        let (inner, to) = (&words[from + 1..end], &words[end + 2..at - 1]);
+        let whole = ["https://", "http://", "mailto:"].iter().any(|p| to.starts_with(p));
+        // An address can have brackets of its own, and then this one isn't the last.
+        let open = to.matches('(').count() != to.matches(')').count();
+        if !inner_is(inner) || inner.contains(']') || words[..from].ends_with(['!', '[']) || !whole || open { return None }
+        return Some(Signed { from, open: 1, end, at, mark: Mark::Link(crate::editor::address(to)?) }).filter(own);
+    }
+    let (sign, mark) = [("**", Mark::Bold), ("~~", Mark::Strike), ("==", highlight()), ("`", Mark::Code), ("*", Mark::Italic), ("_", Mark::Italic)]
+        .into_iter().find(|(s, _)| words[..at].ends_with(s))?;
+    let (open, end) = (sign.len(), at - sign.len());
+    let from = words[..end].rfind(sign)?;
+    let inner = &words[from + open..end];
+    let c = sign.chars().next()?;
+    let beside = |x: Option<char>| x.is_some_and(|x| x.is_alphanumeric() || x == c);
+    if !inner_is(inner) || inner.starts_with(c) || inner.ends_with(c) || beside(words[..from].chars().next_back()) || beside(words[at..].chars().next()) { return None }
+    Some(Signed { from, open, end, at, mark }).filter(own)
+}
 
 pub fn highlight() -> Mark {
     Mark::Color(HIGHLIGHT.into())
@@ -217,6 +288,29 @@ impl Data {
             }
         }
         at >= r.end
+    }
+
+    fn without(&self, s: &Signed) -> Data {
+        let mut new = Data { id: self.id, ..self.slice(0..s.from) };
+        new.push(&self.slice(s.from + s.open..s.end));
+        new.push(&self.slice(s.at..self.text.len()));
+        new.set_mark(&(s.from..s.end - s.open), &s.mark, true);
+        new
+    }
+
+    /// The same with every sign in it read, for words that come from elsewhere.
+    pub fn read_signs(mut self) -> Data {
+        // A line this long is data, and nobody put stars around its words.
+        if !self.kind.takes_marks() || self.text.len() > 20_000 { return self }
+        let mut at = 0;
+        while let Some(i) = self.text[at..].find(['*', '_', '~', '=', '`', ')']) {
+            at += i + 1;
+            if let Some(s) = signed(&self.text, &self.marks, at) {
+                self = self.without(&s);
+                at = s.end - s.open;
+            }
+        }
+        self
     }
 
     fn set_mark(&mut self, r: &Range<usize>, mark: &Mark, on: bool) {
@@ -471,33 +565,8 @@ impl Doc {
         &self.blocks[0].edit.text
     }
 
-    /// The first words under the title, for the list.
-    /// The first words under the title. A list of facts says little in a line, so what is written under it comes first,
-    /// and without any the facts themselves, not what they are called.
-    pub fn preview(&self) -> String {
-        let fact = |b: &&Block| matches!(b.kind, Kind::Cell(c) if c.side);
-        let all = &self.blocks[1.min(self.blocks.len())..];
-        if !all.iter().any(|b| fact(&b)) { return Doc::first_words(all.iter()) }
-        let out = Doc::first_words(all.iter().filter(|b| !fact(b) && !matches!(b.kind, Kind::Heading | Kind::Subheading | Kind::File(_))));
-        if !out.is_empty() { return out }
-        Doc::first_words(all.iter().filter(|b| !matches!(b.kind, Kind::Cell(c) if c.names())))
-    }
-
-    fn first_words<'a>(all: impl Iterator<Item = &'a Block>) -> String {
-        let mut out = String::new();
-        for b in all.filter(|b| !matches!(b.kind, Kind::Dash | Kind::Plug)) {
-            for w in b.edit.text.split_whitespace() {
-                if out.len() + w.len() > 160 {
-                    return out;
-                }
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(w);
-            }
-        }
-        out
-    }
+    /// The first words under the title, for the list and for cards.
+    pub fn preview(&self) -> String { preview(self.blocks.iter().map(|b| (b.kind, b.edit.text.as_str()))) }
 
     pub fn words(&self) -> usize {
         self.blocks.iter().filter(|b| !matches!(b.kind, Kind::Dash | Kind::Plug)).map(|b| b.edit.text.split_whitespace().count()).sum()
@@ -956,6 +1025,7 @@ impl Doc {
         self.note_shadow();
         if cause == Cause::Typed {
             self.shorthand(id, now);
+            self.signs(id, now);
         }
     }
 
@@ -1009,6 +1079,22 @@ impl Doc {
             self.step(i, 1, vec![rest], Sel::caret(id, 0), now);
         }
         self.seal();
+    }
+
+    /// Makes what `signed` found of it, once the last sign is typed.
+    fn signs(&mut self, id: u64, now: f64) {
+        let Some(i) = self.find(id) else { return };
+        let b = &self.blocks[i];
+        let at = b.edit.focus;
+        if b.edit.anchor != at || !b.kind.takes_marks() { return }
+        let Some(s) = signed(&b.edit.text, b.edit.marks(), at) else { return };
+        let (new, mark) = (b.data().without(&s), s.mark);
+        self.seal();
+        self.step(i, 1, vec![new], Sel::caret(id, s.end - s.open), now);
+        self.seal();
+        // What comes after it is as it was before.
+        let e = &mut self.blocks[i].edit;
+        if e.active_marks().contains(&mark) { e.toggle_mark(mark) }
     }
 
     /// Removes what is selected. False when nothing is.
@@ -1539,10 +1625,18 @@ impl Doc {
     pub fn link(&self) -> Option<String> {
         let sel = self.selection()?;
         let ((i, from), _) = self.ordered(sel)?;
-        self.link_at(self.blocks[i].id, from)
+        self.made_link(self.blocks[i].id, from)
     }
 
+    /// Where the words at this place lead: the link that was made there, or the web address that they are.
     pub fn link_at(&self, id: u64, at: usize) -> Option<String> {
+        self.made_link(id, at).or_else(|| {
+            let b = self.get(id).filter(|b| b.kind != Kind::Code)?;
+            crate::links::bare(&b.edit.text, b.edit.marks()).into_iter().find(|r| r.contains(&at)).map(|r| b.edit.text[r].to_owned())
+        })
+    }
+
+    fn made_link(&self, id: u64, at: usize) -> Option<String> {
         self.get(id)?.edit.marks().iter()
             .find(|m| m.start <= at && at < m.end.max(m.start + 1) && matches!(m.mark, Mark::Link(_)))
             .and_then(|m| m.mark.link_url().map(str::to_owned))

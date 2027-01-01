@@ -61,7 +61,11 @@ fn stem(name: &str) -> &str {
 const MOST: usize = 300_000;
 
 fn walk(dir: &Path, under: &str, out: &mut Vec<Page>, bare: &mut Vec<String>, into: &Into, depth: usize) -> Result<(), String> {
-    let mut all: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{} could not be read: {e}", dir.display()))?.flatten().collect();
+    let mut all: Vec<_> = std::fs::read_dir(dir).map_err(|e| {
+        let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
+        // A Mac asks before an app may look into Documents or iCloud, and somebody said no.
+        if e.kind() == std::io::ErrorKind::PermissionDenied { format!("Sandstone isn\u{2019}t allowed to read {name}. Import it again with Choose another folder, and pick it there") } else { format!("{name} could not be read: {e}") }
+    })?.flatten().collect();
     all.sort_by_key(|e| natural(&e.file_name().to_string_lossy()));
     // A Mac leaves a hidden file in each folder somebody looked into.
     if !under.is_empty() && all.iter().all(|e| e.file_name().to_string_lossy().starts_with('.')) { bare.push(under.to_owned()) }
@@ -463,6 +467,8 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
             let mut facts: Vec<Vec<Data>> = Vec::new();
             let person = front.iter().any(|(k, v)| k == "person" && v.first().is_some_and(|v| v == "true"));
             if person { note.card = Some(Box::default()) }
+            // An event says it right after its date.
+            let when = front.iter().find(|x| matches!(x.0.as_str(), "date" | "due")).and_then(|x| moment(x.1.first()?, when::today(offset))).map(|d| d.0);
             for (k, v) in front {
                 let one = v.first().map(String::as_str).unwrap_or_default();
                 match k.as_str() {
@@ -476,6 +482,7 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
                     "created" | "date created" | "created_at" | "creation date" => note.created = seconds(one, offset).or(note.created),
                     "edited" | "updated" | "modified" | "date modified" | "last modified" | "updated_at" => note.edited = seconds(one, offset).or(note.edited),
                     "date" | "due" => note.date = moment(one, when::today(offset)).map(|d| d.0),
+                    "ends" | "end" | "repeats" | "repeat" | "until" | "except" | "reminder" if let Some(d) = when && note.times.read_line(&k, &v.join(", "), d, when::today(offset)) => {}
                     "pinned" => note.pinned = one == "true" || one == "yes",
                     "status" => note.status = usual(one),
                     // Settings of the other app say nothing here.
@@ -539,14 +546,22 @@ pub fn read(source: Source, from: &[PathBuf], into: &mut Into) -> Went {
             into.leave(format!("{}, which could not be read", p.name()));
             continue;
         };
-        // A picture on it isn't shown here. It comes as a note of its own when no other shows it, and its name says which it is.
-        let mut file = |f: &str| match all.find("", f).or_else(|| all.find(&dir, f)).and_then(|i| all.ids.get(&i)) {
-            Some(id) => drawn::Shows::Note(*id),
-            None => drawn::Shows::Words(f.rsplit('/').next().unwrap_or(f).to_owned()),
+        // Anything that is neither a note nor a picture comes as a note of its own when no other shows it, and its name says
+        // which it is.
+        let mut file = |f: &str| {
+            let name = f.rsplit('/').next().unwrap_or(f).to_owned();
+            let Some(i) = all.find("", f).or_else(|| all.find(&dir, f)) else { return drawn::Shows::Words(name) };
+            if let Some(id) = all.ids.get(&i) { return drawn::Shows::Note(*id) }
+            let pictured = name.rsplit_once('.').is_some_and(|(_, e)| crate::pictures::ENDS.contains(&e.to_lowercase().as_str()));
+            if !pictured { return drawn::Shows::Words(name) }
+            match (Here { into: &mut *into, all: &mut all, dir: String::new() }).file(i, "").map(|d| d.kind) {
+                Some(Kind::Picture(p)) => drawn::Shows::Picture(p.file, name),
+                _ => drawn::Shows::Words(name),
+            }
         };
         match drawn::read(&text_of(b), &mut file, &plain) {
             Some((things, lost)) => {
-                into.canvas(&name, things)?;
+                into.canvas(&name, &folders(&dir, false), things)?;
                 if lost > 0 { into.leave(format!("{} on the canvas {name}, because {} to a whole group", if lost == 1 { "An arrow".to_owned() } else { format!("{lost} arrows") }, if lost == 1 { "it leads" } else { "they lead" })); }
             }
             None => into.leave(format!("{name}.canvas, which isn\u{2019}t a canvas")),

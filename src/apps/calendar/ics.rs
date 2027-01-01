@@ -50,6 +50,17 @@ pub struct Time {
     pub event: usize,
 }
 
+impl Time {
+    /// How many minutes it goes on, and how many more days in minutes when it has no hour.
+    pub fn long(&self) -> u32 {
+        let m = |d: Date| d.day * 1440 + i64::from(d.minute.unwrap_or(0));
+        u32::try_from((m(self.end) - m(self.start)).clamp(0, crate::times::LONGEST * 1440)).unwrap_or(0)
+    }
+
+    /// One that ends at midnight isn't on the next day.
+    pub fn last_day(&self) -> i64 { if self.end.day > self.start.day && self.end.minute == Some(0) { self.end.day - 1 } else { self.end.day } }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum At {
     Day(i64),

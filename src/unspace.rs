@@ -7,12 +7,15 @@ use crate::spaces::{self, Space, Within};
 use crate::store::{Folder, Head, Write};
 use crate::theme::{self, Theme};
 use crate::{icons, menu, trash, when};
+use crate::ui::SoftEdge;
 use rune::{El, Tx, col, row, text};
 
 /// All that went, as it was.
 #[derive(Clone, Debug)]
 pub struct Wiped {
     space: Space,
+    /// Its private folders.
+    inner: Vec<Space>,
     folders: Vec<Folder>,
     sections: Vec<Folder>,
     notes: Vec<Head>,
@@ -26,8 +29,8 @@ pub struct Wiped {
 fn count(s: &App, id: u64) -> [usize; 3] {
     let id = Some(id);
     [
-        s.notes.iter().filter(|h| h.space == id && h.trashed.is_none()).count(),
-        s.folders.iter().chain(&s.sections).filter(|f| f.space == id).count(),
+        s.notes.iter().filter(|h| s.around(h.space) == id && h.trashed.is_none()).count(),
+        s.folders.iter().chain(&s.sections).filter(|f| s.around(f.space) == id).count(),
         s.apps.canvas.all.iter().filter(|c| c.space == id).count(),
     ]
 }
@@ -52,11 +55,11 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
     let n = count(s, id);
     let say = |w: String| text(w).font(t.ui_small()).color(t.soft).w_full().wrap().px(9.0);
     let others = s.others_in(Some(id));
-    let shared = (others > 0).then(|| say(format!("It goes for {} too.", if others == 1 { "the other person in it".to_owned() } else { format!("the {others} others in it") })));
+    let shared = (others > 0).then(|| say(format!("This removes it for {} too.", if others == 1 { "the other person in it".to_owned() } else { format!("the {others} others in it") })));
     let mut last = if n[0] > 0 { format!("Notes stay in Trash for {} days.", trash::DAYS) } else { String::new() };
     if n[2] > 0 {
         if !last.is_empty() { last.push(' ') }
-        last += if n[2] == 1 { "The canvas is gone for good." } else { "Canvases are gone for good." };
+        last += if n[2] == 1 { "The canvas is deleted forever." } else { "Canvases are deleted forever." };
     }
     let homes = s.all_spaces().filter(|x| *x != Some(id) && s.may_add(*x, None)).enumerate().map(|(i, to)| {
         row().key(format!("move{i}")).w_full().h(t.row(32.0)).pl(7.0).pr(9.0).gap(8.0).items_center().radius(8.0).hover_fill(t.chosen).press_fill(t.line)
@@ -74,7 +77,7 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
         .children(shared)
         .child(menu::line(t).mt(6.0))
         .child(text("Move everything to").font(theme::UI_SMALL).color(t.soft).px(9.0).pt(4.0).pb(2.0))
-        .child(col().key("homes").w_full().max_h(t.most(224.0)).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(homes)))
+        .child(col().key("homes").w_full().max_h(t.most(224.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(homes)))
         .child(menu::line(t))
         .child(popup::red("m-wipe", &icons::TRASH, "Delete everything", t, move |s, tx| s.wipe_space(id, tx)))
         .children((!last.is_empty()).then(|| say(last).pb(8.0))))
@@ -85,9 +88,11 @@ impl App {
     pub fn wipe_space(&mut self, id: u64, tx: &mut Tx) {
         let Some(at) = self.spaces.iter().position(|x| x.id == id) else { return };
         let own = Some(id);
+        let inner: Vec<Space> = self.private_in(id).cloned().collect();
+        let theirs: std::collections::HashSet<spaces::Id> = inner.iter().map(|x| Some(x.id)).chain([own]).collect();
         let n = count(self, id);
         let (within, scope) = (self.within, self.scope);
-        let ids: Vec<u64> = self.apps.canvas.all.iter().filter(|c| c.space == own).map(|c| c.id).collect();
+        let ids: Vec<u64> = self.apps.canvas.all.iter().filter(|c| theirs.contains(&c.space)).map(|c| c.id).collect();
         let hand = self.saver.hand();
         let mut canvases = Vec::new();
         for c in ids {
@@ -97,21 +102,22 @@ impl App {
             canvases.extend(self.apps.canvas.all.iter().find(|x| x.id == c).map(|x| (x.clone(), things)));
         }
         let now = when::now();
-        let notes = self.place_many(|h| h.space == own, |h| {
+        let notes = self.place_many(|h| theirs.contains(&h.space), |h| {
             (h.space, h.folder) = (None, None);
             h.trashed.get_or_insert(now);
         });
-        let take = |all: &mut Vec<Folder>| { let (gone, stay) = std::mem::take(all).into_iter().partition(|f| f.space == own); *all = stay; gone };
+        let take = |all: &mut Vec<Folder>| { let (gone, stay) = std::mem::take(all).into_iter().partition(|f| theirs.contains(&f.space)); *all = stay; gone };
         let (folders, sections): (Vec<Folder>, Vec<Folder>) = (take(&mut self.folders), take(&mut self.sections));
         for f in folders.iter().chain(&sections) {
             self.saver.write(Write::DropFolder(f.id));
         }
         self.picks.ids.retain(|x| !folders.iter().any(|f| f.id == *x));
-        self.apps.canvas.all.retain(|c| c.space != own);
+        self.apps.canvas.all.retain(|c| !theirs.contains(&c.space));
         for (c, _) in &canvases {
             self.apps.canvas.shown.remove(&c.id);
             self.saver.write(Write::DropCanvas(c.id));
         }
+        self.drop_private(id);
         let space = self.spaces.remove(at);
         self.saver.write(Write::DropSpace(id));
         self.step_out(id, None);
@@ -125,16 +131,16 @@ impl App {
             0 => format!("{} deleted", space.name),
             n => format!("{} deleted. {} {} in Trash", space.name, crate::tags::many(n), if n == 1 { "is" } else { "are" }),
         };
-        self.say(words, Some(Undo::Wiped(Box::new(Wiped { space, folders, sections, notes, canvases, within, scope, open }))), tx);
+        self.say(words, Some(Undo::Wiped(Box::new(Wiped { space, inner, folders, sections, notes, canvases, within, scope, open }))), tx);
     }
 
     pub(crate) fn unwipe(&mut self, w: Wiped) {
-        let own = Some(w.space.id);
         // Somebody else may have made it again meanwhile, and then it is there already.
         self.spaces.retain(|x| x.id != w.space.id);
         self.saver.write(Write::Space(w.space.clone()));
         self.spaces.push(w.space);
         self.spaces.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.id.cmp(&b.id)));
+        self.keep_private(w.inner);
         for x in w.sections {
             self.restore_section(x);
         }
@@ -151,7 +157,7 @@ impl App {
         let was: std::collections::HashMap<u64, Head> = w.notes.into_iter().map(|h| (h.id, h)).collect();
         self.place_many(|h| was.contains_key(&h.id), |h| {
             let w = &was[&h.id];
-            (h.space, h.folder, h.trashed) = (own, w.folder, w.trashed);
+            (h.space, h.folder, h.trashed) = (w.space, w.folder, w.trashed);
         });
         for (c, things) in w.canvases {
             self.put_canvas(c, things);

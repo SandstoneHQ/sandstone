@@ -16,6 +16,7 @@ use crate::popup::{self, At, Menu, act};
 use crate::store::Write;
 use crate::theme::{self, Theme};
 use crate::{carry, clip, editor, icons, logos, pictures, ui};
+use crate::ui::SoftEdge;
 
 /// What a block shows: a folder in Kanban or Calendar, where 0 is all of them, or a canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -151,7 +152,7 @@ pub fn view(s: &App, t: Theme, i: usize, b: &Block, x: Inset) -> El {
             let b = kanban::board(s, x.folder());
             let n = b.lanes.len() as f32;
             let lane = ((w - 16.0 - (n - 1.0) * 6.0) / n).floor().clamp(LANE, 300.0);
-            el().key(format!("inset-body{id:x}")).w_full().scroll_x().child(lanes::draw(s, t, &lanes::of_notes(&b), lane, place).px(8.0).py(8.0))
+            el().key(format!("inset-body{id:x}")).w_full().scroll_x().child(lanes::draw(s, t, &lanes::of_notes(s, &b), lane, place).px(8.0).py(8.0))
         }
         Id::Calendar => {
             let all = calendar::days(s, x.folder(), calendar::first_day(s, by));
@@ -214,11 +215,13 @@ pub fn open(s: &mut App, id: u64, tx: &mut Tx) {
     let Some(x) = get(s, id) else { return };
     match x.app {
         Id::Canvas => {
-            let space = s.open.as_ref().and_then(|h| h.space);
             if !s.apps.canvas.all.iter().any(|c| c.id == x.of) {
                 let name = Some(s.doc.title().trim()).filter(|n| !n.is_empty()).unwrap_or("Drawing").to_owned();
                 let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
-                let c = Canvas { id: x.of, name, space, pos };
+                // It is where its note is, so whoever is let into the folder has both.
+                let (space, folder) = s.open.as_ref().map_or((None, None), |h| (h.space, h.folder));
+                let folder = folder.filter(|f| s.folder(*f).is_some() && s.may_add(space, Some(*f)));
+                let c = Canvas { id: x.of, name, space, folder, pos };
                 s.saver.write(Write::Canvas(c.clone()));
                 s.apps.canvas.all.push(c);
             }
@@ -254,11 +257,12 @@ pub fn menu(s: &App, t: Theme, block: u64) -> Option<El> {
             popup::close(s, tx);
             show(s, block, id, tx);
         });
+        let r = r.children(c.folder.map(|f| rune::text(s.folder_name(Some(f)).to_owned()).font(crate::theme::UI_SMALL).color(t.soft).max_w(110.0).truncate()));
         if x.of == id { r.child(icon(&icons::CHECK, 15.0).color(t.soft)) } else { r }
     }).collect();
     let any = !rows.is_empty();
     Some(popup::list(t, "Canvas").w(260.0)
-        .children(any.then(|| col().key("in-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows))))
+        .children(any.then(|| col().key("in-list").w_full().max_h(340.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().child(col().w_full().children(rows))))
         .children(any.then(|| line(t)))
         .child(act("in-new", &icons::PLUS, "New canvas", t, move |s, tx| {
             show(s, block, new_id(), tx);

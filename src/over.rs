@@ -30,6 +30,8 @@ pub enum Over {
     People(Box<share::Share>),
     /// A project from an old one.
     Starter(Box<crate::starter::Starter>),
+    /// Something to start a note or a project from.
+    Templates(Box<crate::templates::Win>),
     /// People from a file.
     Contacts(Box<crate::who::Contacts>),
     /// Making a dashboard, or changing one.
@@ -42,6 +44,12 @@ pub enum Over {
     Count,
     /// Telling us something.
     Tell,
+    /// Writing how a project goes.
+    Update,
+    /// Somebody with an account: who they are and what they have to do.
+    Mate(i64),
+    /// The keys of their notes.
+    Safe(Box<crate::safe::Safe>),
     /// What is in a file.
     File(Box<crate::see::See>),
 }
@@ -63,6 +71,12 @@ pub fn open(s: &mut App, w: Over, field: Option<&'static str>, tx: &mut Tx) {
             }
         }
     }
+}
+
+/// Something typed in this field was wrong, or nothing was. Pressing the button took the keyboard away from it, and the next letters
+/// belong there again.
+pub fn again(field: &'static str, tx: &mut Tx) {
+    tx.focus(field, false);
 }
 
 pub fn close(s: &mut App, tx: &mut Tx) {
@@ -88,12 +102,16 @@ pub fn view(s: &App, t: Theme, win: (f32, f32)) -> Option<El> {
         Over::Account(a) => Some(account::view(s, a, t, win)),
         Over::People(x) => Some(share::window(s, x, t, win)),
         Over::Starter(w) => Some(crate::starter::view(s, w, t, win)),
+        Over::Templates(w) => Some(crate::templates::view(s, w, t, win)),
         Over::Contacts(w) => Some(crate::who::contacts(s, w, t, win)),
         Over::Dash(w) => Some(crate::dash::window::view(s, w, t, win)),
         Over::Plug(w) => Some(crate::plug::window::view(s, w, t, win)),
         Over::Leave(w) => Some(crate::leave::view(s, w, t, win)),
         Over::Count => Some(crate::count::view(s, t, win)),
         Over::Tell => Some(crate::tell::view(s, t, win)),
+        Over::Update => Some(crate::updates::window(s, t, win)),
+        Over::Mate(who) => Some(crate::mate::view(s, t, *who, win)),
+        Over::Safe(w) => Some(crate::safe::view(s, w, t, win)),
         Over::File(w) => Some(crate::see::view(s, w, t, win)),
         Over::Offer(id) => Some(shop::view_offer(s, t, *id, win)),
     }

@@ -1,0 +1,8 @@
+Sandstone recovery key
+
+JCD0-EK9K-MA1C-NYWZ-T034-CSVK-XY5F-02N1
+
+It opens the notes of ana@example.com when you have none of your devices any more.
+Sign in to Sandstone on a new device, choose “Use the recovery key”, and type the letters or choose this file.
+
+Keep it where you keep your passwords, and give it to nobody. We don’t have a copy.

@@ -234,8 +234,8 @@ impl Focus {
     fn lengths(&self) -> Piece {
         row(LENGTHS.iter().map(|l| {
             let on = *l == self.length;
-            row([text(format!("{l} min")).size(13.0).weight(if on { 650 } else { 500 }).color(if on { "paper" } else { "ink" })]).least(34.0).pads(0.0, 13.0).radius(17.0).fill(if on { "ink" } else { "wash" }).label(format!("{l} minutes{}", if on { ", chosen" } else { "" })).key(format!("l{l}")).on(format!("length {l}"))
-        })).gap(6.0).wrap().align("center")
+            row([text(format!("{l} min")).size(13.0).weight(if on { 650 } else { 500 }).color(if on { "paper" } else { "ink" })]).least(34.0).pads(0.0, 11.0).radius(17.0).fill(if on { "ink" } else { "wash" }).label(format!("{l} minutes{}", if on { ", chosen" } else { "" })).key(format!("l{l}")).on(format!("length {l}"))
+        })).gap(4.0).wrap().align("center")
     }
 
     /// How far today is, with what somebody wants to reach.
@@ -274,7 +274,7 @@ impl Focus {
         let week: i64 = (0..7).map(|i| self.on(today - i)).sum();
         let before: i64 = (7..14).map(|i| self.on(today - i)).sum();
         let than = match week - before { _ if before == 0 => String::new(), 0 => ", the same as the week before".into(), n if n > 0 => format!(", {} more than the week before", long(n)), n => format!(", {} less than the week before", long(-n)) };
-        column([title("Two weeks"), small(format!("{} in seven days{than}", long(week))).wrap(), row(days).gap(6.0)]).gap(4.0)
+        column([title("Last 14 days"), small(format!("{} in the last seven days{than}", long(week))).wrap(), row(days).gap(6.0)]).gap(4.0)
     }
 
     /// Where the time of seven days went.
@@ -284,10 +284,10 @@ impl Focus {
         let mut of: Vec<(&str, i64)> = of.into_iter().collect();
         of.sort_by_key(|x| -x.1);
         let most = of.first()?.1 as f32;
-        Some(column([title("Where it went")].into_iter().chain(of.iter().take(6).map(|(on, n)| {
+        Some(column([title("Time for each, last 7 days")].into_iter().chain(of.iter().take(6).map(|(on, n)| {
             let part = (*n as f32 / most * 100.0).round();
             column([
-                row([text(if on.is_empty() { "Something else" } else { on }).weight(550).lines(1).grow(1.0), small(long(*n))]).gap(10.0),
+                row([text(if on.is_empty() { "Without a name" } else { on }).weight(550).lines(1).grow(1.0), small(long(*n))]).gap(10.0),
                 row([row([]).height(8.0).radius(4.0).fill(self.color(all, on)).set("w", format!("{part}%"))]).height(8.0),
             ]).gap(5.0)
         }))).gap(13.0))
@@ -295,14 +295,14 @@ impl Focus {
 
     fn list(&self, today: Day, all: &[(String, &'static str)]) -> Option<Piece> {
         let l = self.log.get(&today).filter(|l| !l.is_empty());
-        let back = self.gone.as_ref().map(|_| row([text("Taken out").grow(1.0), button("Bring it back").on("back")]).gap(10.0).pads(6.0, 0.0).key("gone"));
+        let back = self.gone.as_ref().map(|_| row([text("Removed").grow(1.0), button("Undo").on("back")]).gap(10.0).pads(6.0, 0.0).key("gone"));
         if l.is_none() && back.is_none() { return None }
         let lines = l.into_iter().flat_map(|l| l.iter().enumerate().rev()).map(|(i, x)| {
-            let name = if x.on.is_empty() { "Something else" } else { &x.on };
+            let name = if x.on.is_empty() { "Without a name" } else { &x.on };
             row([
                 row([]).width(5.0).height(34.0).radius(2.5).fill(self.color(all, &x.on)),
                 column([text(name).weight(550).lines(1), small(format!("{} to {}", clock(x.at), clock(x.at + x.long)))]).grow(1.0), text(long(x.long)).size(14.0).weight(600),
-                row([icon("x").size(15.0)]).align("center").width(34.0).height(34.0).radius(9.0).label(format!("Take out {name}, {}", clock(x.at))).key(format!("out{i}")).on(format!("out {i}")),
+                row([icon("x").size(15.0)]).align("center").width(34.0).height(34.0).radius(9.0).label(format!("Remove {name}, {}", clock(x.at))).key(format!("out{i}")).on(format!("out {i}")),
             ]).gap(12.0).pads(5.0, 0.0)
         });
         Some(column([title("Today")].into_iter().chain(back).chain(lines)).gap(5.0))
@@ -496,10 +496,10 @@ mod tests {
         t.press("start");
         t.minute(9 * 60 + 10);
         t.press("stop");
-        assert!(t.says("09:00 to 09:10") && t.says("Where it went"));
+        assert!(t.says("09:00 to 09:10") && t.says("Time for each, last 7 days"));
         t.press("on Emails");
         t.press("out 0");
-        assert!(t.says("Taken out") && !t.says("09:00 to 09:10") && t.load("day/2026-12-28") == Json::Null);
+        assert!(t.says("Removed") && !t.says("09:00 to 09:10") && t.load("day/2026-12-28") == Json::Null);
         t.press("back");
         assert!(t.says("09:00 to 09:10") && t.load("day/2026-12-28").num() == 10.0);
     }
@@ -512,7 +512,7 @@ mod tests {
         t.day(Day::new(2026, 12, 29));
         t.minute(8 * 60);
         t.again();
-        assert!(t.says("Next round") && t.says("0 min") && t.says("25 min in seven days"), "{}", t.words());
+        assert!(t.says("Next round") && t.says("0 min") && t.says("25 min in the last seven days"), "{}", t.words());
         assert_eq!(t.load("day/2026-12-28").num(), 25.0);
         assert_eq!(t.load("log/2026-12-28").at(0).get("at").num(), 23.0 * 60.0 + 30.0);
     }

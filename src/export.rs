@@ -12,7 +12,7 @@ use rune::{FileDialogOptions, Mark, Tx};
 
 use crate::app::App;
 use crate::apps::Id;
-use crate::apps::canvas::{Canvas, open as drawn_file, words};
+use crate::apps::canvas::{Canvas, Thing, What, open as drawn_file, words};
 use crate::apps::inset::Inset;
 use crate::doc::{Data, HIGHLIGHT, Kind};
 use crate::stage::{self, Column};
@@ -46,7 +46,7 @@ struct All {
 /// Asks where, then writes.
 pub fn open(s: &mut App, tx: &mut Tx) {
     if s.exporting.is_some() {
-        s.say("An export is on its way already", None, tx);
+        s.say("An export is already running", None, tx);
         return;
     }
     if !s.notes.iter().any(|h| h.trashed.is_none()) {
@@ -64,7 +64,10 @@ pub fn open(s: &mut App, tx: &mut Tx) {
 pub fn begin(s: &mut App, at: &Path, tx: &mut Tx) {
     s.save_now();
     let spaces = (!s.spaces.is_empty()).then(|| std::iter::once((None, "Personal".to_owned())).chain(s.spaces.iter().map(|x| (Some(x.id), x.name.clone()))).collect());
-    let all = All { notes: s.notes.iter().filter(|h| h.trashed.is_none()).cloned().collect(), folders: s.folders.clone(), spaces, canvases: s.apps.canvas.all.clone(), offset: s.offset, people: s.all_spaces().flat_map(|x| crate::given::in_space(s, x)).map(|p| (p, s.person(p).map_or_else(|| s.called(p), |p| p.name.clone()))).collect() };
+    // A private folder is among the others of its space.
+    let notes = s.notes.iter().filter(|h| h.trashed.is_none()).map(|h| crate::store::Head { space: s.around(h.space), ..h.clone() }).collect();
+    let folders = s.folders.iter().map(|f| Folder { space: s.around(f.space), ..f.clone() }).collect();
+    let all = All { notes, folders, spaces, canvases: s.apps.canvas.all.clone(), offset: s.offset, people: s.all_spaces().flat_map(|x| crate::given::in_space(s, x)).map(|p| (p, s.person(p).map_or_else(|| s.called(p), |p| p.name.clone()))).collect() };
     let (hand, wake, at) = (s.saver.hand(), s.saver.waker(), at.to_owned());
     let (tell, done) = channel();
     s.say(format!("Exporting {}", many(all.notes.len())), None, tx);
@@ -200,6 +203,7 @@ fn write(all: &All, hand: &Hand, at: &Path) -> Result<Told, String> {
         let path = |target: &[String]| relative(&here[..here.len() - 1], target);
         let words = page(h, &blocks, all, &|to| match to {
             Away::Note(id) => places.get(&id).map(|p| path(p)),
+            Away::Person => None,
             Away::File(id) => held.get(&id).map(|f| path(&[files_in.clone(), f.clone()])),
             Away::Inset(x) => {
                 if let Some(c) = all.canvases.iter().find(|c| x.app == Id::Canvas && c.id == x.of) { return drawing(c, all, hand) }
@@ -214,15 +218,37 @@ fn write(all: &All, hand: &Hand, at: &Path) -> Result<Told, String> {
         }
         told.notes += 1;
     }
+    let things: Vec<(&Canvas, Vec<Thing>)> = all.canvases.iter().filter_map(|c| Some((c, hand.things(c.id).ok().filter(|t| !t.is_empty())?))).collect();
+    // Pictures that are only on a canvas are beside those of notes.
+    for (c, t) in &things {
+        for (file, name) in t.iter().filter_map(|t| if let What::Picture { file, name, .. } = &t.what { Some((*file, name)) } else { None }) {
+            if held.contains_key(&file) { continue }
+            let Ok(bytes) = hand.file(file) else {
+                told.missing += 1;
+                continue;
+            };
+            let stem = name.rsplit_once('.').map_or(name.as_str(), |n| n.0).trim();
+            let one = file_names.take(if stem.is_empty() { &c.name } else { stem }, &format!(".{}", kind_of(&bytes)));
+            if held.is_empty() { fs::create_dir_all(to.join(&files_in)).map_err(|e| say(&e))?; }
+            fs::write(to.join(&files_in).join(&one), bytes).map_err(|e| say(&e))?;
+            held.insert(file, one);
+        }
+    }
     let file = |id: u64| places.get(&id).map(|p| p.join("/"));
+    let picture = |id: u64| held.get(&id).map(|f| format!("{files_in}/{f}"));
     let pictured = |id: u64| all.notes.iter().any(|h| h.id == id && h.picture.is_some());
-    let drawn: Vec<(&Canvas, String)> = all.canvases.iter().filter_map(|c| Some((c, hand.things(c.id).ok().filter(|t| !t.is_empty())?))).map(|(c, t)| (c, drawn_file::write(&t, &file, &pictured))).collect();
+    let drawn: Vec<(&Canvas, String)> = things.iter().map(|(c, t)| (*c, drawn_file::write(t, &file, &picture, &pictured))).collect();
     if !drawn.is_empty() {
-        let dir = names.entry(Vec::new()).or_default().take("Canvases", "");
-        fs::create_dir_all(to.join(&dir)).map_err(|e| say(&e))?;
-        let mut names = Names::default();
+        // Those in a folder are beside its notes. The others are together.
+        let mut own: Option<String> = None;
         for (c, words) in drawn {
-            fs::write(to.join(&dir).join(names.take(&c.name, ".canvas")), words + "\n").map_err(|e| say(&e))?;
+            let dir = match c.folder.and_then(|f| dirs.get(&f)) {
+                Some(d) => d.clone(),
+                None => vec![own.get_or_insert_with(|| names.entry(Vec::new()).or_default().take("Canvases", "")).clone()],
+            };
+            let place = to.join(dir.iter().collect::<PathBuf>());
+            fs::create_dir_all(&place).map_err(|e| say(&e))?;
+            fs::write(place.join(names.entry(dir).or_default().take(&c.name, ".canvas")), words + "\n").map_err(|e| say(&e))?;
         }
     }
     Ok(told)
@@ -252,7 +278,10 @@ fn shown(x: Inset, all: &All, path: &dyn Fn(u64) -> Option<String>) -> String {
     let mut rows: Vec<(String, &Head)> = Vec::new();
     for h in all.notes.iter().filter(|h| inside(h)) {
         if x.app == Id::Calendar {
-            if let Some(d) = h.date {
+            if let Some(first) = h.date {
+                // What comes back is there with its next time.
+                let today = when::today(all.offset);
+                let d = when::Date { day: h.times.next(first, today).filter(|_| h.times.again()).unwrap_or(first.day), ..first };
                 let (y, m, day) = when::date(d.day);
                 rows.push((format!("{y:04}-{m:02}-{day:02}{}", d.minute.map(|m| format!(" {:02}:{:02}", m / 60, m % 60)).unwrap_or_default()), h));
             }
@@ -305,6 +334,8 @@ fn relative(from: &[String], to: &[String]) -> String {
 pub enum Away {
     Note(u64),
     File(u64),
+    /// Somebody with an account.
+    Person,
     /// What a board, a month or a drawing shows, as words.
     Inset(Inset),
 }
@@ -332,6 +363,7 @@ fn page(h: &Head, blocks: &[Data], all: &All, away: &dyn Fn(Away) -> Option<Stri
         out.push_str(&format!("date: {y:04}-{m:02}-{day:02}"));
         if let Some(m) = d.minute { out.push_str(&format!(" {:02}:{:02}", m / 60, m % 60)) }
         out.push('\n');
+        out.push_str(&h.times.lines(d));
     }
     if let Some(c) = column(h, all) { out.push_str(&format!("status: {}\n", quoted(&c.name))) }
     if h.pinned { out.push_str("pinned: true\n") }
@@ -503,6 +535,8 @@ fn inline(d: &Data, away: &dyn Fn(Away) -> Option<String>) -> String {
             Mark::Underline => Sign::Under,
             Mark::Strike => Sign::Strike,
             Mark::Code => Sign::Code,
+            // Only an agent is told who is meant, so that a line it writes back still says so.
+            Mark::Link(url) if crate::mention::is(url) => match away(Away::Person) { Some(_) => Sign::Link(url.clone()), None => continue },
             Mark::Link(url) => match links::note(url) {
                 Some(id) => match away(Away::Note(id)) { Some(to) => Sign::Link(to), None => continue },
                 None => Sign::Link(url.replace(' ', "%20").replace('(', "%28").replace(')', "%29").replace('<', "%3C").replace('>', "%3E")),

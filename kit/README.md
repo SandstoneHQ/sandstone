@@ -15,7 +15,7 @@ to an AI and say what you want. `examples` has ten that work:
 | `writing` | Notes, counted and drawn |
 | `rates` | A service on the internet, and what to do without one |
 | `canvas` | A page without edges that people draw on together. It is the Canvas of Sandstone |
-| `kanban` | Notes as cards on a board, with menus and people. It is the Kanban of Sandstone |
+| `kanban` | Notes as cards on a board, with menus and people. It is the Board app of Sandstone |
 | `tasks` | Every checkbox in the notes, by day, as a list of thousands. It is the Tasks of Sandstone |
 | `calendar` | Notes, tasks and other calendars by day, a month at a time. It is the Calendar of Sandstone |
 | `table` | Thousands of notes as rows, sorted by any column, in thirty lines. It is the Table of Sandstone |

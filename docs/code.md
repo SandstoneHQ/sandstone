@@ -78,7 +78,7 @@ draws the page where they are added. Removing one never changes a note.
 
 | App | File | What it keeps |
 |---|---|---|
-| Kanban | `kit/examples/kanban`, `kanban.rs` and `lanes.rs` | the status and the place of a note, and the columns of a folder |
+| Board | `kit/examples/kanban`, `kanban.rs` and `lanes.rs` | the status and the place of a note, and the columns of a folder |
 | Calendar | `kit/examples/calendar` and `calendar/` | the date of a note, and calendars from elsewhere in the table `calendars` |
 | Tasks | `kit/examples/tasks` and `tasks.rs` | nothing, it reads the checkboxes in notes |
 | Table | `kit/examples/table` and `table.rs` | nothing, it sorts and changes what notes have |

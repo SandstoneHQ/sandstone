@@ -174,6 +174,7 @@ pub fn delete(s: &mut App, tx: &mut Tx) {
 
 /// Everything that is chosen goes to a folder of `space`, or to its Inbox. Folders can't be in the Inbox, and stay.
 pub fn move_to(s: &mut App, space: crate::spaces::Id, to: Option<u64>, tx: &mut Tx) {
+    if s.lost_space(space, tx) { return }
     let p = std::mem::take(&mut s.picks);
     let (folders, notes) = both(s, &p);
     let folders = if to.is_some() { folders } else { Vec::new() };
@@ -251,11 +252,11 @@ pub fn bar(s: &App, t: Theme, list: bool) -> Option<El> {
     let edge = if t.phone { 0.0 } else { 10.0 };
     Some(row().key("picks").w_full().h(t.tall(44.0)).pl(if t.phone && !list { 0.0 } else { 18.0 }).pr(edge).gap(if list { 2.0 } else { 4.0 }).items_center()
         .child(text(words).font(t.ui_small()).color(t.ink).grow(1.0).min_w(0.0).truncate())
-        .children(list.then(|| tool("picks-every", &icons::CHECK, "Choose all", t).on_press(every)))
+        .children(list.then(|| tool("picks-every", &icons::CHECK, "Select all", t).on_press(every)))
         .children((some && back).then(|| tool("picks-back", &icons::BACK, "Put back", t).on_press(put_back)))
         .children((some && !back && !p.notes.is_empty()).then(|| tool("picks-move", &icons::FOLDER, "Move to folder", t).on_press(|s: &mut App, tx: &mut Tx| move_menu(s, At::Key("picks-move".into()), tx))))
-        .children((some && p.notes.is_empty()).then(|| tool("picks-new", &icons::NEWF, "Put in a new folder", t).on_press(gather)))
-        .children((some && p.notes.is_empty()).then(|| tool("picks-keep", &icons::UP, "Remove, keep notes", t).on_press(keep)))
+        .children((some && p.notes.is_empty()).then(|| tool("picks-new", &icons::NEWF, "Move to a new folder", t).on_press(gather)))
+        .children((some && p.notes.is_empty()).then(|| tool("picks-keep", &icons::MINUS, "Remove, keep notes", t).on_press(keep)))
         .children((some && !back).then(|| tool("picks-delete", &icons::TRASH, if p.ids.is_empty() { "Move to Trash".into() } else { with(s, &p.ids) }, t).on_press(delete)))
         .child(tool("picks-done", &icons::X, "Done", t).on_press(|s: &mut App| { done(s); })))
 }
@@ -270,13 +271,13 @@ pub fn all(s: &App, t: Theme, at: &At) -> El {
     let only = p.notes.is_empty();
     m.child(col().w_full()
         .children((!only).then(|| act("m-move", &icons::FOLDER, "Move to folder", t, move |s, tx| move_menu(s, at.clone(), tx))))
-        .children(only.then(|| act("m-gather", &icons::NEWF, "Put in a new folder", t, gather)))
+        .children(only.then(|| act("m-gather", &icons::NEWF, "Move to a new folder", t, gather)))
         .children(only.then(|| act("m-section", &icons::SECTION, "Move to a section", t, move |s, tx| {
             let ids = s.picks.ids.clone();
             popup::open(s, Menu::Sections { ids, at: at2.clone() }, tx);
         })))
         .child(line(t))
-        .children(only.then(|| act("m-remove", &icons::UP, "Remove, keep notes", t, keep)))
+        .children(only.then(|| act("m-remove", &icons::MINUS, "Remove, keep notes", t, keep)))
         .child(act("m-delete", &icons::TRASH, if p.ids.is_empty() { "Move to Trash".into() } else { with(s, &p.ids) }, t, delete)))
 }
 
@@ -285,7 +286,7 @@ fn gather(s: &mut App, tx: &mut Tx) {
     let ids = std::mem::take(&mut s.picks).ids;
     let ids = s.outermost(&ids);
     let Some(first) = ids.first().and_then(|id| s.folder(*id)).cloned() else { return };
-    let to = s.add_folder_to("New folder", first.parent, first.space);
+    let to = s.add_folder_to("New folder", first.parent, s.around(first.space));
     let before = s.before(first.id).filter(|x| *x != to);
     s.move_folder(to, first.parent, before, tx);
     s.move_folders(&ids, first.space, Some(to), None, tx);

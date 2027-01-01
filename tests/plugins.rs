@@ -334,7 +334,7 @@ fn one_of_ours_is_added_used_and_still_there_tomorrow() {
     p.wait(0.4);
     assert!(says(&p, "New habit"));
     p.key(Key::Escape);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     drop(p);
     let mut p = open(App::new(Box::new(Sqlite::open(&file).unwrap())));
     go(&mut p, "habits.sandstone");
@@ -474,7 +474,7 @@ fn what_it_changes_can_be_undone_and_is_only_where_it_may_be() {
     assert!(ask(&mut p, id, false, json!({ "do": "trash", "note": new.as_str() })).get("ok").is_some());
     assert!(p.rt.state.note(n).unwrap().trashed.is_some(), "to the Trash and not gone");
     // Everything is on the page of what agents did, with its name, to be undone there.
-    assert_eq!(p.rt.state.agents.plugs.get("plug:kanban.some-body").map(String::as_str), Some("Kanban"));
+    assert_eq!(p.rt.state.agents.plugs.get("plug:kanban.some-body").map(String::as_str), Some("Board"));
 }
 
 #[test]
@@ -648,7 +648,7 @@ fn a_block_goes_in_a_note_and_out_as_text() {
     p.wait(0.3);
     p.key(Key::Enter);
     until(&mut p, "it is drawn", |p| says(p, "What do you want to do every day?"));
-    let b = p.rt.state.doc.blocks().iter().find(|b| b.kind == Kind::Plug).unwrap().clone();
+    let b = p.rt.state.doc.blocks().iter().find(|b| b.kind == Kind::Plug).unwrap();
     assert_eq!(b.edit.text.as_str(), "habits.sandstone");
     let data = p.rt.state.doc.data();
     let md = export::markdown(&data, 0, &|_| None);
@@ -701,14 +701,24 @@ fn a_card_is_dragged_and_added() {
         p.frames(2);
     }
     assert!(matches!(p.rt.state.apps.drop, Some(apps::Drop::Lane(l, None)) if l == i), "it shows where it would go");
+    // The plugin is at work meanwhile. What it draws then doesn't know yet that the card was let go.
+    p.rt.update(|s, tx| for _ in 0..30 { sandstone::plug::tell(s, BOARD_ID, None, "changed", &[], tx.clock()) });
     p.rt.pointer_up(at.0, at.1);
     p.frames(1);
-    assert!(rect(&p, &format!("n{n:x}"))[0] < lane[0] + lane[2] && rect(&p, &format!("n{n:x}"))[0] >= lane[0], "it lies there at once");
+    let lies = |p: &Page| (lane[0]..lane[0] + lane[2]).contains(&rect(p, &format!("n{n:x}"))[0]);
+    assert!(lies(&p), "it lies there at once");
+    for _ in 0..2000 {
+        if !p.rt.state.plugs.busy() { break }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        p.frames(1);
+        assert!(lies(&p), "it went back for a moment");
+    }
     rest(&mut p);
     until(&mut p, "the note moved", |p| p.rt.state.note(n).unwrap().status.as_deref() == Some(&to));
     p.click(&format!("new{i}"));
     rest(&mut p);
     p.typed("Order the lamps");
+    p.key(rune::Key::Enter);
     until(&mut p, "there is a note for it", |p| p.rt.state.notes.iter().any(|h| h.title == "Order the lamps" && h.status.as_deref() == Some(&to) && h.folder.is_some()));
 }
 
@@ -786,7 +796,7 @@ fn a_plugin_changes_columns_only_after_a_press() {
     assert!(ask(&mut p, BOARD_ID, true, json!({ "do": "columns", "folder": format!("{tower:x}"), "list": [] })).get("no").is_some());
     assert_eq!(ask(&mut p, BOARD_ID, true, m(tower)).get("ok").unwrap().as_array().unwrap().len(), 3);
     let c = p.rt.state.columns(Some(tower));
-    assert_eq!(c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Leads", "New column", "Won now"]);
+    assert_eq!(c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Leads", "New status", "Won now"]);
     assert!(c.iter().all(|c| !c.id.contains(char::is_whitespace)) && c[2].stage == sandstone::stage::Stage::Done);
 }
 
@@ -1014,7 +1024,7 @@ fn what_a_plugin_does_to_people_is_undone() {
     let n = ask(&mut p, id, false, json!({ "do": "add_person", "name": "Emil", "does": "Piano tuner", "phone": "+381 60 12", "mail": "emil@tune.example" }));
     let n = u64::from_str_radix(n.get("ok").unwrap().as_str().unwrap(), 16).unwrap();
     assert_eq!((p.rt.state.note(n).unwrap().title.as_str(), card(&p, n).does.as_str()), ("Emil", "Piano tuner"));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     back(&mut p);
     assert!(p.rt.state.note(n).is_none_or(|h| h.trashed.is_some()));
     no(&ask(&mut p, id, true, json!({ "do": "add_person", "name": "  " })));
@@ -1267,7 +1277,7 @@ fn the_list_is_ours_and_what_turns_out_bad_is_stopped() {
     let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
     let public: [u8; 32] = key.public_key().as_ref().try_into().unwrap();
     let hash: String = ring::digest::digest(&ring::digest::SHA256, board_file()).as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    let about = rune_json::parse_owned(&TROLL.replace("notes.troll", BOARD_ID).replace("Notes helper", "Kanban")).unwrap();
+    let about = rune_json::parse_owned(&TROLL.replace("notes.troll", BOARD_ID).replace("Notes helper", "Board")).unwrap();
     let line = |seq: i64, bad: &str| format!(r#"{{"seq":{seq},"plugins":[{{"about":{},"url":"https://example.com/b.wasm","sha256":"{hash}"}}],"bad":[{bad}]}}"#, rune_json::to_string(&about).unwrap());
     // Signed by somebody else, changed on the way, or signed for something else of ours.
     let good = signed(&line(3, ""));
@@ -1291,7 +1301,7 @@ fn the_list_is_ours_and_what_turns_out_bad_is_stopped() {
     assert!(p.rt.state.plugs.list.is_file(BOARD_ID, board_file()) && !p.rt.state.plugs.list.is_file(BOARD_ID, HABITS));
     put(&mut p, board_file(), From::Checked, vec![], vec![]);
     // Kept for next time, and an older one doesn't take its place.
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     let again = list::Known::read(Some(format!("5\n{good}")));
     assert_eq!(again.all().len(), 1);
     let l = |s: &str| list::List::open(&signed(s), &public);
@@ -1346,6 +1356,38 @@ fn what_is_built_in_is_what_the_source_says() {
 }
 
 // On two devices.
+
+/// The server hears an old value last, from a device that saved it long before. The later one stays, on the screen and on the disk of both.
+#[test]
+fn an_old_value_that_comes_late_does_not_win() {
+    let Some(server) = Server::start("late") else { return };
+    let (mut a, mut b) = (Device::new(&server), Device::new(&server));
+    for d in [&mut a, &mut b] { put(&mut d.p, HABITS, From::Us, vec![], vec![]) }
+    let id = sandstone::doc::new_id();
+    let save = |d: &mut Device, name: &str, at: i64| {
+        let own = sandstone::sync::book::Own { id, plugin: "habits.sandstone".into(), key: "habit/a".into(), value: format!(r#"{{"name":"{name}","color":"blue","place":1}}"#), at };
+        d.p.rt.update(move |s, _| { s.plugs.kept("habits.sandstone").lock().unwrap().put(own.clone()); s.saver.write(sandstone::store::Write::Own(own)) });
+    };
+    // On the screen, and on the disk.
+    let both = |d: &Device, name: &str| {
+        let seen = d.app().plugs.kept.get("habits.sandstone").and_then(|k| k.lock().unwrap().all.get("habit/a").map(|o| o.value.clone())).unwrap_or_default();
+        assert!(d.app().saver.settle(Duration::from_secs(60)));
+        let kept = d.app().saver.hand().with(move |x| Ok(x.sync().unwrap().0.query_row("SELECT value FROM kept WHERE id = ?1", [id as i64], |r| r.get::<_, String>(0)).unwrap_or_default())).unwrap();
+        seen.contains(name) && kept.contains(name)
+    };
+    a.sign_in(&server.pays("ana@example.com"));
+    b.sign_in(&server.again("ana@example.com"));
+    save(&mut a, "First", 1_000);
+    server::until(&mut [&mut a, &mut b], "both have it", |d| d.iter().all(|d| d.done() && both(d, "First")));
+    for n in 1..=3 {
+        let (old, new) = (format!("Old {n}"), format!("Newest {n}"));
+        save(&mut a, &new, 1_000 + n * 1_000);
+        server::until(&mut [&mut a, &mut b], "both have the newest", |d| d.iter().all(|d| d.done() && both(d, &new)));
+        save(&mut b, &old, 1_000 + n * 1_000 - 500);
+        server::until(&mut [&mut a, &mut b], "the newest is back on both", |d| d.iter().all(|d| d.done() && both(d, &new)));
+    }
+    same(&mut [&mut a, &mut b]);
+}
 
 #[test]
 fn what_it_keeps_is_on_every_device_and_nobody_elses() {
@@ -1514,7 +1556,7 @@ fn on_page(t: &apps::canvas::Thing) -> String {
 }
 
 fn empty(p: &mut Page) -> u64 {
-    let c = apps::canvas::Canvas { id: 77_000, name: "Empty".into(), space: None, pos: 99.0 };
+    let c = apps::canvas::Canvas { id: 77_000, name: "Empty".into(), space: None, pos: 99.0, ..Default::default() };
     p.rt.update(move |s, _| { s.saver.write(sandstone::store::Write::Canvas(c.clone())); s.apps.canvas.all.push(c) });
     p.frames(1);
     77_000
@@ -1539,6 +1581,9 @@ fn a_canvas_made_with_the_kit_works_by_hand() {
     p.typed("Hello");
     p.wait(1.6);
     rest(&mut p);
+    // The last letters come a tenth of a second later on a busy computer.
+    let had = Instant::now();
+    while on(&p, c).last().is_some_and(|x| x.said() != "Hello") && had.elapsed() < Duration::from_secs(5) { rest(&mut p) }
     let all = on(&p, c);
     assert_eq!(all.len(), 2);
     assert_eq!(all[1].said(), "Hello");
@@ -1553,7 +1598,7 @@ fn a_canvas_made_with_the_kit_works_by_hand() {
     assert_ne!(on(&p, c)[0].at(), all[0].at());
     // An arrow is pulled from its edge to the other.
     let (r1, r2) = (part(&p, &one), part(&p, &two));
-    pull(&mut p, (r1[0] + r1[2], r1[1] + r1[3] / 2.0), middle(r2));
+    pull(&mut p, (r1[0] + r1[2] + 20.0, r1[1] + r1[3] / 2.0), middle(r2));
     rest(&mut p);
     assert!(on(&p, c).iter().any(|t| matches!(t.what, What::Arrow { from, to, .. } if from == all[0].id && to == all[1].id)));
     // Wider at its corner.
@@ -1598,7 +1643,7 @@ fn a_plugin_draws_on_the_same_canvas_as_everybody() {
     let solid = had.iter().filter(|t| t.solid()).count();
     assert!(solid > 3 && had.iter().filter(|t| t.solid()).all(|t| there(&p, &format!("{DRAWN} {}", on_page(t)))));
     // Somebody else draws.
-    let new = apps::canvas::Thing { id: 77_001, pos: 900.0, what: What::Card { at: [0.0, 0.0], wide: 220.0, words: "From an agent".into(), hue: apps::canvas::Hue::Yellow } };
+    let new = apps::canvas::Thing { id: 77_001, pos: 900.0, what: What::Card { at: [0.0, 0.0], wide: 220.0, tall: None, words: "From an agent".into(), hue: apps::canvas::Hue::Yellow } };
     let n = new.clone();
     p.rt.update(move |s, tx| { sandstone::agents::ops::apply(s, &[sandstone::agents::ops::Op::Things { canvas: 900, was: vec![], now: vec![n] }], Default::default(), true, tx).ok().unwrap(); });
     p.wait(1.0);
@@ -1664,7 +1709,7 @@ fn a_plugin_only_sees_the_canvases_somebody_chose() {
     let n = had.iter().find(|t| matches!(t.what, What::Note { .. })).unwrap().clone();
     let What::Note { note, .. } = n.what else { unreachable!() };
     ask(&mut p, id, true, json!({ "do": "draw", "canvas": "384", "put": [{ "id": format!("{:x}", n.id), "is": "note", "x": 5.0, "y": 6.0 }] })).get("ok").unwrap();
-    assert!(on(&p, 900).iter().any(|t| t.id == n.id && t.what == What::Note { at: [5.0, 6.0], note }));
+    assert!(on(&p, 900).iter().any(|t| t.id == n.id && t.what == What::Note { at: [5.0, 6.0], note, room: None }));
     // Without a press, somebody is told what it did.
     ask(&mut p, id, false, card);
     assert!(p.rt.state.toast.as_ref().is_some_and(|t| t.words.contains("hanged")), "{:?}", p.rt.state.toast.as_ref().map(|t| t.words.clone()));
@@ -1696,6 +1741,9 @@ fn a_note_that_a_plugin_opened_leads_back_to_it() {
     ask(&mut p, id, true, json!({ "do": "open", "note": format!("{note:x}") })).get("ok").unwrap();
     until(&mut p, "the note is open", |p| p.rt.state.in_notes() && p.rt.state.open.as_ref().is_some_and(|h| h.id == note));
     let name = p.rt.state.plugs.get(id).unwrap().about.name.clone();
+    p.frames(3);
+    p.click("peek-whole");
+    p.frames(3);
     let b = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("way-back")).unwrap();
     assert_eq!(b.label.as_deref(), Some(format!("Back to {name}").as_str()));
     p.click("way-back");

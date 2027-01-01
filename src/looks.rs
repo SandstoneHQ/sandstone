@@ -223,7 +223,7 @@ fn swatch(p: &Palette, small: bool) -> El {
     let side = col().w(166.0).h_full().px(10.0).py(14.0)
         .child(place(&icons::NOTES, "Notes", true)).child(place(&icons::FOLDER, "Harbour Tower", false)).child(place(&icons::FOLDER, "Travel", false))
         .child(ui::label(t, "Apps").px(9.0).pt(12.0).pb(4.0))
-        .child(app(&logos::KANBAN, "Kanban")).child(app(&logos::CALENDAR, "Calendar")).child(app(&logos::TASKS, "Tasks"));
+        .child(app(&logos::KANBAN, "Board")).child(app(&logos::CALENDAR, "Calendar")).child(app(&logos::TASKS, "Tasks"));
     let line = "Planning will only accept it if the bronze screen stays.";
     let at = line.find("bronze screen").expect("the words to mark");
     let tick = |done: bool, s: &'static str| {
@@ -259,7 +259,7 @@ fn swatch(p: &Palette, small: bool) -> El {
 }
 
 fn follow(s: &App, t: Theme) -> El {
-    ui::switch(t, "follow", if t.phone { "Light or dark as the phone is" } else { "Follow this computer" }, s.prefs.mode == Mode::Auto, |s, _| {
+    ui::switch(t, "follow", if t.phone { "Same as the phone" } else { "Same as this computer" }, s.prefs.mode == Mode::Auto, |s, _| {
         s.set_prefs(|p, system| p.mode = match (p.mode, system) {
             (Mode::Auto, true) => Mode::Dark,
             (Mode::Auto, false) => Mode::Light,
@@ -270,19 +270,22 @@ fn follow(s: &App, t: Theme) -> El {
 
 fn right(s: &App, w: &Looks, t: Theme, small: bool) -> El {
     let (sides, own, said) = own(s, w, t, small);
-    if small || s.window.get().1 < 620.0 {
+    // Which one the picture shows, beside the button that closes the window.
+    let head = row().w_full().h(58.0).pl(20.0).pr(56.0).items_center().child(ui::title(t, shown(s, w).name.clone()).truncate());
+    if small || s.window.get().1 < 660.0 {
         // All of it is there, and scrolls.
-        let page = col().w_full().px(20.0).py(20.0).gap(16.0).child(el().w_full().h(300.0).child(swatch(&shown(s, w), true)))
+        let page = col().w_full().px(20.0).pb(20.0).gap(16.0).child(el().w_full().h(300.0).child(swatch(&shown(s, w), true)))
             .child(sides).child(follow(s, t)).child(ui::hair(t)).child(own).child(said.mt(-8.0))
             .children(small.then(|| row().child(ui::outline_with(t, "theme-file", &icons::UPLOAD, "Add from a file").on_press(from_file))));
-        return col().grow(1.0).min_w(0.0).h_full().child(ui::scroll("theme-right", page));
+        return col().grow(1.0).min_w(0.0).h_full().child(head).child(ui::scroll("theme-right", page));
     }
-    col().grow(1.0).min_w(0.0).h_full().px(20.0).py(20.0).gap(16.0)
+    let rest = col().w_full().grow(1.0).min_h(0.0).px(20.0).pb(20.0).gap(16.0)
         .child(swatch(&shown(s, w), small))
         .child(sides.child(el().pl(8.0).child(follow(s, t))))
         .child(ui::hair(t))
         .child(own)
-        .child(said.mt(-8.0))
+        .child(said.mt(-8.0));
+    col().grow(1.0).min_w(0.0).h_full().child(head).child(rest)
 }
 
 /// The themes for day and for night, the three colours of an own one, and whether it can be read.

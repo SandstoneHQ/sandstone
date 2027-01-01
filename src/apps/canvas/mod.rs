@@ -1,8 +1,9 @@
 //! Canvas: shapes, cards, notes and areas on a page without edges, joined by arrows that find their own way. A canvas
-//! belongs to a space. It can be written as lines of text and read back from them (`words`).
+//! belongs to a space, and can be in a folder of it. It can be written as lines of text and read back from them (`words`).
 
-pub(crate) mod hand;
+pub mod hand;
 pub mod open;
+pub mod place;
 pub mod route;
 mod shapes;
 pub(crate) mod thing;
@@ -10,6 +11,7 @@ pub mod view;
 pub mod words;
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use rune::{Icon, Tx};
 
@@ -21,7 +23,12 @@ use crate::spaces;
 use crate::store::Write;
 use crate::walk::Way;
 
-pub use thing::{Canvas, Hue, P, Thing, What, wide};
+/// The same file that the kit has.
+#[path = "../../../kit/src/tall.rs"]
+mod tall;
+
+pub use tall::{wide, words_tall};
+pub use thing::{Canvas, Hue, P, Thing, What, file_of};
 
 /// Something that can be put on a canvas: an icon, or the logo of a product.
 pub struct Shape {
@@ -40,19 +47,48 @@ pub fn all_shapes() -> impl Iterator<Item = &'static Shape> {
     GROUPS.iter().flat_map(|g| g.1)
 }
 
-/// A plain box for one that this version doesn't have.
-pub fn shape(key: &str) -> &'static Shape {
-    all_shapes().find(|s| s.key == key).or_else(|| all_shapes().find(|s| s.key == "service")).unwrap_or(&GROUPS[0].1[0])
+/// Thousands of icons and logos besides our own, made by `tools/icons.py`. They are read the first time somebody looks for
+/// one or has one on a canvas, and stay from then on.
+static MORE: LazyLock<(Vec<(&'static str, Shape)>, HashMap<&'static str, usize>)> = LazyLock::new(|| {
+    let all: Vec<(&str, Shape)> = include_str!("../../../assets/icons.txt").lines().filter_map(|l| {
+        let mut p = l.split('\t');
+        let (group, key, name, also, color, drawn) = (p.next()?, p.next()?, p.next()?, p.next()?, p.next()?, p.next()?);
+        let color = u32::from_str_radix(color, 16).ok().map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+        let g = if group == LOGOS { r#"<g fill="currentColor">"# } else { r#"<g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">"# };
+        Some((group, Shape { key, name, also, color, icon: Icon { name: key, view: 24.0, body: Box::leak(format!("{g}{drawn}</g>").into_boxed_str()) } }))
+    }).collect();
+    let by = all.iter().enumerate().map(|(i, s)| (s.1.key, i)).collect();
+    (all, by)
+});
+
+const LOGOS: &str = "Logos";
+/// What our own shapes are called together, which are first in the list.
+const OWN: &str = "Systems";
+
+/// The names of the groups that shapes and icons are in.
+pub fn groups() -> Vec<&'static str> {
+    let mut all = vec![OWN, LOGOS];
+    for (g, _) in &MORE.0 { if !all.contains(g) { all.push(g) } }
+    all
 }
 
-/// Shapes for what somebody types, the likeliest first.
-pub fn find_shapes(words: &str) -> Vec<&'static Shape> {
+/// A plain box for one that this version doesn't have.
+pub fn shape(key: &str) -> &'static Shape {
+    all_shapes().find(|s| s.key == key).or_else(|| MORE.1.get(key).map(|i| &MORE.0[*i].1)).or_else(|| all_shapes().find(|s| s.key == "service")).unwrap_or(&GROUPS[0].1[0])
+}
+
+/// Shapes for what somebody types, the likeliest first: our own before others that fit as well, and words from their
+/// beginning. `group` can be one of [`groups`]. Without words and a group they are our own.
+pub fn find_shapes(words: &str, group: &str) -> Vec<&'static Shape> {
     let w = words.trim().to_lowercase();
-    let mut all: Vec<(u8, &Shape)> = all_shapes().filter_map(|s| {
+    let begins = |s: &str| s.split([' ', '-']).any(|x| x.starts_with(&w));
+    let rank = |s: &Shape| {
         let name = s.name.to_lowercase();
-        let rank = if name.starts_with(&w) { 0 } else if name.contains(&w) { 1 } else if s.also.contains(&w) || s.key.contains(&w) { 2 } else { return None };
-        Some((rank, s))
-    }).collect();
+        if name == w { Some(0) } else if name.starts_with(&w) { Some(1) } else if begins(&name) { Some(2) } else if begins(s.also) || s.also.contains(&w) && w.contains(' ') { Some(3) } else if w.len() > 2 && (name.contains(&w) || s.key.contains(&w)) { Some(4) } else { None }
+    };
+    let own = GROUPS.iter().flat_map(|g| g.1.iter().map(|s| (if g.0 == LOGOS { LOGOS } else { OWN }, s)));
+    let more = MORE.0.iter().filter(|_| !w.is_empty() || !group.is_empty()).map(|(g, s)| (*g, s));
+    let mut all: Vec<(u8, &Shape)> = own.chain(more).filter(|(g, _)| group.is_empty() || *g == group).filter_map(|(_, s)| Some((rank(s)?, s))).collect();
     all.sort_by_key(|x| x.0);
     all.into_iter().map(|x| x.1).collect()
 }
@@ -103,6 +139,16 @@ impl Shown {
 
 /// What a drawing as text looks like, and the picture of the app.
 pub const EXAMPLE: &str = "Phone app -> API\n\n[Our servers]\nAPI -> Worker -> PostgreSQL: saves\nAPI -> Redis\nWorker --> Email: once a day";
+
+/// How large the icon of a shape is in a box of this size.
+pub fn sign_size(w: f32, h: f32) -> f32 {
+    (h * 0.44).min(w * 0.26).clamp(20.0, 120.0).round()
+}
+
+/// How many lines of its name have room.
+fn name_lines(h: f32, more: bool) -> usize {
+    (((h - if more { 36.0 } else { 16.0 }) / 21.0) as usize).clamp(1, 12)
+}
 
 /// The part at the bottom that the tools are over.
 const TOOLS: f32 = 76.0;
@@ -160,6 +206,9 @@ pub fn places(s: &App, things: &[Thing]) -> HashMap<u64, Rect> {
 
 // Which canvas is open.
 
+/// A canvas, and the space and the folder it was in.
+pub type Was = (u64, spaces::Id, Option<u64>);
+
 impl App {
     pub fn canvases_in(&self, space: spaces::Id) -> impl Iterator<Item = &Canvas> {
         self.apps.canvas.all.iter().filter(move |c| c.space == space)
@@ -178,6 +227,7 @@ impl App {
             c.name = name.into();
             self.saver.write(Write::Canvas(c.clone()));
             touched(self);
+            self.relist();
         }
     }
 
@@ -188,6 +238,7 @@ impl App {
         self.apps.canvas.shown.remove(&id);
         touched(self);
         self.saver.write(Write::DropCanvas(id));
+        self.relist();
         self.say(format!("{} removed", canvas.name), Some(Undo::Canvas(canvas, things)), tx);
     }
 
@@ -207,13 +258,17 @@ impl App {
         self.apps.canvas.all.retain(|x| x.id != id);
         self.apps.canvas.all.push(c);
         self.apps.canvas.all.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.id.cmp(&b.id)));
+        self.relist();
     }
 
     /// Everything in one space goes to another. Gives the canvases that did.
     pub(crate) fn move_canvases(&mut self, which: impl Fn(&Canvas) -> bool, to: spaces::Id) -> Vec<u64> {
         touched(self);
+        let own: std::collections::HashSet<u64> = self.folders.iter().filter(|f| f.space == to).map(|f| f.id).collect();
         let all: Vec<Canvas> = self.apps.canvas.all.iter_mut().filter(|c| which(c)).map(|c| {
             c.space = to;
+            // A folder that stays where it is can't have it any more.
+            c.folder.take_if(|f| !own.contains(f));
             c.clone()
         }).collect();
         all.into_iter().map(|c| {
@@ -301,4 +356,34 @@ pub fn ask(s: &mut App) {
 
 pub(crate) fn dir(way: Way) -> P {
     match way { Way::Left => [-1.0, 0.0], Way::Right => [1.0, 0.0], Way::Up => [0.0, -1.0], Way::Down => [0.0, 1.0] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_logo_is_seen_in_every_theme() {
+        for p in crate::themes::all() {
+            let t = crate::theme::Theme::new(p, Default::default());
+            for s in all_shapes().chain(MORE.0.iter().map(|x| &x.1)) {
+                let (a, b) = (view::sign_color(s.color, t).luminance(), t.lift.luminance());
+                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 1.79, "{} in {}", s.key, p.id);
+            }
+        }
+    }
+
+    #[test]
+    fn thousands_of_icons_are_found_by_what_people_call_them() {
+        assert!(MORE.0.len() > 2500 && MORE.0.len() == MORE.1.len(), "every key is there once: {} {}", MORE.0.len(), MORE.1.len());
+        assert!(MORE.0.iter().all(|(_, s)| !s.name.is_empty() && all_shapes().all(|o| o.key != s.key)));
+        let first = |w: &str| find_shapes(w, "").first().map_or("", |s| s.key);
+        // Our own first, and what begins with the words before what only has them inside.
+        assert_eq!((first("database"), first("notion"), first("rocket"), first("bun")), ("database", "logo-notion", "icon-rocket", "bun"));
+        for w in ["car", "coffee", "heart", "house", "calendar", "arrow", "hospital", "dog", "tree", "money", "star"] { assert!(find_shapes(w, "").len() > 1, "{w}"); }
+        assert!(find_shapes("car", "").iter().all(|s| s.name != "Scarf"));
+        for g in groups() { assert!(find_shapes("", g).len() > 40, "{g}"); }
+        assert_eq!(find_shapes("", "").len(), all_shapes().count());
+        assert_eq!((shape("icon-rocket").name, shape("nobody knows it").key), ("Rocket", "service"));
+    }
 }

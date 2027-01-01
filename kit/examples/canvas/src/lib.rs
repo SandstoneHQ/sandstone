@@ -7,9 +7,25 @@ const HUES: [&str; 6] = ["yellow", "green", "red", "violet", "grey", "blue"];
 /// A card, and an area, when they are new.
 const CARD: [f32; 2] = [220.0, 84.0];
 const AREA: [f32; 2] = [420.0, 280.0];
+/// Between pictures that came together.
+const GAP: f32 = 20.0;
 
 /// What one step changed: each thing as it was and as it is.
-type Step = Vec<(String, Option<Thing>, Option<Thing>)>;
+/// Things as they were and as they are then.
+type Moves = Vec<(String, Option<Thing>, Option<Thing>)>;
+
+/// What can be undone at once.
+enum Step {
+    Things(Moves),
+    /// The canvas got another name.
+    Name(String, String),
+}
+
+impl Step {
+    fn things(&self) -> &[(String, Option<Thing>, Option<Thing>)] {
+        match self { Step::Things(all) => all, Step::Name(..) => &[] }
+    }
+}
 
 /// What is open beside the page.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -47,8 +63,16 @@ struct Page {
     typed: String,
     notes: Vec<Note>,
     signs: Vec<(String, String)>,
+    /// Only those of this group, or of all of them when it is empty.
+    group: String,
+    groups: Vec<String>,
     /// Why it can't show anything.
     no: String,
+}
+
+/// An arrow can go from it and to it.
+fn joins(k: &Kind) -> bool {
+    matches!(k, Kind::Shape(_) | Kind::Card | Kind::Note(_) | Kind::Picture(_))
 }
 
 fn hue(name: &str) -> &str {
@@ -59,28 +83,48 @@ fn words(t: &Thing, hint: &str) -> Piece {
     if t.words.is_empty() { text(hint).color("soft") } else { text(&t.words) }
 }
 
+/// The thing with the size that a hand gave it. A line drawn by hand is drawn as much larger.
+fn sized(t: &Thing, s: &sandstone::Sized) -> Thing {
+    let mut t = Thing { w: s.w, h: s.h, own: (!matches!(t.is, Kind::Area | Kind::Picture(_) | Kind::Pen(_))).then_some((s.w, s.h)), ..t.clone() };
+    if let Kind::Pen(l) = &mut t.is {
+        let end = |f: fn(f32, f32) -> f32, k: fn(&(f32, f32)) -> f32, of: &[(f32, f32)]| of.iter().map(k).reduce(f).unwrap_or_default();
+        let (x, y, x2, y2) = (end(f32::min, |p| p.0, l), end(f32::min, |p| p.1, l), end(f32::max, |p| p.0, l), end(f32::max, |p| p.1, l));
+        let k = (s.w / (x2 - x).max(1.0), s.h / (y2 - y).max(1.0));
+        for p in l { *p = (s.x + (p.0 - x) * k.0, s.y + (p.1 - y) * k.1) }
+    }
+    (t.x, t.y) = (s.x, s.y);
+    t
+}
+
 /// One thing as it lies on the page. `writes` says that it is being written on, and in which line.
 fn draw(t: &Thing, writes: Option<bool>, alone: bool) -> Piece {
     let first = |hint: &str| field(&format!("words {}", t.id), hint).value(&t.words).live().focus().plain();
     let p = match &t.is {
         Kind::Card => {
             let c = if writes.is_some() { first("Write something").lines(99).size(16.0) } else { words(t, "Write something").size(16.0).wrap() };
-            let c = column([c]).pads(12.0, 14.0).radius(10.0).lifted().sizes();
+            let c = column([c]).pads(12.0, 14.0).radius(10.0).lifted().sizes_from(80.0, 44.0);
             if t.hue == "grey" || t.hue.is_empty() { c.fill("paper").border("line") } else { c.fill(&format!("{} 22%", t.hue)) }
         }
         Kind::Shape(s) => {
+            // A taller box has room for more of its name, and all of it stands in the middle.
+            let lines = (((t.h - if t.more.is_empty() { 16.0 } else { 36.0 }) / 21.0) as u32).clamp(1, 12);
             let second = |on: bool| if on { Some(field(&format!("more {}", t.id), "Add a line").value(&t.more).live().focus().plain().size(13.0).on("write end")) } else if t.more.is_empty() { alone.then(|| small("Add a line")) } else { Some(small(&t.more).lines(1)) };
-            let name = if writes == Some(false) { first("Name").tabs().size(15.0).weight(600).on("write end") } else { words(t, "Name").size(15.0).weight(600).lines(1) };
-            row([sign(s), column([name].into_iter().chain(second(writes == Some(true)))).grow(1.0)]).gap(13.0).across("center").pads(4.0, 14.0).radius(12.0).fill("paper").border("line").lifted()
+            let name = if writes == Some(false) { first("Name").tabs().size(15.0).weight(600).on("write end") } else { words(t, "Name").size(15.0).weight(600).lines(lines) };
+            row([sign(s), column([name].into_iter().chain(second(writes == Some(true)))).grow(1.0)]).gap(13.0).across("center").pads(4.0, 14.0).radius(12.0).fill("paper").border("line").lifted().sizes_from(96.0, if t.more.is_empty() { 44.0 } else { 56.0 })
         }
-        Kind::Area => column([if writes.is_some() { first("Area name").weight(600).on("write end").width(240.0) } else { words(t, "Area").weight(600).lines(1) }]).pads(12.0, 20.0).radius(16.0).fill(&format!("{} 7%", hue(&t.hue))).border(&format!("{} 38%", hue(&t.hue))).behind().sizes(),
+        Kind::Area => column([if writes.is_some() { first("Area name").weight(600).on("write end").width(240.0) } else { words(t, "Area").weight(600).lines(1) }]).pads(12.0, 20.0).radius(16.0).fill(&format!("{} 7%", hue(&t.hue))).border(&format!("{} 38%", hue(&t.hue))).behind().sizes_from(160.0, 110.0),
         Kind::Note(id) => {
             let title = if id.is_empty() { "A note you can\u{2019}t open here" } else if t.words.is_empty() { "Untitled" } else { &t.words };
             let under = if t.gone { "In the Trash" } else { &t.more };
-            let words = column([text(title).weight(600).lines(1), small(under).lines(2)]).gap(2.0).pads(12.0, 14.0).when(id.is_empty() || t.gone, |p| p.faint(0.6));
-            column(t.picture.then(|| cover(id).height(112.0)).into_iter().chain([words])).radius(8.0).fill("paper").border("line").lifted()
+            // The picture has what the words leave.
+            let cover_h = t.h - 92.0;
+            let pictured = t.picture && cover_h > 40.0;
+            let lines = if pictured { 2 } else { (((t.h - 48.0) / 19.0) as u32).clamp(1, 30) };
+            let words = column([text(title).weight(600).lines(1), small(under).lines(lines)]).gap(2.0).pads(12.0, 14.0).when(id.is_empty() || t.gone, |p| p.faint(0.6));
+            column(pictured.then(|| cover(id).height(cover_h)).into_iter().chain([words])).radius(8.0).fill("paper").border("line").lifted().sizes_from(140.0, 56.0)
         }
-        Kind::Pen(l) => return ink(l).key(&t.id).moves(),
+        Kind::Picture(file) => picture(file).label(if t.words.is_empty() { "Picture" } else { &t.words }).radius(8.0).sizes_from(24.0, 24.0).keeps(),
+        Kind::Pen(l) => return ink(l).key(&t.id).moves().sizes_from(8.0, 8.0),
         Kind::Arrow { from, to, dash, both } => return wire(&t.id, from, to).says(&t.words).when(*dash, Piece::dash).when(*both, Piece::both),
     };
     p.key(&t.id).at(t.x, t.y).width(t.w).height(t.h).moves()
@@ -114,13 +158,21 @@ impl Page {
         self.all.iter().find(|c| c.id == self.now).is_some_and(|c| c.reads)
     }
 
-    fn put(&mut self, new: Vec<(String, Option<Thing>)>, app: &mut App) -> Option<Step> {
+    fn put(&mut self, new: Vec<(String, Option<Thing>)>, app: &mut App) -> Option<Moves> {
         let put: Vec<Thing> = new.iter().filter_map(|n| n.1.clone()).collect();
         let gone: Vec<String> = new.iter().filter(|n| n.1.is_none()).map(|n| n.0.clone()).collect();
-        let ids = match app.put(&self.now, &put, &gone) { Ok(ids) => ids, Err(why) => { app.say(&why); self.read(app); return None } };
-        let (mut step, mut ids) = (Step::new(), ids.into_iter());
+        // Somebody else may have taken one off while it was moved here. It stays off. What undo brings back isn't among these.
+        let known: Vec<String> = put.iter().flat_map(|t| if let Kind::Arrow { from, to, .. } = &t.is { vec![&t.id, from, to] } else { vec![&t.id] }).filter(|id| self.at(id).is_some()).cloned().collect();
+        let ids = match app.put_known(&self.now, &put, &gone, &known) { Ok(ids) => ids, Err(why) => { app.say(&why); self.read(app); return None } };
+        let (mut step, mut ids) = (Moves::new(), ids.into_iter());
         for (id, t) in new {
-            let (id, t) = match t { Some(mut t) => { t.id = ids.next().unwrap_or(id); (t.id.clone(), Some(t)) } None => (id, None) };
+            let (id, t) = match t {
+                Some(mut t) => match ids.next() {
+                    Some(now) if now.is_empty() => { self.things.retain(|x| x.id != id); continue }
+                    now => { t.id = now.unwrap_or(id); (t.id.clone(), Some(t)) }
+                },
+                None => (id, None),
+            };
             let at = self.things.iter().position(|x| x.id == id);
             step.push((id, at.map(|i| self.things[i].clone()), t.clone()));
             match (at, t) {
@@ -140,9 +192,11 @@ impl Page {
         if new.is_empty() { return Vec::new() }
         let Some(step) = self.put(new, app) else { return Vec::new() };
         let ids = step.iter().map(|s| s.0.clone()).collect();
-        self.kept(step);
+        self.kept(Step::Things(step));
         ids
     }
+
+    fn called(&self) -> &str { self.all.iter().find(|c| c.id == self.now).map_or("", |c| &c.name) }
 
     fn kept(&mut self, step: Step) {
         self.undo.push(step);
@@ -156,9 +210,9 @@ impl Page {
         let Some(was) = self.unsaved.take() else { return };
         let Some(now) = self.at(&was.id).cloned().filter(|t| *t != was) else { return };
         if self.put(vec![(now.id.clone(), Some(now.clone()))], app).is_none() { return }
-        match self.undo.last_mut().map(|s| &mut s[..]) {
-            Some([(id, _, to)]) if self.goes_on && *id == now.id => *to = Some(now),
-            _ => self.kept(vec![(was.id.clone(), Some(was), Some(now))]),
+        match self.undo.last_mut() {
+            Some(Step::Things(s)) if self.goes_on && s.len() == 1 && s[0].0 == now.id => s[0].2 = Some(now),
+            _ => self.kept(Step::Things(vec![(was.id.clone(), Some(was), Some(now))])),
         }
         self.goes_on = self.writes.is_some();
     }
@@ -167,8 +221,22 @@ impl Page {
         self.settle(app);
         self.goes_on = false;
         let Some(step) = (if back { self.undo.pop() } else { self.redo.pop() }) else { return app.say(if back { "Nothing to undo" } else { "Nothing to redo" }) };
+        if let Step::Name(was, now) = &step {
+            let (from, to) = if back { (now, was) } else { (was, now) };
+            // Somebody else may have named it a moment ago.
+            let at = self.now.clone();
+            self.read(app);
+            if self.now != at { return app.say("Somebody else removed that") }
+            if self.called() != from { return app.say("The canvas has another name since") }
+            if let Err(why) = app.rename_canvas(&self.now, to) { return app.say(&why) }
+            self.read(app);
+            if back { self.redo.push(step) } else { self.undo.push(step) }
+            return;
+        }
         // Arrows last, so that what they join is there.
-        let mut new: Vec<_> = step.iter().map(|s| (s.0.clone(), if back { s.1.clone() } else { s.2.clone() })).collect();
+        // What was only changed then, and somebody else took off since, doesn't come back with that.
+        let mut new: Vec<_> = step.things().iter().filter(|s| s.1.is_none() || s.2.is_none() || self.at(&s.0).is_some()).map(|s| (s.0.clone(), if back { s.1.clone() } else { s.2.clone() })).collect();
+        if new.is_empty() { return app.say("Somebody else removed that") }
         new.sort_by_key(|n| n.1.as_ref().is_some_and(|t| matches!(t.is, Kind::Arrow { .. })));
         if self.put(new, app).is_none() { return }
         if back { self.redo.push(step) } else { self.undo.push(step) }
@@ -215,9 +283,9 @@ impl Page {
         let left = self.things.iter().filter(|t| !matches!(t.is, Kind::Arrow { .. })).map(|t| t.x).fold(f32::INFINITY, f32::min);
         if let Some((_, x, y)) = &self.wait { return (*x, *y) }
         // Beside the one that is chosen, as somebody goes on from there.
-        if let Some(t) = self.one().filter(|t| matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_))) {
+        if let Some(t) = self.one().filter(|t| joins(&t.is)) {
             let mut at = (t.x + t.w + 90.0, t.y);
-            let taken = |x: f32, y: f32| self.things.iter().any(|t| matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_)) && x < t.x + t.w + 10.0 && x + 190.0 > t.x && y < t.y + t.h + 10.0 && y + 64.0 > t.y);
+            let taken = |x: f32, y: f32| self.things.iter().any(|t| joins(&t.is) && x < t.x + t.w + 10.0 && x + 190.0 > t.x && y < t.y + t.h + 10.0 && y + 64.0 > t.y);
             while taken(at.0, at.1) { at.1 += 88.0 }
             return at;
         }
@@ -240,13 +308,35 @@ impl Page {
         }
     }
 
+    /// Pictures beside each other, with the middle of all of them here. None is larger than it is, or than fits in sight.
+    fn lay(&mut self, all: &[Photo], (x, y): (f32, f32), app: &mut App) {
+        self.begin(app);
+        let most = if app.phone() { 280.0 } else { 480.0 };
+        let sizes: Vec<(f32, f32)> = all.iter().map(|p| {
+            let (w, h) = (p.w.max(1) as f32, p.h.max(1) as f32);
+            let k = (most / w.max(h)).min(1.0);
+            ((w * k).round().max(24.0), (h * k).round().max(24.0))
+        }).collect();
+        let wide = sizes.iter().map(|s| s.0 + GAP).sum::<f32>() - GAP;
+        let (mut x, mut y) = ((x - wide / 2.0).round(), y);
+        // Pasted twice, the second doesn't hide the first.
+        while self.things.iter().any(|t| matches!(t.is, Kind::Picture(_)) && (t.x - x).abs() < 4.0 && (t.y + t.h / 2.0 - y).abs() < 4.0) { (x, y) = (x + 24.0, y + 24.0) }
+        let new = all.iter().zip(sizes).map(|(p, (w, h))| {
+            let t = Thing { is: Kind::Picture(p.file.clone()), words: p.name.clone(), x, y: (y - h / 2.0).round(), w, h, ..Thing::default() };
+            x += w + GAP;
+            (String::new(), Some(t))
+        }).collect();
+        self.chosen = self.change(new, app);
+        self.panel = Panel::None;
+    }
+
     /// An arrow from one to another, once. Made with a new thing it is the same step.
     fn join(&mut self, from: &str, to: &str, app: &mut App) {
         if self.things.iter().any(|t| matches!(&t.is, Kind::Arrow { from: a, to: b, .. } if a == from && b == to)) { return }
         let last = self.undo.len();
         self.change(vec![(String::new(), Some(Thing { is: Kind::Arrow { from: from.into(), to: to.into(), dash: false, both: false }, ..Thing::default() }))], app);
-        let new = self.undo.last().is_some_and(|s| s.len() == 1) && last > 0 && self.undo.len() == last + 1 && self.undo[last - 1].iter().any(|s| s.0 == to && s.1.is_none());
-        if new && let Some(s) = self.undo.pop() { self.undo[last - 1].extend(s) }
+        let new = self.undo.last().is_some_and(|s| s.things().len() == 1) && last > 0 && self.undo.len() == last + 1 && self.undo[last - 1].things().iter().any(|s| s.0 == to && s.1.is_none());
+        if new && let Some(Step::Things(s)) = self.undo.pop() && let Some(Step::Things(to)) = self.undo.last_mut() { to.extend(s) }
     }
 
     fn raise(&mut self, front: bool, app: &mut App) {
@@ -271,6 +361,13 @@ impl Page {
     fn each(&mut self, f: impl Fn(&mut Thing), app: &mut App) {
         let new = self.things.iter().filter(|t| self.chosen.contains(&t.id)).map(|t| { let mut t = t.clone(); f(&mut t); (t.id.clone(), Some(t)) }).collect();
         self.change(new, app);
+    }
+
+    /// As large as what is in them needs. An area has no usual size.
+    fn usual(&mut self, ids: &[String], app: &mut App) {
+        let new = self.things.iter().filter(|t| ids.contains(&t.id) && t.own.is_some()).map(|t| (t.id.clone(), Some(Thing { own: None, w: if t.is == Kind::Card { CARD[0] } else { t.w }, ..t.clone() }))).collect();
+        self.change(new, app);
+        self.read(app);
     }
 
     fn remove(&mut self, ids: &[String], app: &mut App) {
@@ -300,7 +397,7 @@ impl Page {
         }).collect::<Vec<_>>();
         self.chosen = step.iter().map(|s| s.0.clone()).collect();
         if !new.is_empty() { step.extend(self.put(new, app).unwrap_or_default()) }
-        self.kept(step);
+        self.kept(Step::Things(step));
     }
 
     /// What is chosen as lines of text, for everywhere else.
@@ -323,8 +420,8 @@ impl Page {
         if let Err(why) = app.put_text(&self.now, text) { return app.say(&why) }
         let had: Vec<String> = self.things.iter().map(|t| t.id.clone()).collect();
         self.read(app);
-        let step: Step = self.things.iter().filter(|t| !had.contains(&t.id)).map(|t| (t.id.clone(), None, Some(t.clone()))).collect();
-        self.kept(step);
+        let step: Moves = self.things.iter().filter(|t| !had.contains(&t.id)).map(|t| (t.id.clone(), None, Some(t.clone()))).collect();
+        self.kept(Step::Things(step));
         self.panel = Panel::None;
     }
 
@@ -337,10 +434,14 @@ impl Page {
             Panel::Signs | Panel::Swap => {
                 let mut used: Vec<&(String, String)> = Vec::new();
                 for t in &self.things { if let Kind::Shape(k) = &t.is && let Some(s) = self.signs.iter().find(|s| s.0 == *k) && !used.contains(&s) && used.len() < 9 { used.push(s) } }
-                let tile = |place: &str, (k, n): &(String, String)| column([sign(k).size(26.0), text(n).size(13.0).lines(1)]).gap(8.0).across("center").align("center").width(84.0).height(78.0).radius(8.0).label(n).key(format!("{place} {k}")).on(format!("sign {k}"));
-                let grid = |place: &str, all: Vec<&(String, String)>| row(all.into_iter().map(|s| tile(place, s)).collect::<Vec<_>>()).gap(4.0).wrap();
+                let tile = |place: &str, (k, n): &(String, String)| column([sign(k).size(26.0), text(n).size(13.0).lines(1)]).gap(8.0).across("center").align("center").width(84.0).grow(1.0).height(78.0).radius(8.0).label(n).key(format!("{place} {k}")).on(format!("sign {k}"));
+                // The empty ones at the end keep the last line at the left, in columns with the others.
+                let grid = |place: &str, all: Vec<&(String, String)>| row(all.into_iter().map(|s| tile(place, s)).chain((0..6).map(|_| row([]).width(84.0).grow(1.0).height(0.0))).collect::<Vec<_>>()).gap(4.0).wrap();
                 let all = if self.signs.is_empty() { vec![small(format!("Nothing called \u{201c}{}\u{201d}", self.typed)).wrap(), button("Add it as a plain box").on("first")] } else if used.is_empty() || !self.typed.is_empty() { vec![grid("shape", self.signs.iter().collect())] } else { vec![small("On this canvas"), grid("used", used), small("All"), grid("shape", self.signs.iter().collect())] };
-                vec![find("Find a shape or logo"), column(all).gap(10.0).grow(1.0).scroll()]
+                let most = (self.signs.len() >= 240).then(|| small("There are more. Search to find them.").wrap());
+                let all = all.into_iter().chain(most).collect::<Vec<_>>();
+                let of = menu("group", if self.group.is_empty() { "All groups" } else { &self.group }, std::iter::once(tool("", "All groups").picked(self.group.is_empty()).key("group ").on("group ").closes()).chain(self.groups.iter().map(|g| tool("", g).picked(self.group == *g).key(format!("group {g}")).on(format!("group {g}")).closes())));
+                vec![find("Find a shape, icon or logo"), row([of]), column(all).gap(10.0).grow(1.0).scroll()]
             }
             Panel::Notes => vec![find("Find a note"), column(self.notes.iter().map(|n| row([icon("file"), text(if n.title.is_empty() { "Untitled" } else { &n.title }).size(14.0).lines(1)]).gap(10.0).across("center").pads(9.0, 8.0).radius(8.0).key(format!("note {}", n.id)).on(format!("note {}", n.id)))).grow(1.0).scroll()],
             Panel::Lines => vec![head(text("Add from text").weight(650)), field("lines", "Phone app -> API\nAPI -> PostgreSQL: saves\nWorker --> Email: once a day").lines(((height * 0.62 - 156.0) / 21.0).clamp(3.0, 10.0) as u32).focus().on("draw it"), small("One line for each arrow. A name in [brackets] is an area around the lines under it.").wrap(), button("Add").strong().on("draw it")],
@@ -352,7 +453,10 @@ impl Page {
         self.typed = app.field("find").trim().to_owned();
         let w = self.typed.to_lowercase();
         match self.panel {
-            Panel::Signs | Panel::Swap => self.signs = app.signs(&w),
+            Panel::Signs | Panel::Swap => {
+                if self.groups.is_empty() { self.groups = app.sign_groups() }
+                self.signs = app.signs_in(&self.group, &w);
+            }
             Panel::Notes => self.notes = app.notes(&Find { words: w, most: 60, ..Find::default() }).unwrap_or_default(),
             _ => {}
         }
@@ -385,8 +489,9 @@ impl Page {
                 Kind::Note(id) if !id.is_empty() && !t.gone => b.push(tool("file", "Open").key("read").on("read")),
                 _ => {}
             }
-            if matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_)) { b.push(sign("arrowto", "Connect", "link")) }
+            if joins(&t.is) { b.push(sign("arrowto", "Connect", "link")) }
         }
+        if of.iter().any(|t| t.own.is_some()) { b.push(sign("fit", "Usual size", "usual")) }
         if !all(|k| matches!(k, Kind::Arrow { .. })) { b.push(sign("copy", "Duplicate", "double")) }
         b.push(sign("trash", "Remove", "remove"));
         float("chosen", b)
@@ -398,17 +503,30 @@ impl Page {
         if self.panel == Panel::Name && let Some(c) = now { return field("name", "Name of the canvas").value(&c.name).focus().width(220.0).on("named") }
         let mut spaces: Vec<&str> = Vec::new();
         for c in &self.all { if !spaces.contains(&c.space.as_str()) { spaces.push(&c.space) } }
-        let mut m = Vec::new();
+        // Those in no folder first, then each folder with its own.
+        let mut places: Vec<(&str, &str)> = Vec::new();
         for s in &spaces {
-            if spaces.len() > 1 { m.push(text(*s)) }
-            m.extend(self.all.iter().filter(|c| c.space == *s).map(|c| tool("canvas", &c.name).picked(c.id == self.now).key(format!("at {}", c.id)).on(format!("at {}", c.id))));
+            places.push((s, ""));
+            for c in self.all.iter().filter(|c| c.space == *s) { if !places.contains(&(s, &c.folder)) { places.push((s, &c.folder)) } }
+        }
+        places.retain(|p| self.all.iter().any(|c| (c.space.as_str(), c.folder.as_str()) == *p));
+        let mut m = Vec::new();
+        for (s, f) in &places {
+            match (spaces.len() > 1, f.is_empty()) {
+                (true, true) => m.push(text(*s)),
+                (true, false) => m.push(text(format!("{s} / {f}"))),
+                (false, false) => m.push(text(*f)),
+                (false, true) => {}
+            }
+            m.extend(self.all.iter().filter(|c| c.space == *s && c.folder == *f).map(|c| tool("canvas", &c.name).picked(c.id == self.now).key(format!("at {}", c.id)).on(format!("at {}", c.id)).closes()));
         }
         if !m.is_empty() { m.push(rule()) }
-        m.push(tool("plus", "New canvas").on("new"));
+        m.push(tool("plus", "New canvas").on("new").closes());
         if let Some(c) = now {
-            if !c.reads { m.extend([tool("pen", "Rename this one").on("rename"), tool("list", "Add from text").on("text")]) }
-            m.push(tool("copy", "Copy as text").on("lines"));
-            if !c.reads { m.extend([rule(), tool("trash", "Remove this canvas").color("bad").on("drop")]) }
+            if !c.reads { m.extend([tool("pen", "Rename this one").on("rename").closes(), tool("list", "Add from text").on("text").closes()]) }
+            if !c.reads { m.push(tool("folder", "Move to folder").on("carry").closes()) }
+            m.push(tool("copy", "Copy as text").on("lines").closes());
+            if !c.reads { m.extend([rule(), tool("trash", "Remove this canvas").color("bad").on("drop").closes()]) }
         }
         menu("canvases", now.map_or("First canvas", |c| c.name.as_str()), m).label("Choose a canvas")
     }
@@ -420,10 +538,11 @@ impl Page {
             "area" => self.add(Kind::Area, "", None, app),
             "shape" => self.show(Panel::Signs, app),
             "note" => self.show(Panel::Notes, app),
+            "picture" => if let Err(why) = app.choose_pictures() { app.say(&why) },
             "text" => self.show(Panel::Lines, app),
             "pen" => self.pen = !self.pen,
             "move" => self.pen = false,
-            "link" => if let Some(t) = self.one().filter(|t| matches!(t.is, Kind::Shape(_) | Kind::Card | Kind::Note(_))) { self.link = t.id.clone() },
+            "link" => if let Some(t) = self.one().filter(|t| joins(&t.is)) { self.link = t.id.clone() },
             "front" => self.raise(true, app),
             "back" => self.raise(false, app),
             _ => {}
@@ -448,12 +567,12 @@ impl Plugin for Page {
         let name = self.all.iter().find(|c| c.id == self.now).map_or("Canvas", |c| &c.name);
         let mut over = vec![bar([self.name()])];
         if !locked {
-            if self.things.is_empty() { over.push(float("middle", [text("Nothing on this canvas yet").size(17.0).weight(700), row([button("Add a shape").strong().on("shape"), button("Write it as text").on("text")]).gap(8.0)])) }
+            if self.things.is_empty() { over.push(float("middle", [text("Nothing on this canvas yet").size(17.0).weight(700), row([button("Add a shape").strong().on("shape"), button("Add from text").on("text")]).gap(8.0)])) }
             let one = |icon: &str, words: &str, on: &str| tool(icon, words).label(words).key(format!("tool {on}")).on(on);
             let back = |icon: &str, label: &str, on: &str, some: bool| tool(icon, "").label(label).key(on).on(on).faint(if some { 1.0 } else { 0.35 });
             let (phone, draw) = (app.phone(), one("pen", "Draw", "pen").picked(self.pen));
             let undo = back("undo", "Undo", "undo", !self.undo.is_empty() || self.unsaved.is_some());
-            let add = [rule(), one("shapes", "Shape", "shape").picked(matches!(self.panel, Panel::Signs)), one("sticky", "Card", "card"), one("file", "Note", "note").picked(self.panel == Panel::Notes), one("area", "Area", "area"), rule()];
+            let add = [rule(), one("shapes", "Shape", "shape").picked(matches!(self.panel, Panel::Signs)), one("sticky", "Card", "card"), one("file", "Note", "note").picked(self.panel == Panel::Notes), one("pic", "Picture", "picture"), one("area", "Area", "area"), rule()];
             // A phone has little room, and the page moves whenever nobody draws.
             let first = if phone { vec![draw] } else { vec![one("hand", "Move", "move").picked(!self.pen), draw] };
             let last = if phone { vec![undo] } else { vec![undo, back("redo", "Redo", "redo", !self.redo.is_empty())] };
@@ -464,7 +583,7 @@ impl Plugin for Page {
         } else { over.push(float("bottom", [small("You can only look at this one").lines(1), rule()])) }
         let alone = |t: &Thing| !locked && self.chosen.len() == 1 && self.chosen[0] == t.id;
         stage("page", self.things.iter().map(|t| { let (w, a) = (on(t), alone(t)); keep(&t.id, (t, w, a), || draw(t, w, a)) }).chain(over))
-            .canvas(&self.now).chosen(&self.chosen).linking(&self.link).when(!locked, |p| p.joins()).when(self.pen && !locked, |p| p.pen()).label(name)
+            .canvas(&self.now).chosen(&self.chosen).linking(&self.link).when(!locked, |p| p.joins().pictures()).when(self.pen && !locked, |p| p.pen()).label(name)
     }
 
     fn event(&mut self, e: Event, app: &mut App) {
@@ -482,16 +601,21 @@ impl Plugin for Page {
                 }
                 if locked { return }
                 match what {
-                    "card" | "area" | "shape" | "text" | "pen" | "move" | "link" => self.does(what, app),
+                    "card" | "area" | "shape" | "picture" | "text" | "pen" | "move" | "link" => self.does(what, app),
                     "note" if of.is_empty() => self.does(what, app),
                     "swap" => self.show(Panel::Swap, app),
                     "rename" => self.panel = Panel::Name,
                     "named" => {
                         let name = app.field("name").trim().to_owned();
                         self.panel = Panel::None;
-                        if !name.is_empty() && let Err(why) = app.rename_canvas(&self.now, &name) { app.say(&why) }
+                        let was = self.called().to_owned();
+                        if !name.is_empty() && name != was {
+                            self.settle(app);
+                            match app.rename_canvas(&self.now, &name) { Ok(()) => self.kept(Step::Name(was, name)), Err(why) => app.say(&why) }
+                        }
                         self.read(app);
                     }
+                    "carry" => if let Err(why) = app.move_canvas(&self.now) { app.say(&why) },
                     "drop" => {
                         self.settle(app);
                         let now = self.now.clone();
@@ -518,11 +642,13 @@ impl Plugin for Page {
                         self.add(Kind::Note(of.into()), &title, None, app);
                     }
                     "draw it" | "draw" => { let t = app.field("lines").to_owned(); self.lines(&t, app); app.set_field("lines", "") }
+                    "group" => { self.group = of.into(); self.find(app); let _ = app.focus("find"); }
                     "hues" => self.hues = true,
                     "hue" => { self.hues = false; self.each(|t| t.hue = of.into(), app) }
                     "dash" => self.each(|t| if let Kind::Arrow { dash, .. } = &mut t.is { *dash = !*dash }, app),
                     "both" => self.each(|t| if let Kind::Arrow { both, .. } = &mut t.is { *both = !*both }, app),
                     "turn" => self.each(|t| if let Kind::Arrow { from, to, .. } = &mut t.is { std::mem::swap(from, to) }, app),
+                    "usual" => { let ids = self.chosen.clone(); self.usual(&ids, app) }
                     "double" => { let of = self.picked(); self.again(&of, 30.0, app) }
                     "remove" => { let ids = self.chosen.clone(); self.remove(&ids, app) }
                     "undo" => self.step(true, app),
@@ -554,14 +680,19 @@ impl Plugin for Page {
             Event::Place { x, y } => self.add(Kind::Card, "", Some((x, y)), app),
             Event::Enter(key) => match self.at(key).map(|t| t.is.clone()) {
                 Some(Kind::Note(id)) if !id.is_empty() => if let Err(why) = app.open_note(&id) { app.say(&why) },
-                Some(Kind::Note(_) | Kind::Pen(_) | Kind::Arrow { .. }) | None => {}
+                Some(Kind::Note(_) | Kind::Picture(_) | Kind::Pen(_) | Kind::Arrow { .. }) | None => {}
                 _ => self.write(key, false, app),
             },
             Event::Moved(all) => {
                 let new = all.iter().filter_map(|m| self.at(&m.key).map(|t| { let mut t = t.clone(); t.move_to(m.x, m.y); (t.id.clone(), Some(t)) })).collect();
                 self.change(new, app);
             }
-            Event::Sized { key, w, h } => if let Some(t) = self.at(key).cloned() { self.change(vec![(key.into(), Some(Thing { w: w.max(if t.is == Kind::Area { 160.0 } else { 140.0 }), h: if t.is == Kind::Area { h.max(110.0) } else { t.h }, ..t }))], app); }
+            Event::Sized(all) => {
+                let new = all.iter().filter_map(|s| self.at(&s.key).map(|t| (s.key.clone(), Some(sized(t, s))))).collect();
+                self.change(new, app);
+                self.read(app);
+            }
+            Event::Usual(keys) => self.usual(keys, app),
             Event::Drawn(line) => { self.change(vec![(String::new(), Some(Thing { is: Kind::Pen(line.to_vec()), ..Thing::default() }))], app); self.read(app) }
             Event::Joined { from, to } => { self.link.clear(); self.join(from, to, app) }
             Event::Pulled { from, x, y } => { self.wait = Some((from.into(), x, y - 32.0)); self.panel = Panel::None; self.show(Panel::Signs, app) }
@@ -588,6 +719,7 @@ impl Plugin for Page {
                 _ if words.lines().any(|l| l.contains("->")) => self.lines(words, app),
                 _ => { let w: String = words.trim().chars().take(2000).collect(); self.add(Kind::Card, &w, None, app) }
             },
+            Event::Pictures { all, x, y } => self.lay(all, (x, y), app),
             // Each field has the id of what it is on in its key.
             Event::Write(key) => {
                 let said = app.field(key).to_owned();
@@ -598,9 +730,8 @@ impl Plugin for Page {
                 if name == "more" { t.more = said } else { t.words = said }
                 if *t == was { return }
                 if t.is == Kind::Card {
-                    // As tall as its words need, until Sandstone says it exactly.
-                    let across = ((t.w - 28.0) / 8.2).max(6.0) as usize;
-                    t.h = (t.words.lines().map(|l| l.chars().count() / across + 1).sum::<usize>().max(1) as f32 * 22.4 + 24.0).max(84.0);
+                    // As tall as it is when it was kept, so it doesn't jump when the last word is written.
+                    t.h = words_tall(&t.words, t.w).max(t.own.map_or(84.0, |o| o.1));
                 }
                 self.unsaved.get_or_insert(was);
                 app.again_in(0.2);
@@ -621,6 +752,41 @@ mod tests {
         let mut t = Test::<Page>::new();
         t.canvas(Canvas { id: "c1".into(), name: "Plans".into(), ..Canvas::default() }, Vec::new());
         t
+    }
+
+    #[test]
+    fn pictures_lie_beside_each_other_and_are_copied_and_undone() {
+        let mut t = begin();
+        let photo = |f: &str, w, h| Photo { file: f.into(), name: format!("{f}.jpg"), w, h };
+        t.pictures(&[photo("a", 4000, 3000), photo("b", 100, 50)], 500.0, 400.0);
+        let on = t.on_canvas("c1");
+        let of = |t: &Thing| (t.is.clone(), t.x, t.y, t.w, t.h);
+        // No larger than fits in sight, and a small one stays as small as it is.
+        assert_eq!(on.iter().map(of).collect::<Vec<_>>(), [(Kind::Picture("a".into()), 200.0, 220.0, 480.0, 360.0), (Kind::Picture("b".into()), 700.0, 375.0, 100.0, 50.0)]);
+        // The same one in the same place is beside the first.
+        t.does("undo", &[]);
+        assert!(t.on_canvas("c1").is_empty(), "both were one step");
+        t.pictures(&[photo("a", 200, 200)], 0.0, 0.0);
+        t.pictures(&[photo("a", 200, 200)], 0.0, 0.0);
+        let on = t.on_canvas("c1");
+        assert_eq!((on[0].x, on[0].y, on[1].x, on[1].y), (-100.0, -100.0, -76.0, -76.0));
+        // Copied and pasted here it is a picture again, and not its name.
+        t.chooses(&[&on[0].id]);
+        t.does("copy", &[&on[0].id]);
+        t.pastes("a.jpg");
+        let on = t.on_canvas("c1");
+        assert_eq!((on.len(), on[2].is.clone()), (3, Kind::Picture("a".into())));
+        // An arrow leads from it.
+        t.joins(&on[0].id, &on[1].id);
+        assert_eq!(t.on_canvas("c1").len(), 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "no stage has .pictures()")]
+    fn nothing_is_put_on_one_that_can_only_be_looked_at() {
+        let mut t = Test::<Page>::new();
+        t.canvas(Canvas { id: "c1".into(), name: "Theirs".into(), reads: true, ..Canvas::default() }, Vec::new());
+        t.pictures(&[Photo { file: "a".into(), name: "a.jpg".into(), w: 10, h: 10 }], 0.0, 0.0);
     }
 
     #[test]
@@ -674,6 +840,30 @@ mod tests {
     }
 
     #[test]
+    fn what_somebody_else_took_off_stays_off() {
+        let mut t = begin();
+        t.place(0.0, 0.0);
+        t.place(400.0, 0.0);
+        t.place(800.0, 0.0);
+        let ids: Vec<String> = t.on_canvas("c1").iter().map(|x| x.id.clone()).collect();
+        t.joins(&ids[0], &ids[1]);
+        t.moves(&ids[1], 400.0, 50.0);
+        // It was being moved here at that moment.
+        t.takes_off("c1", &ids[1]);
+        t.moves(&ids[1], 400.0, 90.0);
+        let left = |t: &Test<Page>| t.on_canvas("c1").iter().map(|x| x.id.clone()).collect::<Vec<_>>();
+        assert_eq!(left(&t), [ids[0].clone(), ids[2].clone()]);
+        // What is taken off here comes back whole, and a change of something that is gone doesn't bring it back.
+        t.changed();
+        t.does("undo", &[]);
+        assert_eq!(left(&t), [ids[0].clone(), ids[2].clone()]);
+        t.does("remove", &[&ids[2]]);
+        assert_eq!(left(&t).len(), 1);
+        t.does("undo", &[]);
+        assert_eq!(left(&t).len(), 2);
+    }
+
+    #[test]
     fn drawn_sized_copied_and_doubled() {
         let mut t = begin();
         t.press("pen");
@@ -683,7 +873,15 @@ mod tests {
         t.place(400.0, 200.0);
         let ids: Vec<String> = t.on_canvas("c1").iter().map(|x| x.id.clone()).collect();
         t.sizes(&ids[1], 300.0, 200.0);
-        assert_eq!(t.on_canvas("c1")[1].w, 300.0);
+        assert_eq!((t.on_canvas("c1")[1].w, t.on_canvas("c1")[1].own), (300.0, Some((300.0, 200.0))));
+        t.usual(&[&ids[1]]);
+        assert_eq!((t.on_canvas("c1")[1].w, t.on_canvas("c1")[1].own), (CARD[0], None));
+        t.does("undo", &[]);
+        assert_eq!(t.on_canvas("c1")[1].own, Some((300.0, 200.0)));
+        // A line is drawn as much larger, from where it begins.
+        t.sizes(&ids[0], 160.0, 100.0);
+        assert!(matches!(&t.on_canvas("c1")[0].is, Kind::Pen(l) if l[..] == [(10.0, 10.0), (70.0, 110.0), (170.0, 30.0)]));
+        t.does("undo", &[]);
         t.joins(&ids[1], &ids[2]);
         t.chooses(&[&ids[1], &ids[2]]);
         t.does("double", &[&ids[1], &ids[2]]);
@@ -710,6 +908,15 @@ mod tests {
         t.write("name", "New kitchen");
         t.press("named");
         assert!(t.says("New kitchen"));
+        t.press("undo");
+        assert!(!t.says("New kitchen") && t.says("Kitchen") && t.says("Sink"));
+        t.press("redo");
+        assert!(t.says("New kitchen"));
+        // The same name again is no step.
+        t.press("rename");
+        t.press("named");
+        t.press("undo");
+        assert!(!t.says("New kitchen"));
         t.press("drop");
         assert!(!t.says("Sink") && t.says("Plans"));
         // One it doesn't know changes nothing.

@@ -26,6 +26,7 @@ mod evernote;
 pub mod html;
 pub mod md;
 pub mod pages;
+pub mod vaults;
 pub mod view;
 pub mod zip;
 
@@ -84,6 +85,8 @@ pub struct Note {
     pub created: Option<i64>,
     pub edited: Option<i64>,
     pub date: Option<Date>,
+    /// How long an event goes on, and how it comes back.
+    pub times: crate::times::Times,
     pub status: Option<String>,
     pub place: f64,
     pub pinned: bool,
@@ -141,8 +144,9 @@ impl From<String> for End {
 
 pub type Went<T = ()> = Result<T, End>;
 
-/// Notes, and bytes of files, that are written together.
-const TOGETHER: usize = 60;
+/// Notes, and bytes of files, that are written together. Each time has to wait until the disk says that it has them, which can take a
+/// second on one that is nearly full, so there are few of those.
+const TOGETHER: usize = 400;
 const BYTES: usize = 24 << 20;
 
 impl Into {
@@ -206,7 +210,7 @@ impl Into {
         let name = path[path.len() - 1].trim();
         let f = Folder {
             id: new_id(), name: if name.is_empty() { "Untitled".into() } else { name.into() }, space: self.space, parent: Some(parent),
-            pos: self.root.pos + (self.folders.len() + 1) as f64 / 1000.0, color: None, columns: self.columns.get(path).cloned(), section: false, project: None,
+            pos: self.root.pos + (self.folders.len() + 1) as f64 / 1000.0, color: None, columns: self.columns.get(path).cloned(), section: false, project: None, due: None, templates: false,
         };
         self.folders.insert(path.to_vec(), f.id);
         self.new_folders.push(f.clone());
@@ -237,19 +241,20 @@ impl Into {
         }
         let head = Head {
             id: if n.id == 0 { new_id() } else { n.id }, title: doc.title().to_owned(), preview: doc.preview(), created: n.created.unwrap_or(edited).min(edited), edited,
-            folder: Some(folder), space: self.space, pinned: n.pinned, trashed: None, people: Vec::new(), tags, date: n.date, status: n.status, place: n.place, picture: doc.picture(), card: n.card,
+            folder: Some(folder), space: self.space, pinned: n.pinned, trashed: None, people: Vec::new(), tags, date: n.date, times: n.times, status: n.status, place: n.place, picture: doc.picture(), card: n.card, update: None,
         };
         self.notes.push(Save { head, changes: doc.take_changes() });
         if self.notes.len() >= TOGETHER || self.held >= BYTES { self.write()? }
         Ok(())
     }
 
-    /// Keeps a canvas, after the ones there are.
-    pub fn canvas(&mut self, name: &str, things: Vec<Thing>) -> Went {
+    /// Keeps a canvas in this folder, after the ones there are.
+    pub fn canvas(&mut self, name: &str, folder: &[String], things: Vec<Thing>) -> Went {
         if self.stop.load(Ordering::Relaxed) {
             return Err(End::Stopped);
         }
-        let c = Canvas { id: new_id(), name: name.trim().into(), space: self.space, pos: self.root.pos.max(self.now as f64) + self.drawn as f64 / 1000.0 };
+        let folder = Some(self.folder(folder));
+        let c = Canvas { id: new_id(), name: name.trim().into(), space: self.space, folder, pos: self.root.pos.max(self.now as f64) + self.drawn as f64 / 1000.0 };
         self.drawn += 1;
         self.hand.write(Write::Canvas(c.clone()));
         self.hand.write(Write::Things { canvas: c.id, put: things, gone: Vec::new() });

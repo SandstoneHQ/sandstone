@@ -373,7 +373,8 @@ fn notes(s: &App, own: u64, of: Option<&str>) -> V {
         let place = h.folder.and_then(|f| s.folder(f));
         let status = h.status.as_deref().and_then(|id| s.columns(h.folder).iter().find(|c| c.id == id)).map(|c| c.name.clone()).unwrap_or_default();
         V::Map(Rc::new(vec![("title".into(), V::text(crate::library::title(h))), ("folder".into(), V::text(place.map_or("Inbox", |f| f.name.as_str()))), ("status".into(), if status.is_empty() { V::Nil } else { V::text(status) }),
-            ("date".into(), h.date.map_or(V::Nil, |d| V::text(iso(d.day)))), ("tags".into(), V::List(Rc::new(h.tags.iter().map(V::text).collect()))),
+            ("date".into(), crate::event::next(s, h).map_or(V::Nil, |d| V::text(iso(d.day)))),
+            ("ends".into(), crate::event::next(s, h).and_then(|d| h.times.end(d)).map_or(V::Nil, |d| V::text(iso(d.day)))), ("repeats".into(), h.times.every.map_or(V::Nil, |e| V::text(crate::times::small(&e.words())))), ("tags".into(), V::List(Rc::new(h.tags.iter().map(V::text).collect()))),
             ("people".into(), V::List(Rc::new(h.people.iter().map(|g| V::text(s.called(g.who))).collect()))),
             ("created".into(), day(h.created)), ("edited".into(), day(h.edited)), ("preview".into(), V::text(&h.preview)), ("link".into(), V::text(crate::links::address(h.id)))]))
     }).collect()))
@@ -587,11 +588,11 @@ fn heard(s: &mut App, n: News, tx: &mut Tx) {
 pub fn words(e: &Stop, host: &str) -> String {
     match e {
         Stop::Wrong(w) => w.clone(),
-        Stop::Key { had: false } => format!("{host} wants a key."),
-        Stop::Key { had: true } => format!("{host} doesn\u{2019}t take the key that is on this device."),
+        Stop::Key { had: false } => format!("{host} needs a key."),
+        Stop::Key { had: true } => format!("{host} doesn\u{2019}t accept the key on this device."),
         Stop::SignIn => format!("Sign in to {host} to see this."),
         Stop::Changes(t) => format!("\u{201c}{t}\u{201d} may change something at {host}. Only allow it if you know that it doesn\u{2019}t, or that it should."),
-        Stop::Busy(_) => format!("{host} is busy. Sandstone asks again soon."),
+        Stop::Busy(_) => format!("{host} is busy. Sandstone tries again soon."),
     }
 }
 

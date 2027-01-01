@@ -440,17 +440,17 @@ def move_a_folder(w):
     def shelf():
         return w.ask("SELECT f.name, p.name FROM folders f LEFT JOIN folders p ON p.id = f.parent ORDER BY f.pos")
     write_note(w, "Harbour", "First.")
-    w.do("click 80 216", "wait .4", "type Work", "key enter", "wait .8")
+    w.do("click 80 280", "wait .4", "type Work", "key enter", "wait .8")
     w.until(lambda: shelf() == [("Work", None)], "the folder")
-    w.do("move 100 188", "wait .3", "click 206 188", "wait .4", "type Home", "key enter", "wait .8")
+    w.do("move 100 252", "wait .3", "click 206 252", "wait .4", "type Home", "key enter", "wait .8")
     w.until(lambda: shelf() == [("Work", None), ("Home", None)], f"two folders, not {shelf()}")
     w.picture("two")
     # Home above Work, then into it.
-    w.do("move 90 249", "hold", "move 90 237", "move 90 207", "wait .4")
+    w.do("move 90 313", "hold", "move 90 301", "move 90 271", "wait .4")
     w.picture("line")
     w.do("letgo", "wait .6")
     w.until(lambda: shelf() == [("Home", None), ("Work", None)], f"Home first, not {shelf()}")
-    w.do("move 90 217", "hold", "move 90 232", "move 90 249", "wait .4")
+    w.do("move 90 281", "hold", "move 90 296", "move 90 313", "wait .4")
     w.picture("into")
     w.do("letgo", "wait .6")
     w.until(lambda: sorted(shelf()) == [("Home", "Work"), ("Work", None)], f"Home in Work, not {shelf()}")
@@ -585,10 +585,10 @@ def two_spaces(w):
 def empty_the_trash(w):
     write_note(w, "Harbour", "First.")
     write_note(w, "Permit", "Second.")
-    w.do("wait .8", "click 1246 32", "wait .4", "click 1160 309", "wait .8")
+    w.do("wait .8", "click 1246 32", "wait .4", "click 1160 341", "wait .8")
     w.until(lambda: w.ask("SELECT title FROM notes WHERE trashed IS NOT NULL") == [("Permit",)], "Permit in the Trash")
     # Trash is under the apps.
-    w.do("click 60 436", "wait .5")
+    w.do("click 60 500", "wait .5")
     w.picture("trash")
     w.do("click 490 32", "wait .5")
     w.picture("deleted")
@@ -609,7 +609,7 @@ def web_page(w):
 
 def drag_to_folder(w):
     write_note(w, "Harbour", "First.")
-    w.do("click 80 223", "wait .4", "type Work", "key enter", "wait .8", "click 60 147", "wait .4", "move 380 130", "hold", "move 300 150", "move 90 223", "wait .4")
+    w.do("click 80 287", "wait .4", "type Work", "key enter", "wait .8", "click 60 179", "wait .4", "move 380 130", "hold", "move 300 150", "move 90 287", "wait .4")
     w.picture("over")
     w.do("letgo", "wait .8")
     w.picture("moved")
@@ -618,7 +618,7 @@ def drag_to_folder(w):
 
 def a_board(w):
     # A card in the first column, then dragged to the third.
-    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "wait .9")
+    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "key enter", "wait .9")
     w.until(lambda: w.ask("SELECT title, status FROM notes WHERE title = 'Harbour'") == [("Harbour", "ideas")], "the note in the first column")
     w.do("key esc", "wait .3", "type gk", "wait .6")
     w.picture("board")
@@ -635,7 +635,7 @@ def a_board(w):
 
 def a_board_in_a_note(w):
     # A card from the board of Kanban, moved on the board inside another note, and both there after a restart.
-    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "wait .9")
+    w.do("key esc", "wait .3", "type gk", "wait .5", "type n", "wait .5", "type Harbour", "key enter", "wait .9")
     w.do("key ctrl n", "wait .4", "type Plan", "key enter", "type /board", "wait .3", "key enter", "wait .3", "type goes on", "wait .9")
     w.picture("in")
     w.until(lambda: w.ask("SELECT kind, text FROM blocks WHERE kind LIKE 'app%' OR text = 'goes on' ORDER BY pos") == [("app kanban 0", ""), ("text", "goes on")], "the board and the words under it")
@@ -895,7 +895,7 @@ def counted_once(w):
     # OK is the left of the two buttons at the bottom of the sidebar.
     w.do(f"click 65 {w.size[1] - 70}")
     w.until(lambda: got, "the message", 15)
-    assert got[0][0] == "/count" and got[0][2]["new"] is True and set(got[0][2]) == {"version", "system", "new", "week", "month"}, got
+    assert got[0][0] == "/count" and got[0][2]["new"] is True and set(got[0][2]) == {"version", "system", "new", "week", "month", "notes", "minutes", "apps", "age"}, got
     w.until(lambda: "sent {" in dict(w.ask("SELECT key, value FROM settings")).get("counted", ""), "what was sent, kept here")
     w.close()
     w.start()

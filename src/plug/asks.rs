@@ -22,7 +22,7 @@ use crate::dash::web::{self, Call, Stop};
 use crate::dash::{keys, window};
 use crate::doc::{Data, Kind, new_id};
 use crate::library::title;
-use crate::spaces::{self, Within};
+use crate::spaces;
 use crate::stage::{Column, Stage};
 use crate::store::Head;
 use crate::sync::book::Own;
@@ -176,8 +176,8 @@ impl Asks {
         self.needs(&Want::Canvases { change: least > Level::Read }, if least > Level::Read { "changing canvases" } else { "seeing canvases" })?;
         let (id, n) = (self.id.clone(), hex(str(m, "canvas")).ok_or("There is no such canvas.")?);
         self.app(move |s, _, _| {
-            let c = s.apps.canvas.all.iter().find(|c| c.id == n).filter(|c| s.plug_canvases(&id, c.space) >= Level::Read).ok_or("There is no such canvas.")?;
-            if s.plug_canvases(&id, c.space) < least { return Err("That canvas can only be looked at.".to_owned()) }
+            let c = s.apps.canvas.all.iter().find(|c| c.id == n).filter(|c| s.plug_canvas(&id, c) >= Level::Read).ok_or("There is no such canvas.")?;
+            if s.plug_canvas(&id, c) < least { return Err("That canvas can only be looked at.".to_owned()) }
             Ok((c.id, c.space))
         })?
     }
@@ -283,9 +283,12 @@ impl Asks {
                 self.was_pressed()?;
                 // The page of somebody it may see opens too, and it still can't read what is in it.
                 if self.needs(&Want::People { change: false }, "").is_err() { self.reads()? }
+                if super::app_of(&self.id) == Some(apps::Id::People) && let Some(who) = note().strip_prefix('@').and_then(|x| x.parse().ok()) {
+                    return self.app(move |s, _, tx| { crate::mate::open(s, who, tx); Ok(Value::Null) })?;
+                }
                 let (n, id) = (hex(&note()).ok_or("There is no such note.")?, self.id.clone());
                 self.app(move |s, who, tx| match s.note(n).filter(|h| s.note_level(who, h) >= Level::Read || h.card.is_some() && s.plug_people(&id, h.space) >= Level::Read) {
-                    Some(_) => { s.read_note(n, tx); Ok(Value::Null) }
+                    Some(_) => { s.look_into(n, tx); Ok(Value::Null) }
                     None => Err("There is no such note.".to_owned()),
                 })?
             }
@@ -310,6 +313,12 @@ impl Asks {
                     json!({ "id": format!("{:x}", f.id), "name": f.name.as_str(), "in": up.map(|p| format!("{p:x}")).unwrap_or_default(), "space": s.space_name(f.space),
                         "columns": columns(s.columns(Some(f.id))) })
                 }).collect::<Vec<_>>()))
+            }
+            "tags" => {
+                self.reads()?;
+                let (id, folder) = (self.id.clone(), str(m, "folder").to_owned());
+                let of = if folder.is_empty() { None } else { Some(hex(&folder).ok_or("There is no such folder.")?) };
+                self.app(move |s, _, _| Value::from(apps::table::tags(s, &id, of).into_iter().map(|(tag, n)| json!({ "tag": tag, "notes": n })).collect::<Vec<_>>()))
             }
             "tasks" => self.tasks(m),
             "dated" => self.dated(m),
@@ -353,6 +362,11 @@ impl Asks {
                     let own = super::app_of(&id).is_some();
                     let all = apps::people::ask(s, &id, f, &words);
                     Ok(Value::from(all.into_iter().take(most).filter_map(|n| {
+                        let n = match n {
+                            apps::people::One::Card(n) => n,
+                            // Only our own app is told of these, and opens them by this.
+                            apps::people::One::Mate(p) => return Some(json!({ "id": format!("@{p}"), "name": s.called(p), "does": "", "phone": "", "mail": "", "folder": "", "folder_name": "" })),
+                        };
                         let h = s.note(n)?;
                         let c = h.card.as_deref()?;
                         // Which folder somebody is in is known to those that may see the folder.
@@ -418,8 +432,9 @@ impl Asks {
                 self.was_pressed()?;
                 let words = str(m, "text").to_owned();
                 self.app(move |s, who, tx| {
-                    let (space, folder) = apps::tasks::mine(s).map_or((s.home(), None), |h| (h.space, h.folder));
-                    if s.level(who, space, folder) < Level::Change { return Err("The note My tasks can\u{2019}t be changed.".to_owned()) }
+                    let (space, folder) = apps::tasks::mine(s).map_or(apps::tasks::place(s).0, |h| (h.space, h.folder));
+                    if s.level(who, space, folder) < Level::Change { return Err("Tasks can\u{2019}t be added here.".to_owned()) }
+                    if !apps::tasks::mine(s).map_or_else(|| s.may_add(space, folder), |h| s.may_edit(h)) { return Err(crate::locks::SAYS.to_owned()) }
                     apps::tasks::add(s, &words, tx);
                     Ok(Value::Null)
                 })?
@@ -434,28 +449,40 @@ impl Asks {
                 self.needs(&Want::Canvases { change: false }, "seeing canvases")?;
                 let (id, own) = (self.id.clone(), super::app_of(&self.id).is_some());
                 self.app(move |s, _, _| Value::from(s.apps.canvas.all.iter().filter_map(|c| {
-                    let l = s.plug_canvases(&id, c.space);
+                    let l = s.plug_canvas(&id, c);
                     // An app of ours goes with the space that is open.
-                    (l >= Level::Read && (!own || s.within.has(c.space))).then(|| json!({ "id": format!("{:x}", c.id), "name": c.name.as_str(), "space": s.space_name(c.space), "reads": l == Level::Read }))
+                    (l >= Level::Read && (!own || s.shown().has(c.space))).then(|| json!({ "id": format!("{:x}", c.id), "name": c.name.as_str(), "space": s.space_name(s.around(c.space)), "folder": c.folder.map_or("", |f| s.folder_name(Some(f))), "reads": l == Level::Read }))
                 }).collect::<Vec<_>>()))
             }
             // Nothing of anybody's is in there.
-            "signs" => Ok(Value::from(apps::canvas::find_shapes(str(m, "words")).into_iter().take(200).map(|s| Value::from(vec![Value::from(s.key), Value::from(s.name)])).collect::<Vec<_>>())),
+            "signs" => Ok(Value::from(apps::canvas::find_shapes(str(m, "words"), str(m, "group")).into_iter().take(240).map(|s| Value::from(vec![Value::from(s.key), Value::from(s.name)])).collect::<Vec<_>>())),
+            "sign_groups" => Ok(Value::from(apps::canvas::groups().into_iter().map(Value::from).collect::<Vec<_>>())),
             "things" => {
                 let (n, _) = self.canvas(m, Level::Read)?;
                 let all = self.door.hand.things(n)?;
-                self.app(move |s, who, _| things::out(s, who, &all))
+                let id = self.id.clone();
+                self.app(move |s, who, _| {
+                    if let Some(p) = s.plugs.of(&id) { p.given.extend(things::files(&all)) }
+                    things::out(s, who, &all)
+                })
             }
             "draw" => {
                 let (n, space) = self.canvas(m, Level::Change)?;
                 let there = self.door.hand.things(n)?;
-                let put = things::read(m.get("put").and_then(|p| p.as_array()).unwrap_or_default(), &there)?;
+                let all = m.get("put").and_then(|p| p.as_array()).unwrap_or_default();
+                // What somebody else took off while it was moved here stays off.
+                let off = things::off(all, m.get("known").and_then(|k| k.as_array()).unwrap_or_default(), &there);
+                let left: Vec<Value> = all.iter().zip(&off).filter(|x| !x.1).map(|x| x.0.clone()).collect();
+                let put = things::read(&left, &there)?;
+                let (id, new) = (self.id.clone(), things::files(&put).filter(|f| !things::files(&there).any(|x| x == *f)).collect::<Vec<_>>());
+                if !new.is_empty() && !self.app(move |s, _, _| s.plugs.get(&id).is_some_and(|p| new.iter().all(|f| p.given.contains(f))))? { return Err("Only a picture that somebody put there can be on a canvas.".into()) }
                 let mut gone: HashSet<u64> = m.get("gone").and_then(|p| p.as_array()).unwrap_or_default().iter().filter_map(|g| hex(g.as_str()?)).collect();
                 if !things::joined(&put, &there, &gone) { return Err("An arrow goes from one thing that is there to another.".into()) }
                 // Arrows go with what they join.
                 gone.extend(there.iter().filter(|t| gone.iter().any(|g| t.joins(*g))).map(|t| t.id).collect::<Vec<_>>());
                 let was: Vec<Thing> = there.iter().filter(|t| gone.contains(&t.id) || put.iter().any(|p| p.id == t.id)).cloned().collect();
-                let ids: Vec<String> = put.iter().map(|t| format!("{:x}", t.id)).collect();
+                let mut named = put.iter().map(|t| format!("{:x}", t.id));
+                let ids: Vec<String> = off.iter().map(|off| if *off { String::new() } else { named.next().unwrap_or_default() }).collect();
                 let what = match (put.len(), gone.len()) { (0, 1) => "Removed a thing from".to_owned(), (0, g) => format!("Removed {g} things from"), (1, _) => "Changed a thing on".into(), (p, _) => format!("Changed {p} things on") };
                 self.draws_on("canvas_draw", move |s| {
                     let name = s.apps.canvas.all.iter().find(|c| c.id == n).map(|c| c.name.clone()).ok_or("There is no such canvas.")?;
@@ -482,12 +509,27 @@ impl Asks {
                 self.was_pressed()?;
                 self.app(move |s, _, _| { if !s.may_draw(n) { return Err("That canvas can only be looked at.".to_owned()) } s.rename_canvas(n, &name); Ok(Value::Null) })?
             }
+            "move_canvas" => {
+                self.was_pressed()?;
+                let (n, _) = self.canvas(m, Level::Change)?;
+                let at = crate::popup::At::Key(format!("plug-{}-page:canvases", self.id));
+                self.app(move |s, _, tx| {
+                    if !s.may_take_canvas(n) { return Err("Only somebody who may add to this place can do that.".to_owned()) }
+                    crate::popup::move_note(s, n, at.clone(), tx);
+                    Ok(Value::Null)
+                })?
+            }
+            "choose_pictures" => {
+                self.was_pressed()?;
+                let id = self.id.clone();
+                self.app(move |s, _, tx| { super::stage::choose(s, &id, tx); Ok(Value::Null) })?
+            }
             "drop_canvas" => {
                 // The person sees that it is gone, with a way to have it back.
                 self.was_pressed()?;
-                let (n, space) = self.canvas(m, Level::Change)?;
+                let (n, _) = self.canvas(m, Level::Change)?;
                 let there = self.door.hand.things(n)?;
-                self.app(move |s, _, tx| { if !s.may_add(space, None) { return Err("Only somebody who may add to this space can do that.".to_owned()) } s.take_canvas(n, there, tx); Ok(Value::Null) })?
+                self.app(move |s, _, tx| { if !s.may_take_canvas(n) { return Err("Only somebody who may add to this place can do that.".to_owned()) } s.take_canvas(n, there, tx); Ok(Value::Null) })?
             }
             "raise" => {
                 let (n, space) = self.canvas(m, Level::Change)?;
@@ -512,11 +554,17 @@ impl Asks {
                 let to = str(m, "space").to_owned();
                 let own = super::app_of(&self.id).is_some();
                 self.draws_on("canvas_draw", move |s| {
-                    let may = |x: &spaces::Id| s.plug_canvases(&id, *x) >= Level::Change && (!own || s.within.has(*x)) && (to.is_empty() || s.space_name(*x) == to);
+                    let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
+                    // Beside the one that is on the page of Canvas, also in a folder.
+                    let beside = s.drawing().filter(|_| own).and_then(|d| s.canvas(d.0)).and_then(|c| Some((c.space, c.folder?)))
+                        .filter(|(x, f)| (to.is_empty() || s.space_name(s.around(*x)) == to) && s.may_add(*x, Some(*f)));
+                    if let Some((space, f)) = beside {
+                        return Ok((space, format!("Made the canvas {name}"), vec![Op::Canvas { canvas: Canvas { id: n, name: name.clone(), space, folder: Some(f), pos }, on: true }]));
+                    }
+                    let may = |x: &spaces::Id| s.plug_canvases(&id, *x) >= Level::Change && (!own || s.shown().has(*x)) && (to.is_empty() || s.space_name(*x) == to);
                     // Two spaces can have the same name. Then it is the one of the canvas that is on the screen.
                     let space = s.drawing().map(|d| d.1).filter(|x| !to.is_empty() && may(x)).or_else(|| s.all_spaces().find(may)).ok_or("There is no space where it may make a canvas.")?;
-                    let pos = s.apps.canvas.all.iter().map(|c| c.pos).fold(0.0, f64::max) + 1.0;
-                    Ok((space, format!("Made the canvas {name}"), vec![Op::Canvas { canvas: Canvas { id: n, name: name.clone(), space, pos }, on: true }]))
+                    Ok((space, format!("Made the canvas {name}"), vec![Op::Canvas { canvas: Canvas { id: n, name: name.clone(), space, pos, ..Default::default() }, on: true }]))
                 })?;
                 Ok(Value::from(format!("{n:x}")))
             }
@@ -569,7 +617,9 @@ impl Asks {
                         if on.is_empty() { id } else { Value::from(std::iter::once(id).chain(on.into_iter().map(|p| Value::from(p.to_string()))).collect::<Vec<_>>()) }
                     }).collect::<Vec<_>>()) })).collect();
                     let me = people.first().filter(|p| s.is_me(**p)).map(i64::to_string).unwrap_or_default();
-                    Ok(json!({ "folder": b.folder.map(|f| format!("{f:x}")).unwrap_or_default(), "mixed": b.mixed, "may": may, "lanes": Value::from(lanes), "boards": Value::from(boards), "people": words(people.iter().map(i64::to_string)), "me": me }))
+                    let mut tags = json!({});
+                    for h in b.lanes.iter().flat_map(|l| &l.cards).filter(|h| !h.tags.is_empty()) { tags[format!("{:x}", h.id).as_str()] = words(h.tags.iter().cloned()) }
+                    Ok(json!({ "folder": b.folder.map(|f| format!("{f:x}")).unwrap_or_default(), "tags": tags, "mixed": b.mixed, "may": may, "lanes": Value::from(lanes), "boards": Value::from(boards), "people": words(people.iter().map(i64::to_string)), "me": me }))
                 })?
             }
             "put" => {
@@ -595,7 +645,7 @@ impl Asks {
             "new_card" => {
                 self.needs(&Want::Notes { change: true }, "changing notes")?;
                 self.was_pressed()?;
-                let (lane, folder) = (str(m, "lane").to_owned(), str(m, "folder").to_owned());
+                let (id, lane, folder) = (self.id.clone(), str(m, "lane").to_owned(), str(m, "folder").to_owned());
                 self.app(move |s, who, tx| {
                     let f = board_of(s, who, &folder)?;
                     let b = kanban::board(s, f);
@@ -607,7 +657,7 @@ impl Asks {
                         None => Some((s.home(), None)).filter(|a| may(a.0, None)).or_else(|| s.folders.iter().find(|f| may(f.space, Some(f.id))).map(|f| (f.space, Some(f.id)))),
                     }.filter(|a| may(a.0, a.1)).ok_or("Notes can\u{2019}t be added there.")?;
                     let (column, place) = (l.column.clone(), kanban::under(l));
-                    kanban::add_to(s, &column, place, at, tx);
+                    if !crate::apps::lanes::begin(s, &id, f, &column, at, tx) { kanban::add_to(s, &column, place, at, tx) }
                     Ok(Value::Null)
                 })?
             }
@@ -621,7 +671,7 @@ impl Asks {
                     let id = str(c, "id");
                     let id = if id.is_empty() || id.len() > 40 || id.contains(char::is_whitespace) || !seen.insert(id.to_owned()) { format!("c{:x}", new_id()) } else { id.to_owned() };
                     let name: String = write::line(str(c, "name")).chars().take(120).collect();
-                    Column { id, name: if name.is_empty() { "New column".into() } else { name }, stage: Stage::read(str(c, "stage")).unwrap_or_default() }
+                    Column { id, name: if name.is_empty() { "New status".into() } else { name }, stage: Stage::read(str(c, "stage")).unwrap_or_default() }
                 }).collect();
                 if new.is_empty() { return Err("A board needs a column.".into()) }
                 self.app(move |s, who, tx| {
@@ -686,8 +736,8 @@ impl Asks {
             Ok(x) => return Ok(x),
             Err(x) => x,
         };
-        let new = self.door.hand.with(|db| db.ticks())?;
-        self.app(move |s, who, _| { s.tasks_read(turn, new); f(s, who) })
+        let (new, named) = self.door.hand.with(|db| Ok((db.ticks()?, db.named_people()?)))?;
+        self.app(move |s, who, _| { s.tasks_read(turn, new, named); f(s, who) })
     }
 
     /// What has a day in the notes it may read: a line for each day and folder, notes and tasks apart. There can be thousands.
@@ -700,13 +750,16 @@ impl Asks {
             let f = board_of(s, who, &folder)?;
             let inside = f.map(|f| s.inside(f));
             // An app of ours goes with the space that is open.
-            let has = |h: &&Head| h.trashed.is_none() && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.within.has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
+            let aside = s.left_out(f);
+            let has = |h: &&Head| h.trashed.is_none() && !aside.has(h) && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
             let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
             let mut by: BTreeMap<(i64, apps::Place, bool), Vec<(bool, u64)>> = BTreeMap::new();
             for h in notes.values() {
-                if let Some(d) = h.date.filter(|d| (from..=to).contains(&d.day)) { by.entry((d.day, (h.space, h.folder), false)).or_default().push((false, h.id)) }
+                // The first of its days here, and the others: of the same time, or of the next ones.
+                let all = if to - from > AGAIN { crate::times::first(h, from, to).into_iter().collect() } else { crate::times::days(h, from, to) };
+                for (i, (day, _)) in all.into_iter().enumerate() { by.entry((day, (h.space, h.folder), false)).or_default().push((i > 0, h.id)) }
             }
-            // Over a long time the same task again and again says nothing.
+            // The same for tasks: over a long time the same one again and again says nothing.
             let again = if to - from > AGAIN { from } else { to };
             for d in apps::tasks::dated(s, |n| notes.contains_key(&n), again).into_iter().filter(|d| (from..=to).contains(&d.day)) {
                 let h = notes[&d.tick.note];
@@ -727,6 +780,7 @@ impl Asks {
         self.reads()?;
         let (folder, flag) = (str(m, "folder").to_owned(), |k: &str| m.get(k).and_then(|x| x.as_bool()).unwrap_or(false));
         let (words, all) = (flag("text"), flag("text") || flag("done"));
+        if flag("cards") { return self.work(folder, all) }
         let id = self.id.clone();
         let (told, notes) = self.with_tasks(move |s, who| {
             if let Some(p) = s.plugs.of(&id) { p.tasks = true }
@@ -768,13 +822,51 @@ impl Asks {
         }).collect::<Vec<_>>()))
     }
 
+    /// Tasks and those cards of boards that are something to do, folder by folder as in the sidebar. A line has the id, the note, how far in it
+    /// is, what is so, the day, the minute, what it is a part of, whom it is for with oneself first, and its folder.
+    fn work(&self, folder: String, all: bool) -> Yes {
+        let id = self.id.clone();
+        self.with_tasks(move |s, who| {
+            if let Some(p) = s.plugs.of(&id) { p.tasks = true }
+            let own = super::app_of(&id).is_some();
+            let f = board_of(s, who, &folder)?;
+            let inside = f.map(|f| s.inside(f));
+            let aside = s.left_out(f);
+            let has = |h: &&Head| h.trashed.is_none() && !aside.has(h) && match &inside { Some(all) => h.folder.is_some_and(|f| all.contains(&f)), None => !own || s.shown().has(h.space) } && (own || s.note_level(who, h) >= Level::Read);
+            let notes: HashMap<u64, &Head> = s.notes.iter().filter(has).map(|h| (h.id, h)).collect();
+            let here = s.plug_page() == Some(super::num(&id));
+            let me = s.me().map_or(0, |m| m.id);
+            let people = |mut p: Vec<i64>| { p.sort_by_key(|x| (*x != me, *x)); if p.is_empty() { "-".to_owned() } else { p.iter().map(i64::to_string).collect::<Vec<_>>().join(",") } };
+            let say = |n: Option<String>| n.unwrap_or_else(|| "-".into());
+            let line = |id: u64, note: u64, level: u8, is: String, day: Option<i32>, minute: Option<u16>, of: Option<u64>, who: Vec<i64>| {
+                let h = notes[&note];
+                format!("{id:x} {note:x} {level} {} {} {} {} {} {}", if is.is_empty() { "-" } else { &is }, say(day.map(|d| d.to_string())), say(minute.map(|m| m.to_string())), say(of.map(|o| format!("{o:x}"))), people(who), apps::calendar::place_id((h.space, h.folder)))
+            };
+            let signs = |x: [(char, bool); 6]| x.into_iter().filter(|x| x.1).map(|x| x.0).collect::<String>();
+            let mut by: HashMap<u64, Vec<String>> = HashMap::new();
+            // The card is before what is in it.
+            for c in apps::tasks::cards(s, |n| notes.contains_key(&n), all, here) {
+                let is = signs([('c', true), ('d', c.done), ('j', c.held), ('l', c.late), ('t', !c.who.is_empty() && !c.who.contains(&me)), ('g', !c.who.is_empty())]);
+                by.entry(c.id).or_default().push(line(c.id, c.id, 0, is, c.day, c.minute, None, c.who));
+            }
+            for t in apps::tasks::told(s, |n| notes.contains_key(&n), all, false, here) {
+                let is = signs([('c', false), ('d', t.done), ('j', t.held), ('l', t.late), ('t', t.theirs), ('g', t.given)]);
+                by.entry(t.note).or_default().push(line(t.id, t.note, t.level, is, t.day, t.minute, t.of, t.who));
+            }
+            let order: HashMap<apps::Place, usize> = apps::calendar::order(s).into_iter().enumerate().map(|(i, p)| (p, i)).collect();
+            let mut by: Vec<((usize, String, u64), Vec<String>)> = by.into_iter().map(|(n, l)| { let h = notes[&n]; ((order.get(&(h.space, h.folder)).copied().unwrap_or(usize::MAX), crate::words::fold(title(h)), n), l) }).collect();
+            by.sort();
+            Ok(Value::from(by.into_iter().flat_map(|b| b.1).take(TASKS).map(Value::from).collect::<Vec<_>>()))
+        })?
+    }
+
     fn notes(&self, m: &Value) -> Yes {
         self.reads()?;
         let (words, tag, folder) = (str(m, "words").trim().to_owned(), crate::tags::name(str(m, "tag")), str(m, "folder").to_owned());
         let most = m.get("most").and_then(Value::as_f64).filter(|n| *n >= 1.0).map_or(MOST, |n| (n as usize).min(MOST));
         let found: Option<HashMap<u64, usize>> = if words.is_empty() { None } else {
             self.app(|s, _, _| { s.save_now(); s.saver.index() })?;
-            let hits = self.door.hand.with(move |db| { while db.index()? {} db.search(&words, 5000, Within::All) })?.0;
+            let hits = self.door.hand.with(move |db| { while db.index()? {} db.search(&words, 5000, &crate::private::Shown::all()) })?.0;
             Some(hits.into_iter().enumerate().map(|(i, h)| (h.id, i)).collect())
         };
         // An app of ours goes with the space that is open.
@@ -783,7 +875,7 @@ impl Asks {
             let inside = hex(&folder);
             if !folder.is_empty() && inside.is_none_or(|f| s.folder(f).is_none()) { return Err("There is no such folder.".to_owned()) }
             let mut all: Vec<&Head> = s.notes.iter().filter(|h| h.trashed.is_none() && (tag.is_empty() || h.tags.contains(&tag)) && found.as_ref().is_none_or(|f| f.contains_key(&h.id))
-                && inside.is_none_or(|f| h.folder.is_some_and(|at| s.path(at).contains(&f))) && s.note_level(who, h) >= Level::Read && (!own || s.within.has(h.space))).collect();
+                && inside.is_none_or(|f| h.folder.is_some_and(|at| s.path(at).contains(&f))) && s.note_level(who, h) >= Level::Read && (!own || s.shown().has(h.space))).collect();
             if let Some(f) = &found { all.sort_by_key(|h| f[&h.id]) }
             Ok(Value::from(all.into_iter().take(most).map(|h| one(s, h)).collect::<Vec<_>>()))
         })?
@@ -850,7 +942,7 @@ fn one(s: &App, h: &Head) -> Value {
     let c = s.column(h);
     json!({
         "id": format!("{:x}", h.id), "title": title(h), "folder": h.folder.map(|f| format!("{f:x}")).unwrap_or_default(), "folder_name": if h.folder.is_some() { s.folder_name(h.folder) } else { "Inbox" },
-        "tags": words(h.tags.iter().cloned()), "day": h.date.map_or(Value::Null, |d| Value::from(date(d.day))), "time": h.date.and_then(|d| d.minute).map_or(Value::Null, |m| Value::from(clock(m))),
+        "tags": words(h.tags.iter().cloned()), "day": crate::event::next(s, h).map_or(Value::Null, |d| Value::from(date(d.day))), "time": h.date.and_then(|d| d.minute).map_or(Value::Null, |m| Value::from(clock(m))),
         "column": c.map(|c| c.id.clone()).unwrap_or_default(), "column_name": c.map(|c| c.name.clone()).unwrap_or_default(), "pinned": h.pinned, "edited": h.edited, "created": h.created, "begins": h.preview.as_str()
     })
 }

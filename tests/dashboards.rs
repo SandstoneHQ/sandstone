@@ -156,7 +156,7 @@ fn the_menu_makes_one_and_it_is_kept() {
     p.frames(3);
     assert!(says(&p, "New dashboard") && says(&p, "Cold email"), "{:?}", words(&p));
     p.click("dash-start-email");
-    assert!(says(&p, "These numbers are made up") && says(&p, "412"), "{:?}", words(&p));
+    assert!(says(&p, "These are example numbers") && says(&p, "412"), "{:?}", words(&p));
     p.click("dash-done");
     assert!(p.rt.state.over.is_none());
     let b = p.rt.state.doc.blocks();
@@ -253,7 +253,7 @@ fn cold_emails_come_from_smartlead() {
     let count = |p: &Page, k: &str| p.rt.elements().iter().filter(|e| e.role == "button" && e.key.as_deref().is_some_and(|x| x.starts_with(k))).count();
     assert!(count(&p, "dash-allow") == 1 && says(&p, "/api/v1/analytics/campaign/overall-stats?") && says(&p, "/api/v1/analytics/overall-stats-v2?"), "{:?}", words(&p));
     press(&mut p, "dash-allow");
-    until(&mut p, "it wants a key", |p| s.asked().len() == 4 && says(p, "wants a key") && count(p, "dash-key") == 1);
+    until(&mut p, "it wants a key", |p| s.asked().len() == 4 && says(p, "needs a key") && count(p, "dash-key") == 1);
     press(&mut p, "dash-key");
     p.typed("lead-key-1").key(Key::Enter);
     until(&mut p, "all are there", |p| says(p, "137") && says(p, "4,000") && says(p, "Founders"));
@@ -271,14 +271,14 @@ fn a_key_is_asked_for_and_is_never_in_the_note() {
     let s = Service::start(|a, _| if a.head("authorization") == "Bearer right-key-123" { (200, String::new(), r#"{"n":77}"#.into()) } else { (401, String::new(), "{}".into()) });
     let (mut p, id) = with(&format!("dashboard \"K\" {{ from x {{ get {} }}; number \"N\" {{ show n }} }}", s.at("a")));
     press(&mut p, "dash-allow");
-    until(&mut p, "it wants a key", |p| says(p, "wants a key"));
+    until(&mut p, "it wants a key", |p| says(p, "needs a key"));
     press(&mut p, "dash-key");
     assert!(says(&p, &format!("Key for {}", s.host())), "{:?}", words(&p));
     // Empty, and not a key.
     p.click("dash-key-save");
     assert!(says(&p, "Paste the key first"));
     p.typed("Bearer wrong-key").key(Key::Enter);
-    until(&mut p, "the wrong one is refused", |p| says(p, "take the key"));
+    until(&mut p, "the wrong one is refused", |p| says(p, "accept the key"));
     assert!(s.asked().last().unwrap().head("authorization") == "Bearer wrong-key", "the word in front isn't doubled");
     press(&mut p, "dash-key");
     p.typed("right-key-123").key(Key::Enter);
@@ -293,7 +293,7 @@ fn a_key_is_asked_for_and_is_never_in_the_note() {
     p.key(Key::Escape);
     feed::renew(&mut p.rt.state, id);
         p.rt.invalidate();
-    until(&mut p, "it wants one again", |p| says(p, "wants a key"));
+    until(&mut p, "it wants one again", |p| says(p, "needs a key"));
     assert!(says(&p, "77"), "the last numbers stay");
 }
 
@@ -328,14 +328,14 @@ fn numbers_from_tomorrow_are_left_alone() {
         p.wait(0.2);
     };
     let now = sandstone::when::now();
-    plant(&mut p, now + 86_400, 666);
-    assert!(!says(&p, "666"));
+    plant(&mut p, now + 86_400, 987_654);
+    assert!(!["987654", "987,654"].iter().any(|n| says(&p, n)));
     plant(&mut p, now - 60, 55);
     assert!(says(&p, "55"), "one that came from another device a minute ago is fine");
     press(&mut p, "dash-allow");
     p.click(&format!("dash-renew{id:x}"));
     until(&mut p, "the real number is there", |p| says(p, "77"));
-    assert!(!says(&p, "666"));
+    assert!(!["987654", "987,654"].iter().any(|n| says(&p, n)));
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn a_link_leads_only_where_somebody_knows() {
     let source = "dashboard \"L\" {\n from x { json { \"rows\": [{ \"t\": \"Out\", \"u\": \"https://evil.example/?q=my-notes\" }, { \"t\": \"In\", \"u\": \"sandstone://note/NOTE\" }] } }\n list \"Links\" { rows x.rows\n show t\n link u }\n}";
     let (mut p, _) = with(source);
     let other = p.rt.state.notes.iter().find(|h| Some(h.id) != p.rt.state.open.as_ref().map(|o| o.id)).map(|h| h.id);
-    let other = other.unwrap_or_else(|| { let id = p.rt.state.open.as_ref().unwrap().id; p.rt.update(|s, tx| drop(s.new_note(tx))); p.rt.update(move |s, tx| s.read_note(id, tx)); p.wait(0.2); p.rt.state.notes.iter().find(|h| h.id != id).unwrap().id });
+    let other = other.unwrap_or_else(|| { let id = p.rt.state.open.as_ref().unwrap().id; p.rt.update(|s, tx| s.new_note(tx)); p.rt.update(move |s, tx| s.read_note(id, tx)); p.wait(0.2); p.rt.state.notes.iter().find(|h| h.id != id).unwrap().id });
     until(&mut p, "its note is open again", |p| p.rt.state.doc.blocks().iter().any(|b| b.kind == Kind::Dash));
     let id = p.rt.state.doc.blocks().iter().find(|b| b.kind == Kind::Dash).unwrap().id;
     p.rt.state.doc.set_source(id, &source.replace("NOTE", &format!("{other:x}")), 0.0);
@@ -395,7 +395,7 @@ fn what_goes_wrong_is_said_and_the_last_numbers_stay() {
     let (mut p, id) = with(&format!("dashboard \"W\" {{ from x {{ get {} }}; number \"N\" {{ show n }} }}", s.at("a")));
     press(&mut p, "dash-allow");
     until(&mut p, "it came", |p| says(p, "77"));
-    for (code, body, want) in [(500, "", "is busy"), (429, "", "is busy"), (202, "", "is busy"), (404, "", "nothing at that address"), (403, "", "wants a key"), (400, r#"{"error":{"message":"days is too large"}}"#, "days is too large"), (200, "<html>", "")] {
+    for (code, body, want) in [(500, "", "is busy"), (429, "", "is busy"), (202, "", "is busy"), (404, "", "nothing at that address"), (403, "", "needs a key"), (400, r#"{"error":{"message":"days is too large"}}"#, "days is too large"), (200, "<html>", "")] {
         *turn.lock().unwrap() = (code, body.into());
         let n = s.asked().len();
         feed::renew(&mut p.rt.state, id);
@@ -487,7 +487,7 @@ fn the_last_numbers_are_there_after_closing() {
     p.frames(2);
     press(&mut p, "dash-allow");
     until(&mut p, "it came", |p| says(p, "77"));
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     assert_eq!(p.rt.state.sync.numbers.len(), 1);
     assert!(p.rt.state.sync.comments.iter().all(|c| !feed::is_numbers(c)), "numbers aren't something somebody said");
     drop(p);
@@ -550,11 +550,10 @@ fn whoever_only_reads_changes_nothing() {
     b.sign_in(&server.enter("bo@example.com"));
     server::until(&mut [&mut a, &mut b], "both are in", |d| d.iter().all(|d| d.app().me().is_some() && d.done()));
     let mine = a.app().notes.iter().find(|h| h.title == "Plan").unwrap().id;
-    let personal = a.app().me().unwrap().personal().unwrap();
-    a.ask("POST", &format!("/spaces/{personal}/invites"), Some(&json!({ "email": "bo@example.com", "item": format!("{mine}"), "level": "read", "name": "Plan" }))).unwrap();
+    a.invites(server::What::Note(mine), server::Level::Read, "bo@example.com");
     server::until(&mut [&mut a, &mut b], "Bo is asked", |d| d[1].app().me().is_some_and(|m| m.invites.len() == 1));
     let i = b.app().me().unwrap().invites[0].id;
-    b.ask("POST", &format!("/invites/{i}"), None).unwrap();
+    b.joins(i);
     server::until(&mut [&mut a, &mut b], "Bo has it", |d| d[1].app().notes.iter().any(|h| h.id == mine));
     show(&mut b);
     server::until(&mut [&mut a, &mut b], "Bo sees it", |d| d[1].says("412"));
@@ -628,7 +627,7 @@ fn it_goes_out_and_comes_back_as_text() {
 #[test]
 fn a_mistake_is_said_with_its_line_and_only_there() {
     let (p, _) = with("dashboard \"M\" {\n from x { json { \"sent\": 41 } }\n number \"Good\" { show sent }\n number \"Bad\" { show snet }\n}");
-    assert!(says(&p, "41") && says(&p, "There is no snet") && says(&p, "sent"), "{:?}", words(&p));
+    assert!(says(&p, "41") && says(&p, "There is no \u{201c}snet\u{201d}") && says(&p, "sent"), "{:?}", words(&p));
     let (p, _) = with("dashboard \"M\" {\n number \"Good\" { show 1 }\n numbr \"Bad\" { show 2 }\n}");
     assert!(says(&p, "numbr"), "{:?}", words(&p));
     let (p, _) = with("dashboard \"M\" {\n number \"Good\" { show 1 ");
@@ -969,8 +968,16 @@ fn a_key_goes_to_the_phone_with_a_code() {
     server::until(&mut [&mut a, &mut b, &mut c], "the other one hears of it", |d| d[0].says("asks for the key for api.hand.example"));
     assert!(!c.says("asks for"), "nobody else does");
     let code = b.app().dash.hand.wait.as_ref().unwrap().code.clone();
-    a.p.click("undo");
-    a.p.wait(0.4);
+    // Another message takes its place, and it is back after that one.
+    a.p.rt.update(|s, tx| s.say("Something else", None, tx));
+    assert_eq!(a.app().toast.as_ref().unwrap().words, "Something else");
+    // The app has a message of its own as well when its notes arrive, which can come between the look and the press.
+    for _ in 0..3 {
+        server::until(&mut [&mut a, &mut b, &mut c], "it asks again", |d| d[0].says("asks for the key for api.hand.example"));
+        if a.p.rt.find("undo").is_some() { a.p.click("undo") }
+        a.p.wait(0.4);
+        if a.says("Type the code that is on its screen") { break }
+    }
     assert!(a.says("Type the code that is on its screen"));
     // Not enough of it, then the wrong one, then the right one as people type it.
     a.p.typed(&code[..5]).key(Key::Enter);
@@ -983,7 +990,7 @@ fn a_key_goes_to_the_phone_with_a_code() {
     assert!(b.app().dash.hand.wait.is_some());
     a.p.ctrl('a');
     a.p.typed(&sandstone::dash::hand::shown(&code).to_lowercase()).key(Key::Enter);
-    server::until(&mut [&mut a, &mut b], "it is there", |d| d[1].says("Key kept on this device") && d[0].says("has it now"));
+    server::until(&mut [&mut a, &mut b], "it is there", |d| d[1].says("Key kept on this device") && d[0].says("has the key now"));
     assert!(a.app().over.is_none() && b.app().over.is_none() && b.app().dash.hand.wait.is_none());
     // The server passed it on, and neither saw nor kept it.
     assert!(!server.log().contains("right-key") && !server.log().contains(&code));

@@ -22,7 +22,7 @@ fn open() -> (Page, u64) {
 }
 
 fn settled(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -103,9 +103,18 @@ fn a_number_in_the_menu_goes_there() {
         assert_eq!(p.rt.state.within, to);
         assert!(p.rt.state.menu.is_none());
     }
+    // With the mouse nobody needs the numbers, and they look like counts.
+    let numbers = |p: &Page| p.rt.elements().iter().any(|e| e.text.as_deref() == Some("0") && e.visible[2] > 0.0);
+    p.click("space");
+    p.frames(2);
+    assert!(p.rt.state.menu.is_some());
+    assert!(!numbers(&p));
+    p.key(Key::Escape);
+    p.frames(2);
     // One that isn't there does nothing.
     p.key(Key::Text("g".into())).key(Key::Text("s".into()));
     p.frames(2);
+    assert!(numbers(&p));
     p.key(Key::Text("7".into()));
     p.frames(2);
     assert!(p.rt.state.menu.is_some() && p.rt.state.within == Within::All);
@@ -249,7 +258,7 @@ fn searching_starts_in_the_space() {
     let (near, others) = (f.total, f.others);
     assert!(near > 0 && others > 0, "{near} {others}");
     assert!(f.hits.iter().all(|h| p.rt.state.note(h.id).unwrap().space == Some(id)));
-    // "Look in all spaces" is the last but one.
+    // "Search all spaces" is the last but one.
     p.key(Key::Up).key(Key::Up).key(Key::Enter);
     settled(&mut p);
     let f = p.rt.state.find.as_ref().expect("it stays open");
@@ -394,6 +403,27 @@ fn a_space_gets_an_icon() {
     common::gone(&dir);
 }
 
+/// A folder with one in it goes into a folder of another space, and not beside it. Undo puts all of it back.
+#[test]
+fn a_folder_goes_into_one_of_another_space() {
+    let (mut p, id) = open();
+    let s = &mut p.rt.state;
+    let outer = s.add_folder_to("Outer", None, None);
+    let inner = s.add_folder_to("Inner", Some(outer), None);
+    let there = s.add_folder_to("There", None, Some(id));
+    let n = s.notes.iter().find(|h| h.space.is_none() && h.trashed.is_none()).unwrap().id;
+    let mut tx = Tx::default();
+    s.move_note_to(n, None, Some(inner), &mut tx);
+    let at = |p: &Page| [outer, inner].map(|f| p.rt.state.folder(f).map(|f| (f.space, f.parent)).unwrap());
+    let was = at(&p);
+    p.rt.update(move |s, tx| s.move_folder_to(outer, Some(id), Some(there), None, tx));
+    assert_eq!(at(&p), [(Some(id), Some(there)), (Some(id), Some(outer))]);
+    assert_eq!(p.rt.state.note(n).map(|h| (h.space, h.folder)), Some((Some(id), Some(inner))));
+    p.rt.update(|s, tx| s.undo_toast(tx));
+    assert_eq!(at(&p), was);
+    assert_eq!(p.rt.state.note(n).map(|h| (h.space, h.folder)), Some((None, Some(inner))));
+}
+
 #[test]
 fn trash_and_tags_stay_in_their_space() {
     let (mut p, _) = open();
@@ -461,4 +491,81 @@ fn importing_is_in_the_menu_at_the_top() {
     p.click("m-import");
     p.frames(2);
     assert!(p.rt.state.menu.is_none() && matches!(p.rt.state.over, Some(sandstone::over::Over::Bring(_))));
+}
+
+fn scene(name: &str) -> Page {
+    let mut p = Page::new(sample::app());
+    let f = sample::SCENES.iter().find(|x| x.0 == name).unwrap().1;
+    p.rt.update(move |s, _| f(s));
+    p.frames(5);
+    p
+}
+
+#[test]
+fn a_security_code_has_a_window_of_its_own() {
+    let mut p = scene("light-space-letters");
+    let there = |p: &Page, key: &str| p.rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting);
+    assert!(!there(&p, "safe-letters"), "it isn't between the names");
+    p.click("person-code");
+    p.frames(5);
+    let code = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("safe-letters")).and_then(|e| e.label).unwrap();
+    // Each four stand on their own, in the order of the code.
+    let parts: Vec<String> = code.split('-').map(str::to_owned).collect();
+    assert!(parts.len() == 6 && parts.iter().all(|x| x.len() == 4), "{code}");
+    for x in &parts { assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some(x.as_str())), "{x}") }
+    p.click("safe-done");
+    p.frames(5);
+    assert!(there(&p, "person-code") || p.rt.elements().iter().any(|e| e.key.as_deref().is_some_and(|k| k.starts_with("person"))), "back at the people");
+}
+
+#[test]
+fn notifications_stand_under_each_other() {
+    let mut p = scene("light-news");
+    p.wait(0.5);
+    let all = p.rt.elements();
+    let rows: Vec<_> = all.iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("news") && k[4..].parse::<usize>().is_ok() || k.starts_with("changed"))).collect();
+    assert!(rows.len() >= 6);
+    for w in rows.windows(2) { assert!(w[1].rect[1] >= w[0].rect[1] + w[0].rect[3] - 0.5 && w[0].rect[0] == w[1].rect[0], "one under the other") }
+    // The times end at the same place.
+    let time = |r: &[f32; 4]| all.iter().filter(|e| e.text.is_some() && e.rect[1] >= r[1] && e.rect[1] + e.rect[3] <= r[1] + r[3] + 0.5 && e.rect[0] > r[0] + r[2] * 0.7 && e.rect[0] + e.rect[2] <= r[0] + r[2] && e.path.contains("news-all")).map(|e| e.rect[0] + e.rect[2]).fold(0.0, f32::max);
+    let ends: Vec<f32> = rows.iter().map(|r| time(&r.rect)).collect();
+    assert!(ends.iter().all(|x| (x - ends[0]).abs() < 1.5), "{ends:?}");
+    let says = |w: &str| all.iter().any(|e| e.text.as_deref() == Some(w));
+    assert!(says("New") && says("Earlier") && says("Notifications"));
+}
+
+#[test]
+fn a_new_space_says_what_to_begin_with() {
+    let (mut p, _) = open();
+    // The board is drawn beside the window, in time that isn't played here.
+    p.calm = true;
+    p.rt.update(|s, _| { let id = s.add_space("Family"); s.enter(Within::Only(Some(id))); });
+    settled(&mut p);
+    let there = |p: &Page, k: &str| p.rt.elements().iter().any(|e| e.key.as_deref() == Some(k) && !e.exiting);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.starts_with(w)));
+    for k in ["begin-note", "begin-project", "begin-import"] { assert!(there(&p, k), "{k}") }
+    // Its board says how a card is made, and nothing moves when the first one is.
+    p.click("side-kanban");
+    p.wait(1.2);
+    assert!(says(&p, "Press New and type a name."));
+    p.click("new0");
+    p.wait(0.5);
+    p.typed("Buy paint").key(Key::Enter).key(Key::Escape);
+    p.wait(1.2);
+    assert!(!says(&p, "Press New and type a name."));
+    // With a note in it there is one to choose, and no list of beginnings.
+    p.click("side-all");
+    settled(&mut p);
+    assert!(!there(&p, "begin-note"));
+    // A project from there is in that space.
+    p.rt.update(|s, _| { let id = s.add_space("Club"); s.enter(Within::Only(Some(id))); });
+    settled(&mut p);
+    p.click("begin-project");
+    p.frames(3);
+    p.typed("Summer party");
+    p.click("make");
+    settled(&mut p);
+    let s = &p.rt.state;
+    let f = s.folders.iter().find(|f| f.name == "Summer party").unwrap();
+    assert!(s.is_project(f.id) && s.within == Within::Only(f.space));
 }

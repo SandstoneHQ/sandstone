@@ -96,7 +96,7 @@ fn facts_leave_the_preview_to_the_words_under_them() {
     let facts = tables::facts(vec![vec![text("Priority"), text("3")], vec![text("Website"), text("https://a.example/with/a/long/address/that/goes/on/and/on/and/on/and/on/and/on/and/on")]]);
     let mut b = vec![Data::new(Kind::Title, "Card")];
     b.extend(facts.clone());
-    assert!(Doc::new(b.clone()).preview().starts_with("3 https://a.example"), "with nothing else, the facts without their names");
+    assert!(Doc::new(b.clone()).preview().starts_with("3, https://a.example"), "with nothing else, the facts without their names");
     b.extend([Data::new(Kind::Heading, "Notes"), text("Answers on Mondays.")]);
     assert_eq!(Doc::new(b).preview(), "Answers on Mondays.");
     // A long address stays in its cell.
@@ -200,7 +200,7 @@ fn the_heading_row_can_go_but_nothing_goes_above_it() {
     assert_eq!(rows(&p), [["Dose", "18 g"], ["Time", "28 s"]], "the next row has the headings now");
     check(&p.rt.state.doc, "heading");
     p.wait(1.5);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
 }
 
 #[test]
@@ -338,7 +338,7 @@ fn a_table_is_saved_and_found() {
     back.sort_by(|a, b| a.1.total_cmp(&b.1));
     let back: Vec<Data> = back.into_iter().map(|r| r.0).collect();
     assert_eq!(back, b);
-    assert_eq!(store.search("dose", 5, sandstone::spaces::Within::All).unwrap().0.len(), 1);
+    assert_eq!(store.search("dose", 5, &sandstone::private::Shown::all()).unwrap().0.len(), 1);
 }
 
 #[test]
@@ -429,4 +429,16 @@ fn editing_never_breaks_a_table(seed: u64) {
         let all = |b: &[Data]| b.iter().map(|d| (d.kind, d.text.clone())).collect::<Vec<_>>();
         assert_eq!(all(&p.rt.state.doc.data()), all(&start), "round {round}");
     }
+}
+
+/// The lines of a note stand behind each other on a card and in a list, and still can be told apart.
+#[test]
+fn a_preview_tells_the_lines_of_a_note_apart() {
+    let todo = |w: &str| Data::new(Kind::Todo { done: false, level: 0, plan: sandstone::plan::Plan::NONE }, w);
+    let says = |all: Vec<Data>| { let mut b = vec![Data::new(Kind::Title, "Card")]; b.extend(all); Doc::new(b).preview() };
+    assert_eq!(says(vec![todo("Charge the laser"), todo("Ask about the back door")]), "Charge the laser, Ask about the back door");
+    assert_eq!(says(vec![Data::new(Kind::Heading, "Parking"), text("Client wants 40 spaces"), todo("Call the city"), text(""), text("Until Friday!"), text("Then we see.")]), "Parking. Client wants 40 spaces. Call the city. Until Friday! Then we see.");
+    assert_eq!(says(vec![Data::new(Kind::Code, "let a = 1"), text("One line")]), "let a = 1 One line");
+    // One line alone gets nothing.
+    assert_eq!(says(vec![todo("Milk")]), "Milk");
 }

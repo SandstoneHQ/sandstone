@@ -5,12 +5,12 @@ dashboard "Subscriptions" {
   let then = first(periods)
 
   // Polar counts in cents.
-  number "Each month" { show now.monthly_recurring_revenue / 100; was then.monthly_recurring_revenue / 100; format usd; trend periods.monthly_recurring_revenue }
+  number "Monthly income" { show now.monthly_recurring_revenue / 100; was then.monthly_recurring_revenue / 100; format usd; trend periods.monthly_recurring_revenue }
   number "Customers" { show now.active_subscriptions; was then.active_subscriptions; trend periods.active_subscriptions }
   number "Orders" { show sum(periods.orders); trend periods.orders }
   number "Income" { show sum(periods.revenue) / 100; format usd; trend periods.revenue }
 
-  area "Monthly income" { rows periods; x timestamp; y "Each month" monthly_recurring_revenue / 100; format usd }
+  area "Monthly income over time" { rows periods; x timestamp; y "Income" monthly_recurring_revenue / 100; format usd }
   bar "Orders by day" { rows periods; x timestamp; y orders }
 
   // Made-up numbers, to see how it looks.

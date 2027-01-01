@@ -6,15 +6,17 @@ use std::collections::{HashMap, HashSet};
 use rune::Tx;
 use rune_json::{Value, json};
 
-use super::Door;
+use super::{Door, Level};
 use crate::app::App;
 use crate::apps::{Place, canvas};
 use crate::apps::canvas::{Canvas, Thing};
 use crate::doc::{Data, Doc, Kind};
 use crate::library::{Undo, title};
+use crate::project::Health;
 use crate::stage::{self, Column, Stage};
 use crate::store::{self, Back, Folder, Given, Head, Save, Write};
 use crate::when::{self, Date};
+use crate::times::Times;
 use crate::{editor, past, spaces};
 
 /// Where a note is and what is on it, without its words.
@@ -26,6 +28,8 @@ pub struct Fit {
     pub tags: Vec<String>,
     pub people: Vec<Given>,
     pub date: Option<Date>,
+    /// How long it goes on from there, and how it comes back.
+    pub times: Times,
     pub status: Option<String>,
     pub place: f64,
     /// Of a person: how to reach them.
@@ -34,7 +38,7 @@ pub struct Fit {
 
 impl Fit {
     pub fn of(h: &Head) -> Fit {
-        Fit { at: (h.space, h.folder), pinned: h.pinned, trashed: h.trashed, tags: h.tags.clone(), people: h.people.clone(), date: h.date, status: h.status.clone(), place: h.place, card: h.card.as_deref().cloned() }
+        Fit { at: (h.space, h.folder), pinned: h.pinned, trashed: h.trashed, tags: h.tags.clone(), people: h.people.clone(), date: h.date, times: h.times.clone(), status: h.status.clone(), place: h.place, card: h.card.as_deref().cloned() }
     }
 
     /// Makes `h` as `to` is, where it still is as `self` is. False when something else was there.
@@ -49,6 +53,9 @@ impl Fit {
         if self.pinned != to.pinned { h.pinned = to.pinned }
         if self.date != to.date {
             if h.date == self.date { h.date = to.date } else { all = false }
+        }
+        if self.times != to.times {
+            if h.times == self.times { h.times = to.times.clone() } else { all = false }
         }
         if (&self.status, self.place) != (&to.status, to.place) {
             if h.status == self.status { (h.status, h.place) = (to.status.clone(), to.place) } else { all = false }
@@ -73,6 +80,7 @@ impl Fit {
             "space": self.at.0.map_or(Value::Null, hex), "folder": self.at.1.map_or(Value::Null, hex), "pinned": self.pinned,
             "trashed": self.trashed.map_or(Value::Null, Value::from), "tags": self.tags.join(" "), "people": crate::store::together(&self.people),
             "day": self.date.map_or(Value::Null, |d| Value::from(d.day)), "minute": self.date.and_then(|d| d.minute).map_or(Value::Null, |m| Value::from(i64::from(m))),
+            "times": self.times.write().map_or(Value::Null, Value::from),
             "status": self.status.as_deref().map_or(Value::Null, Value::from), "place": self.place, "card": self.card.as_ref().map_or(Value::Null, |c| Value::from(c.write()))
         })
     }
@@ -85,6 +93,7 @@ impl Fit {
             people: word(v, "people").map(|p| crate::store::given(&p)).unwrap_or_default(),
             tags: word(v, "tags")?.split(' ').filter(|t| !t.is_empty()).map(str::to_owned).collect(),
             date: v.get("day").and_then(|x| x.as_i64()).map(|day| Date { day, minute: v.get("minute").and_then(|x| x.as_i64()).map(|m| m as u16) }),
+            times: word(v, "times").map(Times::read).unwrap_or_default(),
             status: word(v, "status").map(str::to_owned),
             place: v.get("place").and_then(Value::as_f64)?,
             card: word(v, "card").map(crate::who::Card::read),
@@ -109,6 +118,8 @@ pub enum Op {
     New { head: Box<Head>, blocks: Vec<Data> },
     Folder { folder: Folder, on: bool },
     Columns { folder: u64, was: Option<Vec<Column>>, now: Option<Vec<Column>> },
+    /// Whether a folder has a project page and how it goes, and the day it is due.
+    Project { folder: u64, was: (Option<Health>, Option<i32>), now: (Option<Health>, Option<i32>) },
     Canvas { canvas: Canvas, on: bool },
     /// Only things that came, changed or went.
     Things { canvas: u64, was: Vec<Thing>, now: Vec<Thing> },
@@ -254,6 +265,13 @@ pub fn apply(s: &mut App, ops: &[Op], mut rows: Rows, strict: bool, tx: &mut Tx)
                 s.sort_folders();
             }
             Op::Columns { folder, now, .. } => s.change_folder(*folder, |f| f.columns = now.clone()),
+            // What somebody chose since then stays.
+            Op::Project { folder, was, now } => match s.folder(*folder).map(|f| (f.project, f.due)) {
+                Some(x) if x == *was => s.change_folder(*folder, |f| (f.project, f.due) = *now),
+                Some(x) if x == *now => {}
+                _ if strict => return Err(Stale),
+                _ => left += 1,
+            },
             _ => {}
         }
     }
@@ -281,7 +299,7 @@ pub fn apply(s: &mut App, ops: &[Op], mut rows: Rows, strict: bool, tx: &mut Tx)
                 s.saver.save(Save { head, changes: doc.take_changes() });
             }
             Op::Folder { folder, on: false } => {
-                let used = s.notes.iter().any(|h| h.folder == Some(folder.id) && h.trashed.is_none()) || s.folders.iter().any(|f| f.parent == Some(folder.id));
+                let used = s.notes.iter().any(|h| h.folder == Some(folder.id) && h.trashed.is_none()) || s.folders.iter().any(|f| f.parent == Some(folder.id)) || s.canvases_of(folder.id).next().is_some();
                 if used { left += 1 } else { s.drop_empty_folder(folder.id) }
             }
             Op::Canvas { canvas, on: true } => {
@@ -335,7 +353,7 @@ impl Op {
             Op::Folder { folder, .. } => fix(&mut folder.space),
             Op::Canvas { canvas, .. } => fix(&mut canvas.space),
             Op::New { head, .. } => fix(&mut head.space),
-            Op::Text { .. } | Op::Columns { .. } | Op::Things { .. } => {}
+            Op::Text { .. } | Op::Columns { .. } | Op::Project { .. } | Op::Things { .. } => {}
         }
         self
     }
@@ -352,6 +370,7 @@ impl Op {
             }
             Op::Folder { folder, on } => Op::Folder { folder, on: !on },
             Op::Columns { folder, was, now } => Op::Columns { folder, was: now, now: was },
+            Op::Project { folder, was, now } => Op::Project { folder, was: now, now: was },
             Op::Canvas { canvas, on } => Op::Canvas { canvas, on: !on },
             Op::Things { canvas, was, now } => Op::Things { canvas, was: now, now: was },
         }
@@ -375,6 +394,26 @@ pub fn undo_of(ops: &[Op]) -> String {
     rune_json::to_string(&Value::Array(back)).unwrap_or_default()
 }
 
+/// Whether taking this back moves notes only between places where that agent may change something. What takes the changes of an agent
+/// elsewhere back was written on its machine. It could say that a private note was in a folder that it reads. When it was turned off since,
+/// notes still go home to where nobody else is.
+fn may_go(s: &App, who: &str, ops: &[Op]) -> bool {
+    if !super::far::is(who) { return true }
+    let level = |x: &super::Agent, (space, folder): Place| s.chosen_level(x, space, folder);
+    // What it may do our server says, so the list of what this person let it into has to say it too.
+    let own = s.me().and_then(|m| m.personal());
+    let given = |a: &super::Agent, (space, folder): Place| a.there.as_ref().zip(space.map(|x| x as i64).or(own)).is_some_and(|(t, space)| {
+        let around = folder.map(|f| s.path(f)).unwrap_or_default();
+        s.sync.held.given.iter().any(|(who, at, what)| *who == t.item && *at == space && (*what == 0 || around.contains(&(*what as u64)) || folder == Some(*what as u64)))
+    });
+    let mine = |at: Place| s.agents.get(who).is_some_and(|a| level(a, at) >= Level::Ask && given(a, at));
+    let alone = |id: u64, at: Place| at.0.is_none() && !s.is_shared(id, at.0, at.1) && s.agents.others.iter().all(|a| level(a, at) == Level::Off);
+    ops.iter().all(|o| match o {
+        Op::Head { id, was, now } if was.at != now.at => mine(was.at) && mine(now.at) || alone(*id, now.at),
+        _ => true,
+    })
+}
+
 /// Takes back what an agent did, or does it again. Call it off the window's thread.
 pub fn turn_back(door: &Door, id: u64) -> Result<(), String> {
     let gone = "That is too long ago to undo";
@@ -384,6 +423,10 @@ pub fn turn_back(door: &Door, id: u64) -> Result<(), String> {
     // An agent elsewhere has a number for its person's Personal, and here it is the one without.
     let own = door.app(|s, _| s.me().and_then(|m| m.personal()))?.map(|x| x as u64);
     let ops: Vec<Op> = ops.into_iter().map(|o| o.at_home(own)).collect();
+    let (who, moves) = (id, ops.clone());
+    if !door.app(move |s, _| s.agents.did.iter().find(|d| d.id == who).is_none_or(|d| may_go(s, &d.who, &moves)))? {
+        return Err("This would move notes to where that agent wasn\u{2019}t let in, so nothing was changed. Move them yourself if they belong there".into());
+    }
     let texts: Vec<u64> = ops.iter().filter_map(|o| if let Op::Text { id, .. } = o { Some(*id) } else { None }).collect();
     for _ in 0..20 {
         let (rows, ops) = (rows(door, texts.clone())?, ops.clone());
@@ -414,7 +457,7 @@ pub fn turn_back(door: &Door, id: u64) -> Result<(), String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    Err("That could not be undone just now".into())
+    Err("That could not be undone. Try again in a moment".into())
 }
 
 // Keeping.
@@ -432,7 +475,7 @@ fn word<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 }
 
 fn put_data(d: &Data) -> Value {
-    let marks = store::write_marks_with(d, |_| Ok::<_, ()>(None)).map(|m| m.0).unwrap_or_default();
+    let marks = store::write_marks_with(d, |_| Ok::<_, ()>(None)).unwrap_or_default();
     json!({ "id": hex(d.id), "kind": store::write_kind(d.kind), "text": d.text.as_str(), "marks": marks })
 }
 
@@ -451,6 +494,7 @@ fn get_things(v: Option<&Value>) -> Option<Vec<Thing>> {
 
 impl Op {
     fn write(&self) -> Value {
+        let project = |p: (Option<Health>, Option<i32>)| json!({ "is": p.0.map_or(Value::Null, |h| Value::from(h.write())), "due": p.1.map_or(Value::Null, |d| Value::from(i64::from(d))) });
         let columns = |c: &Option<Vec<Column>>| c.as_deref().map_or(Value::Null, |c| Value::from(stage::write(c)));
         match self {
             Op::Head { id, was, now } => json!({ "op": "head", "id": hex(*id), "was": was.write(), "now": now.write() }),
@@ -464,10 +508,12 @@ impl Op {
             // Never kept: it is turned into a note that goes to the Trash.
             Op::New { .. } => Value::Null,
             Op::Folder { folder: f, on } => json!({
-                "op": "folder", "on": *on, "id": hex(f.id), "name": f.name.as_str(), "space": f.space.map_or(Value::Null, hex), "parent": f.parent.map_or(Value::Null, hex), "pos": f.pos
+                "op": "folder", "on": *on, "id": hex(f.id), "name": f.name.as_str(), "space": f.space.map_or(Value::Null, hex), "parent": f.parent.map_or(Value::Null, hex), "pos": f.pos,
+                "columns": columns(&f.columns), "color": f.color.as_deref().map_or(Value::Null, Value::from), "project": project((f.project, f.due))
             }),
+            Op::Project { folder, was, now } => json!({ "op": "project", "id": hex(*folder), "was": project(*was), "now": project(*now) }),
             Op::Columns { folder, was, now } => json!({ "op": "columns", "id": hex(*folder), "was": columns(was), "now": columns(now) }),
-            Op::Canvas { canvas: c, on } => json!({ "op": "canvas", "on": *on, "id": hex(c.id), "name": c.name.as_str(), "space": c.space.map_or(Value::Null, hex), "pos": c.pos }),
+            Op::Canvas { canvas: c, on } => json!({ "op": "canvas", "on": *on, "id": hex(c.id), "name": c.name.as_str(), "space": c.space.map_or(Value::Null, hex), "folder": c.folder.map_or(Value::Null, hex), "pos": c.pos }),
             Op::Things { canvas, was, now } => json!({ "op": "things", "id": hex(*canvas), "was": put_things(was), "now": put_things(now) }),
         }
     }
@@ -476,15 +522,17 @@ impl Op {
         let on = || v.get("on")?.as_bool();
         let pos = || v.get("pos").and_then(Value::as_f64);
         let columns = |k: &str| word(v, k).map(stage::read);
+        let project = |k: &str| v.get(k).map_or((None, None), |p| (word(p, "is").map(Health::read), p.get("due").and_then(Value::as_i64).and_then(|d| i32::try_from(d).ok())));
         let of = id(v, "id")?;
         Some(match word(v, "op")? {
             "head" => Op::Head { id: of, was: Fit::read(v.get("was")?)?, now: Fit::read(v.get("now")?)? },
             "text" => Op::Text { id: of, steps: v.get("steps")?.as_array()?.iter().map(|s| {
                 Some(Step { after: id(s, "after"), was: s.get("was").and_then(get_data), now: s.get("now").and_then(get_data) })
             }).collect::<Option<_>>()? },
-            "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: None, columns: None, section: false, project: None } },
+            "folder" => Op::Folder { on: on()?, folder: Folder { id: of, name: word(v, "name")?.into(), space: id(v, "space"), parent: id(v, "parent"), pos: pos()?, color: word(v, "color").map(Into::into), columns: columns("columns"), section: false, project: project("project").0, due: project("project").1, templates: false } },
+            "project" => Op::Project { folder: of, was: project("was"), now: project("now") },
             "columns" => Op::Columns { folder: of, was: columns("was"), now: columns("now") },
-            "canvas" => Op::Canvas { on: on()?, canvas: Canvas { id: of, name: word(v, "name")?.into(), space: id(v, "space"), pos: pos()? } },
+            "canvas" => Op::Canvas { on: on()?, canvas: Canvas { id: of, name: word(v, "name")?.into(), space: id(v, "space"), folder: id(v, "folder"), pos: pos()? } },
             "things" => Op::Things { canvas: of, was: get_things(v.get("was"))?, now: get_things(v.get("now"))? },
             _ => return None,
         })

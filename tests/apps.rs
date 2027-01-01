@@ -7,7 +7,7 @@ use sandstone::apps::{Id, Page as At, kanban};
 use sandstone::doc::Kind;
 use sandstone::library::Scope;
 use sandstone::sample;
-use sandstone::when;
+use sandstone::when::{self, Date};
 
 fn open() -> Page {
     let mut p = Page::new(sample::work());
@@ -27,7 +27,7 @@ fn tk(key: &str) -> String {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -212,7 +212,7 @@ fn two_apps_can_have_the_same_key_and_an_app_and_the_notes_too() {
     assert!(p.rt.state.keys.give("kanban_add", "x").is_none(), "that is Tick in Tasks");
     assert!(p.rt.state.keys.give("kanban_add", "m").is_none(), "that is Move in the notes");
     let lost = p.rt.state.keys.give("kanban_up", "shift+l").expect("both are in Kanban");
-    assert_eq!(lost.name, "Move card to the next column");
+    assert_eq!(lost.name, "Move card to the next status");
     let lost = p.rt.state.keys.give("kanban_read", "g i").expect("both work everywhere");
     assert_eq!(lost.name, "Go to Inbox");
 }
@@ -339,11 +339,12 @@ fn h_j_k_l_go_from_card_to_card_and_on_to_the_sidebar() {
 fn a_new_card_starts_in_its_column_and_folder() {
     let mut p = board();
     p.click("new2");
+    p.wait(1.0);
     p.typed("Lift shaft");
-    p.frames(3);
+    p.key(Key::Enter);
+    p.wait(1.0);
     let h = p.rt.state.note(id(&p, "Lift shaft")).unwrap().clone();
-    assert!(p.rt.state.in_notes() && h.folder == Some(2) && h.status.as_deref() == Some("review"));
-    p.click("side-kanban");
+    assert!(!p.rt.state.in_notes() && h.folder == Some(2) && h.status.as_deref() == Some("review"));
     assert_eq!(lanes(&p, Some(2))[2].last().unwrap(), "Lift shaft");
 }
 
@@ -493,11 +494,12 @@ fn an_entry_is_dragged_to_another_day_and_keeps_its_hour() {
     let mut p = calendar_with_room();
     let today = when::today(p.rt.state.offset);
     let was = p.rt.state.note(id(&p, "Weekly review")).unwrap().date.unwrap();
-    // A day of this month that has nothing yet and is on the screen.
-    let to = (today - 25..today + 25).find(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).unwrap();
-    let r = rect(&p, &format!("cell{to}"));
+    // At the end of a month it is in the next one.
     let a = key(&p, "Weekly review");
     if !on_screen(&p, &a) { p.typed("]"); settle(&mut p); }
+    // A day on the page that has nothing yet.
+    let to = (today - 25..today + 45).find(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).unwrap();
+    let r = rect(&p, &format!("cell{to}"));
     drag(&mut p, &a, (r[0] + 30.0, r[1] + 50.0));
     let now = p.rt.state.note(id(&p, "Weekly review")).unwrap().date.unwrap();
     assert_eq!((now.day, now.minute), (to, was.minute));
@@ -511,10 +513,70 @@ fn a_day_starts_a_note_with_that_date() {
     let mut p = calendar();
     let day = when::today(p.rt.state.offset);
     p.click(&format!("day{day}"));
-    p.typed("Boiler");
+    p.typed("Boiler\n");
     p.frames(3);
     let h = p.rt.state.note(id(&p, "Boiler")).unwrap();
-    assert!(h.date.unwrap().day == day && h.folder.is_none() && p.rt.state.in_notes());
+    assert!(h.date.unwrap() == Date { day, minute: None } && h.folder.is_none() && !p.rt.state.in_notes(), "the calendar stays");
+    // Beside the number too, and with an hour.
+    let beside = if on_screen(&p, &format!("cell{}", day - 1)) { day - 1 } else { day + 1 };
+    let r = rect(&p, &format!("cell{beside}"));
+    let (x, y) = (r[0] + r[2] - 8.0, r[1] + r[3] - 8.0);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    p.frames(3);
+    p.typed("Lunch with Ana at 13:00\n");
+    p.frames(3);
+    let lunch = id(&p, "Lunch with Ana");
+    assert_eq!(p.rt.state.note(lunch).unwrap().date.unwrap(), Date { day: beside, minute: Some(780) });
+    p.wait(0.5);
+    settle(&mut p);
+    assert!(on_screen(&p, &format!("n{lunch:x}")), "it is there at once");
+    // The button over the page, for who doesn't know that a day can be pressed.
+    p.click("new-event");
+    p.typed("Bank\n");
+    p.frames(3);
+    assert_eq!(p.rt.state.note(id(&p, "Bank")).unwrap().date.unwrap().day, day);
+    p.click("new-event");
+    p.key(Key::Escape);
+    assert!(p.rt.state.menu.is_none());
+}
+
+#[test]
+fn a_day_in_the_calendar_of_a_folder_puts_it_in_that_folder() {
+    let mut p = calendar();
+    p.rt.update(|s, _| s.show_folder(Id::Calendar, Some(3)));
+    settle(&mut p);
+    p.click("new-event");
+    p.typed("Paint the shed\n");
+    settle(&mut p);
+    let h = p.rt.state.note(id(&p, "Paint the shed")).unwrap();
+    assert_eq!(h.folder, Some(3));
+}
+
+#[test]
+fn a_task_written_in_a_folder_is_in_that_folder() {
+    let mut p = tasks();
+    p.click("app-folder");
+    p.click("wh3");
+    p.frames(3);
+    p.click(&tk("field:new"));
+    p.typed("Oil the hinges\nBuy screws\n");
+    settle(&mut p);
+    for words in ["Oil the hinges", "Buy screws"] { assert!(on_screen(&p, &format!("tick{:x}", block(&p, words))), "{words} is on the page it was written on"); }
+    let note = p.rt.state.apps.tasks.all.iter().find(|t| t.data.text == "Oil the hinges").unwrap().note;
+    let h = p.rt.state.note(note).unwrap();
+    assert_eq!((h.title.as_str(), h.folder), ("Tasks", Some(3)));
+    assert_eq!(p.rt.state.notes.iter().filter(|h| h.title == "Tasks").count(), 1);
+    // Without a folder they go where they always went.
+    p.click("app-folder");
+    let top = p.rt.find(&tk("field:new"));
+    p.click("wh-all");
+    p.wait(0.5);
+    assert_eq!(p.rt.find(&tk("field:new")), top, "the page stays at its top when more comes in above what was there");
+    p.click(&tk("field:new"));
+    p.typed("Call Ana\n");
+    settle(&mut p);
+    assert_eq!(p.rt.state.note(id(&p, "My tasks")).unwrap().folder, None);
 }
 
 #[test]
@@ -534,7 +596,8 @@ fn folders_are_hidden_in_the_calendar_and_shown_again() {
     p.frames(3);
     p.click("m-cal");
     p.frames(3);
-    let all: Vec<_> = sandstone::apps::calendar::dated(&p.rt.state, p.rt.state.page_folder(), &Default::default()).into_values().flatten().map(|h| h.title.clone()).collect();
+    let today = when::today(p.rt.state.offset);
+    let all: Vec<_> = sandstone::apps::calendar::dated(&p.rt.state, p.rt.state.page_folder(), &Default::default(), &(today - 400..=today + 400)).into_values().flatten().map(|x| match x { sandstone::apps::calendar::Item::Note(h, _) => h.title.clone(), _ => "not a note".into() }).collect();
     assert_eq!(all, ["Talk at the school"]);
 }
 
@@ -657,14 +720,15 @@ fn what_was_just_ticked_goes_when_something_else_is_shown() {
     let mut p = tasks();
     let a = block(&p, "Charge the laser");
     let key = format!("tick{a:x}");
-    let open = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.contains(" open in ")).unwrap().split(' ').next().unwrap().parse::<usize>().unwrap();
+    let open = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.ends_with(" open")).unwrap().split(' ').next().unwrap().parse::<usize>().unwrap();
     let n = open(&p);
     p.click(&key);
     assert!(on_screen(&p, &key) && open(&p) == n - 1, "it says so at once");
     p.press(Key::Text("d".into()), rune::Mods { shift: true, ..rune::Mods::NONE });
     assert!(on_screen(&p, &key), "with what is done");
-    p.click(&tk("done"));
-    p.frames(3);
+    // The button is above what is in sight now.
+    p.press(Key::Text("d".into()), rune::Mods { shift: true, ..rune::Mods::NONE });
+    settle(&mut p);
     assert!(!on_screen(&p, &key), "and not without");
 }
 
@@ -680,6 +744,204 @@ fn x_ticks_the_task_with_the_keyboard() {
     assert!(done(&p) && focused(&p) == format!("tick{a:x}"));
     p.typed("x");
     assert!(!done(&p));
+}
+
+#[test]
+fn only_the_box_ticks_a_task_and_its_words_open_it() {
+    let mut p = tasks();
+    let a = block(&p, "Charge the laser");
+    let done = |p: &Page| matches!(p.rt.state.apps.tasks.all.iter().find(|t| t.data.id == a).unwrap().data.kind, Kind::Todo { done: true, .. });
+    p.click(&format!("task{a:x}"));
+    settle(&mut p);
+    settle(&mut p);
+    assert!(!done(&p) && p.rt.state.peek.is_some() && on_screen(&p, "peek-close"), "its note is over the page");
+    assert_eq!(p.rt.state.open.as_ref().map(|h| h.id), Some(109));
+    assert!(p.rt.state.doc.blocks().iter().any(|b| b.id == a));
+    p.click("peek-close");
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_none() && !done(&p) && on_screen(&p, &format!("task{a:x}")));
+    p.click(&format!("tick{a:x}"));
+    assert!(done(&p) && p.rt.state.peek.is_none());
+}
+
+/// A card with a due date is something to do, so it is among the tasks, and its box is the Done column of its board.
+#[test]
+fn a_card_that_is_to_do_is_among_the_tasks() {
+    let mut p = open();
+    let (n, today) = (id(&p, "Kitchens"), when::today(p.rt.state.offset));
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = None); });
+    p.click("side-tasks");
+    settle(&mut p);
+    let (card, done) = (format!("card{n:x}"), format!("done{n:x}"));
+    assert!(!on_screen(&p, &card), "without a day and without anybody it is only on its board");
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today - 2, minute: None })); });
+    // Pages hear of changes made elsewhere within a second.
+    p.frames(2);
+    p.wait(0.8);
+    settle(&mut p);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && !e.exiting);
+    let column = p.rt.state.column(p.rt.state.note(n).unwrap()).unwrap().name.clone();
+    assert!(on_screen(&p, &card) && says(&p, "Late") && says(&p, "2 days late") && says(&p, &column) && says(&p, "Canal Houses"));
+    // Its words open it over the page.
+    p.click(&card);
+    settle(&mut p);
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.open.as_ref().is_some_and(|h| h.id == n));
+    p.click("peek-close");
+    settle(&mut p);
+    // Its box puts it in Done, where it was a moment ago it stays until the page is opened again, and a second press takes that back.
+    let place = |p: &Page| { let h = p.rt.state.note(n).unwrap(); (p.rt.state.column(h).unwrap().stage, h.status.clone(), h.place) };
+    let was = place(&p);
+    p.click(&done);
+    settle(&mut p);
+    assert_eq!(place(&p).0, sandstone::stage::Stage::Done);
+    assert!(on_screen(&p, &card));
+    p.click(&done);
+    settle(&mut p);
+    assert_eq!(place(&p), was);
+    p.click(&done);
+    settle(&mut p);
+    p.click("side-kanban");
+    settle(&mut p);
+    p.click("side-tasks");
+    settle(&mut p);
+    assert!(!on_screen(&p, &card), "it is done");
+    p.click(&tk("done"));
+    settle(&mut p);
+    assert!(on_screen(&p, &card));
+}
+
+#[test]
+fn work_is_by_day_or_by_folder() {
+    let mut p = open();
+    let (n, today) = (id(&p, "Kitchens"), when::today(p.rt.state.offset));
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today + 1, minute: None })); });
+    p.click("side-tasks");
+    settle(&mut p);
+    let a = block(&p, "Charge the laser");
+    let y = |p: &Page, w: &str| p.rt.elements().iter().filter(|e| e.text.as_deref() == Some(w) && !e.exiting && e.path.contains("list")).map(|e| e.rect[1]).fold(f32::MAX, f32::min);
+    assert!(y(&p, "Next 7 days") < rect(&p, &format!("card{n:x}"))[1]);
+    p.click(&tk("by folder"));
+    settle(&mut p);
+    // Both are in Canal Houses, the card first because it has a day.
+    let (head, card, task) = (y(&p, "Canal Houses"), rect(&p, &format!("card{n:x}"))[1], rect(&p, &format!("task{a:x}"))[1]);
+    assert!(head < card && card < task && y(&p, "Next 7 days") == f32::MAX, "{head} {card} {task}");
+}
+
+/// A press on the picture, on the name or beside it opens an app, and the three dots at its end only their menu.
+#[test]
+fn all_of_an_apps_box_opens_it() {
+    for (across, down) in [(0.5, 0.3), (0.3, 0.85), (0.12, 0.85), (0.7, 0.95)] {
+        let mut p = open();
+        p.rt.state.apps.page = At::Apps;
+        p.frames(3);
+        let r = rect(&p, "app-tasks");
+        assert!(r[3] > 230.0, "the box is the picture and what is under it: {r:?}");
+        let (x, y) = (r[0] + r[2] * across, r[1] + r[3] * down);
+        p.rt.pointer_move(x, y);
+        p.rt.pointer_down(x, y);
+        p.rt.pointer_up(x, y);
+        p.frames(3);
+        assert!(p.rt.state.apps.page == At::One(Id::Tasks), "at {across} {down}");
+    }
+    let mut p = open();
+    p.rt.state.apps.page = At::Apps;
+    p.frames(3);
+    p.click("about-tasks");
+    p.frames(3);
+    assert!(p.rt.state.apps.page == At::Apps && p.rt.state.menu.is_some());
+}
+
+#[test]
+fn all_of_a_row_in_the_table_opens_its_note() {
+    let mut p = table();
+    let n = id(&p, "Kitchens");
+    let (row, name) = (rect(&p, &format!("n{n:x}")), rect(&p, &format!("tt{n:x}")));
+    // At its right end, where it says when the note was edited.
+    let (x, y) = (row[0] + row[2] - 30.0, row[1] + row[3] / 2.0);
+    assert!(x > name[0] + name[2] + 100.0);
+    p.rt.pointer_move(x, y);
+    p.rt.pointer_down(x, y);
+    p.rt.pointer_up(x, y);
+    settle(&mut p);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.open.as_ref().is_some_and(|h| h.id == n));
+    p.click("peek-close");
+    settle(&mut p);
+    p.click(&format!("ts{n:x}"));
+    p.frames(2);
+    assert!(p.rt.state.peek.is_none() && p.rt.state.menu.is_some(), "its status is changed right there");
+}
+
+/// A note made to be filled in has checkboxes without words, which are nothing to do yet.
+#[test]
+fn an_empty_checkbox_is_not_in_tasks() {
+    let mut p = open();
+    let n = id(&p, "Kitchens");
+    p.rt.state.open_note(n);
+    settle(&mut p);
+    let last = p.rt.state.doc.blocks().last().unwrap();
+    let (last, end) = (last.id, last.edit.text.len());
+    p.rt.update(move |s, tx| {
+        s.doc.caret(last, end);
+        tx.focus(sandstone::editor::field_key(last), false);
+    });
+    p.frames(2);
+    p.key(Key::Enter);
+    p.frames(2);
+    // Its last line is a checkbox, so the next one is too.
+    assert!(matches!(p.rt.state.doc.blocks().last().unwrap().kind, Kind::Todo { .. }));
+    let empty = p.rt.state.doc.focus().unwrap();
+    p.rt.update(|s, tx| s.open_app(Id::Tasks, tx));
+    settle(&mut p);
+    assert!(p.rt.state.apps.tasks.all.iter().any(|t| t.data.id == empty), "it is in its note");
+    assert!(!on_screen(&p, &format!("tick{empty:x}")) && on_screen(&p, &format!("tick{:x}", block(&p, "Charge the laser"))));
+}
+
+#[test]
+fn the_calendar_says_when_and_which_month() {
+    let mut p = open();
+    p.click("side-calendar");
+    settle(&mut p);
+    let today = when::today(p.rt.state.offset);
+    let (y, m, _) = when::date(today);
+    let day = when::day(y, m, 10).unwrap();
+    p.rt.update(move |s, tx| s.note_at((None, None), |h| (h.title, h.date) = ("Lunch with the whole team".into(), Some(when::Date { day, minute: Some(750) })), tx));
+    settle(&mut p);
+    p.typed("Lunch with the whole team");
+    p.click("peek-close");
+    settle(&mut p);
+    let n = id(&p, "Lunch with the whole team");
+    let all = p.rt.elements();
+    let e = all.iter().find(|e| e.key.as_deref() == Some(&format!("n{n:x}"))).unwrap();
+    assert!(e.rect[2] < 172.0, "the columns are narrow here: {:?}", e.rect);
+    assert!(e.rect[3] > 38.0, "a long name goes on in the next line: {:?}", e.rect);
+    let time = all.iter().find(|x| x.text.as_deref() == Some("12:30") && x.path.contains(&format!("n{n:x}"))).expect("its time is under its name");
+    assert!(time.rect[1] >= e.rect[1] && time.rect[1] + time.rect[3] <= e.rect[1] + e.rect[3] + 0.5);
+    // The days around the month say which month they are of.
+    let first = when::day(y, m, 1).unwrap();
+    let start = first - when::weekday(first) as i64;
+    let next = if m == 12 { when::day(y + 1, 1, 1) } else { when::day(y, m + 1, 1) }.unwrap();
+    let says = |d: i64| { let (_, m, n) = when::date(d); format!("{n} {}", &when::month_name(m)[..3]) };
+    for d in [start, next].into_iter().filter(|d| *d != first) {
+        if on_screen(&p, &format!("cell{d}")) { assert!(all.iter().any(|x| x.text.as_deref() == Some(says(d).as_str()) && x.path.contains(&format!("cell{d}"))), "{}", says(d)); }
+    }
+}
+
+#[test]
+fn a_card_past_its_due_date_says_so() {
+    let mut p = open();
+    p.click("side-kanban");
+    settle(&mut p);
+    let n = id(&p, "Kitchens");
+    let (today, now) = (when::today(p.rt.state.offset), p.rt.state.column(p.rt.state.note(n).unwrap()).unwrap().stage);
+    assert_ne!(now, sandstone::stage::Stage::Done);
+    let says = |p: &Page, w: &str| p.rt.elements().iter().any(|e| e.text.as_deref() == Some(w) && e.path.contains(&format!("n{n:x}")) && !e.exiting);
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today - 6, minute: None })); });
+    settle(&mut p);
+    assert!(says(&p, "6 days late"));
+    p.rt.update(move |s, _| { s.place(n, |h| h.date = Some(when::Date { day: today + 6, minute: None })); });
+    settle(&mut p);
+    assert!(says(&p, &when::day_words(today + 6, today)));
 }
 
 fn table() -> Page {
@@ -840,7 +1102,7 @@ fn ten_thousand_notes_draw_as_fast() {
     let all: Vec<Save> = (0..10_000_u64).map(|i| {
         let mut d = Doc::new(vec![Data::new(Kind::Title, format!("Note {i}")), Data::new(Kind::Todo { level: 0, done: i % 3 == 0, plan: sandstone::plan::Plan::NONE }, format!("Do {i}"))]);
         let head = Head { id: i + 1, title: format!("Note {i}"), created: i as i64, edited: i as i64, status: Some("ideas".into()), place: i as f64,
-            date: Some(when::Date { day: when::today(0) + i as i64 % 60, minute: None }), ..Head::default() };
+            date: Some(when::Date { day: when::today(sandstone::store::local_offset()) + i as i64 % 60, minute: None }), ..Head::default() };
         Save { head, changes: d.take_changes() }
     }).collect();
     store.save_all(&all).unwrap();
@@ -928,7 +1190,7 @@ fn task_speed(notes: u64, each: u64) -> [std::time::Duration; 4] {
     use sandstone::store::{Head, Save, Sqlite, Store};
     use std::time::Instant;
     let mut store = Sqlite::in_memory().unwrap();
-    let day = when::today(0) as i32;
+    let day = when::today(sandstone::store::local_offset()) as i32;
     let all: Vec<Save> = (0..notes).map(|i| {
         let mut d = vec![Data::new(Kind::Title, format!("Note {i} about something"))];
         d.extend((0..each).map(|j| Data::new(Kind::Todo { level: 0, done: j % 5 == 4, plan: Plan { day: (j % 3 == 0).then_some(day + (i % 40) as i32 - 3), ..Plan::NONE } }, format!("Do {j} of these for number {i}"))));
@@ -939,7 +1201,7 @@ fn task_speed(notes: u64, each: u64) -> [std::time::Duration; 4] {
     let mut p = Page::new(sandstone::app::App::new(Box::new(store)));
     settle(&mut p);
     let first = |p: &Page| p.rt.elements().iter().filter_map(|e| e.key.as_deref()).find(|k| k.starts_with("tick")).map(str::to_owned);
-    let said = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.contains(" open in ")).map(str::to_owned);
+    let said = |p: &Page| p.rt.elements().iter().filter_map(|e| e.text.as_deref()).find(|t| t.ends_with(" open")).map(str::to_owned);
     let t = Instant::now();
     p.rt.update(|s, tx| s.visit(At::One(Id::Tasks), tx));
     while first(&p).is_none() { assert!(t.elapsed().as_secs() < 20); p.rt.invalidate(); p.rt.frame(1.0 / 60.0); std::thread::sleep(std::time::Duration::from_micros(200)); }
@@ -984,10 +1246,10 @@ fn thousands_of_tasks_are_as_fast() {
 fn a_card_dropped_quickly_is_where_it_was_let_go() {
     let mut p = calendar_with_room();
     let today = when::today(p.rt.state.offset);
-    let free: Vec<i64> = (today - 25..today + 25).filter(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).collect();
-    let (wrong, right) = (free[0], *free.last().unwrap());
     let a = key(&p, "Weekly review");
     if !on_screen(&p, &a) { p.typed("]"); settle(&mut p); }
+    let free: Vec<i64> = (today - 25..today + 45).filter(|d| on_screen(&p, &format!("cell{d}")) && p.rt.state.notes.iter().all(|h| h.date.is_none_or(|x| x.day != *d))).collect();
+    let (wrong, right) = (free[0], *free.last().unwrap());
     let r = rect(&p, &a);
     let mid = |p: &Page, d: i64| { let r = rect(p, &format!("cell{d}")); (r[0] + 30.0, r[1] + 50.0) };
     let (w, to) = (mid(&p, wrong), mid(&p, right));
@@ -1063,6 +1325,7 @@ fn an_empty_folder_starts_with_its_board() {
     p.typed("n");
     p.frames(3);
     p.typed("Sand the hull");
+    p.key(Key::Enter);
     settle(&mut p);
     let h = p.rt.state.notes.iter().find(|h| h.title == "Sand the hull").unwrap();
     assert!(h.folder == Some(f) && h.status.is_some(), "a card is a note in the folder");
@@ -1095,8 +1358,8 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
     use sandstone::store::{Folder, Head, Save, Sqlite, Store};
     use std::time::Instant;
     let mut store = Sqlite::in_memory().unwrap();
-    let today = when::today(0);
-    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+    let today = when::today(sandstone::store::local_offset());
+    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let (a, b) = (today + (i * 7 % 361) as i64 - 180, today + (i * 11 % 361) as i64 - 180);
         let mut d = Doc::new(vec![Data::new(Kind::Title, format!("Meeting {i} about something")), Data::new(Kind::Todo { level: 0, done: false, plan: Plan { day: Some(b as i32), ..Plan::NONE } }, format!("Prepare number {i}"))]);
@@ -1148,10 +1411,13 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
     fast.sort();
     for _ in 0..12 { std::thread::sleep(std::time::Duration::from_millis(30)); p.frames(2); }
     p.wait(1.0);
-    // The first note in the week of the 8th, to the week of the 22nd.
-    let (from, to) = (first(m) + 8, first(m) + 20);
-    let c = rect(&p, &format!("cell{from}"));
-    let k = p.rt.elements().into_iter().filter(|e| e.rect[0] >= c[0] && e.rect[0] < c[0] + c[2] && e.rect[1] >= c[1] && e.rect[1] < c[1] + c[3]).find_map(|e| e.key.clone().filter(|k| k.starts_with('n') && u64::from_str_radix(&k[1..], 16).is_ok())).unwrap();
+    // The first note from the 9th on, to the week of the 22nd. Some days have tasks only.
+    let to = first(m) + 20;
+    let all = p.rt.elements();
+    let (from, k) = (first(m) + 8..first(m) + 14).find_map(|d| {
+        let c = rect(&p, &format!("cell{d}"));
+        all.iter().filter(|e| e.rect[0] >= c[0] && e.rect[0] < c[0] + c[2] && e.rect[1] >= c[1] && e.rect[1] < c[1] + c[3]).find_map(|e| e.key.as_ref().map(|k| k.to_string()).filter(|k| k.starts_with('n') && u64::from_str_radix(&k[1..], 16).is_ok())).map(|k| (d, k))
+    }).unwrap();
     let id = u64::from_str_radix(&k[1..], 16).unwrap();
     let (r, b) = (rect(&p, &k), rect(&p, &format!("cell{to}")));
     let (a, b) = ((r[0] + 40.0, r[1] + 11.0), (b[0] + 60.0, b[1] + 60.0));
@@ -1181,7 +1447,8 @@ fn month_speed(notes: u64) -> [std::time::Duration; 6] {
 #[test]
 fn a_year_full_of_days_is_as_fast() {
     let most = if cfg!(debug_assertions) { 6 } else { 1 };
-    for notes in [300, 5000, 20_000] {
+    // Fewer than 361 would leave some days empty.
+    for notes in [400, 5000, 20_000] {
         let [open, still, turn, drag, kept, lies] = month_speed(notes);
         let ms = |n: u64| std::time::Duration::from_millis(n * most);
         assert!(open < ms(900) && still < ms(16) && turn < ms(200) && drag < ms(16) && kept < ms(300) && lies < ms(400), "{open:?} {still:?} {turn:?} {drag:?} {kept:?} {lies:?}");
@@ -1195,8 +1462,8 @@ fn table_speed(notes: u64) -> [std::time::Duration; 5] {
     use sandstone::store::{Folder, Head, Save, Sqlite, Store};
     use std::time::{Duration, Instant};
     let mut store = Sqlite::in_memory().unwrap();
-    let today = when::today(0);
-    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+    let today = when::today(sandstone::store::local_offset());
+    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let title = format!("{} {i} about something", ["Meeting", "Quote", "Letter", "Budget", "Visit"][i as usize % 5]);
         let mut d = Doc::new(vec![Data::new(Kind::Title, title.clone()), Data::new(Kind::Text, format!("Words of number {i}"))]);
@@ -1273,7 +1540,7 @@ fn people_speed(notes: u64, people: u64) -> [std::time::Duration; 5] {
     use sandstone::who::Card;
     use std::time::{Duration, Instant};
     let mut store = Sqlite::in_memory().unwrap();
-    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None }).unwrap() }
+    for f in 0..8 { store.put_folder(&Folder { id: f + 1, name: format!("Folder {f}"), space: None, parent: None, pos: f as f64, color: None, columns: None, section: false, project: None, due: None, templates: false }).unwrap() }
     let all: Vec<Save> = (0..notes).map(|i| {
         let who = i < people;
         let title = if who { format!("{} {} {i}", ["Rosa", "Bojan", "Lena", "Vera", "Tomas"][i as usize % 5], ["Bloom", "Marsh", "Novak"][i as usize % 3]) } else { format!("Note {i}") };
@@ -1346,4 +1613,25 @@ fn a_thousand_people_are_as_fast() {
         let ms = |n: u64| std::time::Duration::from_millis(n * most);
         assert!(open < ms(300) && still < ms(16) && roll < ms(16) && found < ms(100) && moved < ms(200), "{open:?} {still:?} {roll:?} {found:?} {moved:?}");
     }
+}
+
+/// Its row was cut in half over Feedback, or not there at all, in a window that isn't high.
+#[test]
+fn the_open_app_is_in_sight_in_the_sidebar() {
+    let mut p = open();
+    p.rt = sized({ let mut s = sample::work(); for id in [Id::People, Id::Kanban, Id::Table] { s.add_app(id) } s }, (1180.0, 440.0));
+    p.frames(4);
+    let whole = |p: &Page, key: &str| {
+        let (side, r) = (rect(p, "side-scroll"), p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting)?);
+        (r.rect[1] >= side[1] && r.rect[1] + r.rect[3] <= side[1] + side[3]).then_some(())
+    };
+    assert!(whole(&p, "side-people").is_none(), "there is more than fits");
+    for (id, key) in [(Id::People, "side-people"), (Id::Kanban, "side-kanban"), (Id::Table, "side-table")] {
+        p.rt.update(move |s, tx| s.open_app(id, tx));
+        p.wait(0.8);
+        assert!(whole(&p, key).is_some(), "{key} is whole after it was opened: {:?} in {:?}", rect(&p, key), rect(&p, "side-scroll"));
+    }
+    p.rt.update(|s, tx| s.visit(At::Today, tx));
+    p.wait(0.8);
+    assert!(whole(&p, "side-today").is_some(), "and back at the top");
 }

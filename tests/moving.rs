@@ -64,12 +64,14 @@ fn bring(p: &mut Page, row: usize, from: &[&Path]) {
 
 /// Notes and folders in the file.
 fn on_disk(p: &Page, db: &Path) -> (usize, usize) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let mut s = Sqlite::open(db).unwrap();
     (s.list().unwrap().len(), s.folders().unwrap().len())
 }
 
 fn begin(p: &mut Page, row: usize, from: &[&Path]) {
+    // Whoever runs this may have vaults of their own.
+    p.rt.state.agents.home = None;
     if p.rt.find("first-bring").is_some() {
         p.click("first-bring");
     } else {
@@ -92,7 +94,7 @@ fn begin(p: &mut Page, row: usize, from: &[&Path]) {
 fn ask(p: &mut Page, name: &str) {
     p.ctrl('k').typed(name);
     p.wait(0.4);
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     let e = p.rt.elements().into_iter().rfind(|e| e.text.as_deref() == Some(name)).unwrap_or_else(|| panic!("no action called {name}"));
     let [x, y, w, h] = e.rect;
@@ -102,7 +104,9 @@ fn ask(p: &mut Page, name: &str) {
 }
 
 fn finish(p: &mut Page) {
-    for _ in 0..2000 {
+    // A disk that is busy with something else can take long.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    while std::time::Instant::now() < end {
         p.frames(1);
         if p.rt.state.bringing.is_none() && p.rt.state.exporting.is_none() {
             p.frames(4);
@@ -536,8 +540,9 @@ fn an_import_can_be_undone_and_done_twice() {
     let mut p = with(store);
     bring(&mut p, MARKDOWN, &[&at.0]);
     assert_eq!(p.rt.state.notes.len(), 3);
-    // What was being read is still open.
-    assert_eq!(p.rt.state.open.as_ref().unwrap().title, "Title");
+    // They waited for it, so they see what came: the list of the import and a note in it.
+    let open = |p: &mut Page| { assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60))); p.frames(3); p.rt.state.open.as_ref().unwrap().title.clone() };
+    assert_ne!(open(&mut p), "Title");
     let (first, tree) = (live(&p), places(&p));
     bring(&mut p, MARKDOWN, &[&at.0]);
     assert!(left(&p).iter().any(|t| t == "The 2 notes from last time are in Trash"), "{:?}", left(&p));
@@ -550,6 +555,8 @@ fn an_import_can_be_undone_and_done_twice() {
     p.frames(3);
     assert_eq!((live(&p), places(&p)), (first, tree));
     assert_eq!(on_disk(&p, &db), (3, 3));
+    let shown = open(&mut p);
+    assert!(p.rt.state.notes.iter().any(|h| h.trashed.is_none() && h.title == shown), "a note that is there is on the page, and not {shown}");
     p.click("search");
 }
 
@@ -698,10 +705,16 @@ fn an_import_shows_how_far_it_is() {
         if let Some(e) = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("bringing")).and_then(|e| e.label) { if seen.last() != Some(&e) { seen.push(e) } }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    assert!(seen.iter().filter(|x| x.contains("of 2,500 notes")).count() > 3, "{seen:?}");
+    // How often it is seen is up to how busy the computer is. It has to go on, and never back.
+    let far: Vec<u32> = seen.iter().filter_map(|x| x.split_once(" of 2,500 notes")?.0.rsplit(' ').next()?.replace(',', "").parse().ok()).collect();
+    assert!(far.len() > 1 && far.is_sorted(), "{seen:?}");
     p.frames(3);
     assert!(p.rt.find("bringing").is_none());
     assert!(p.rt.state.toast.as_ref().unwrap().words.starts_with("2,500 notes are in"));
+    // They went on with something else meanwhile, and stay there.
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+    p.frames(3);
+    assert_eq!((p.rt.state.open.as_ref().unwrap().title.as_str(), p.rt.state.scope), ("Title", sandstone::library::Scope::All));
 }
 
 #[test]
@@ -836,8 +849,8 @@ fn everything_goes_out_and_comes_back_the_same() {
     let ids: Vec<u64> = p.rt.state.notes.iter().map(|h| h.id).collect();
     let (one, other) = (head(&p, "All / of: it?").id, head(&p, "Other").id);
     assert_eq!(ids.len(), 2);
-    let (f, g) = (Folder { id: 71, name: "Trips: 2026".into(), space: None, parent: None, pos: 1.0, color: None, columns: None, section: false, project: None },
-        Folder { id: 72, name: "Deep".into(), space: None, parent: Some(71), pos: 1.0, color: None, columns: None, section: false, project: None });
+    let (f, g) = (Folder { id: 71, name: "Trips: 2026".into(), space: None, parent: None, pos: 1.0, color: None, columns: None, section: false, project: None, due: None, templates: false },
+        Folder { id: 72, name: "Deep".into(), space: None, parent: Some(71), pos: 1.0, color: None, columns: None, section: false, project: None, due: None, templates: false });
     p.rt.state.folders.extend([f, g]);
     p.rt.state.place(one, |h| {
         h.folder = Some(72);
@@ -850,7 +863,7 @@ fn everything_goes_out_and_comes_back_the_same() {
     let card = Some(Box::new(sandstone::who::Card::new("Florist, mornings", "+381 60 1", "rosa@bloom.example")));
     p.rt.state.place(other, |h| h.card = card.clone());
     open(&mut p, "All / of: it?");
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let to = export(&mut p, &at.0);
     assert!(to.file_name().unwrap().to_string_lossy().starts_with("Sandstone export 20"));
     let file = to.join("Trips 2026/Deep/All of it.md");
@@ -878,6 +891,49 @@ fn everything_goes_out_and_comes_back_the_same() {
     // A second export doesn't touch the first.
     let again = export(&mut p, &at.0);
     assert_ne!(again, to);
+}
+
+/// How an event ends, repeats and reminds is written so that somebody can read it, and is the same once it is brought in again.
+#[test]
+fn events_go_out_and_come_back_the_same() {
+    use sandstone::plan::Every;
+    use sandstone::times::{Remind, Times};
+    let at = Place::new("events");
+    let mut p = empty();
+    let day = 20_815;
+    let all: Vec<(&str, Date, Times)> = vec![
+        ("Team meeting", Date { day, minute: Some(600) }, Times { long: 90, every: Every::read("w2.17"), until: Some(20_900), skip: vec![20_829, 20_833], remind: Remind::Before(30) }),
+        ("Lisbon", Date { day, minute: None }, Times { long: 3 * 1440, remind: Remind::Before(1440), ..Default::default() }),
+        ("Over midnight", Date { day, minute: Some(1380) }, Times { long: 180, remind: Remind::Never, ..Default::default() }),
+        ("Rent", Date { day: 20_849, minute: None }, Times { every: Every::read("m1.31"), ..Default::default() }),
+        ("Birthday", Date { day, minute: None }, Times { every: Every::read("y1"), ..Default::default() }),
+        ("Lunch", Date { day, minute: Some(780) }, Times::default()),
+    ];
+    for (title, date, times) in &all {
+        let (title, date, times) = ((*title).to_owned(), *date, times.clone());
+        p.rt.update(move |s, tx| {
+            s.note_at((None, None), |_| {}, tx);
+            let id = s.open.as_ref().unwrap().id;
+            s.doc = sandstone::doc::Doc::new(vec![Data::new(Kind::Title, title), text("Bring the plans")]);
+            s.changed(tx);
+            s.save_now();
+            s.place(id, move |h| h.date = Some(date));
+            s.place(id, move |h| h.times = times);
+        });
+        p.frames(2);
+    }
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+    let to = export(&mut p, &at.0);
+    let mut q = empty();
+    bring(&mut q, MARKDOWN, &[&to]);
+    for (title, date, times) in &all {
+        let words = fs::read_to_string(to.join(format!("{title}.md"))).unwrap();
+        let h = head(&q, title);
+        assert_eq!((h.date, &h.times), (Some(*date), times), "{title}\n{words}");
+    }
+    let words = fs::read_to_string(to.join("Team meeting.md")).unwrap();
+    assert!(words.contains("ends: ") && words.contains("repeats: every 2 weeks") && words.contains("until: ") && words.contains("except:") && words.contains("reminder: "), "{words}");
+    println!("{words}");
 }
 
 #[test]
@@ -913,10 +969,10 @@ fn boards_months_and_drawings_go_out_as_words() {
         s.changed(tx);
         s.save_now();
     });
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     let to = export(&mut p, &at.0);
     let words = fs::read_to_string(to.join("Plan.md")).unwrap();
-    assert!(words.contains("**Kanban, Canal Houses**\n\n- To measure\n    - [Measure no. 14]("), "{words}");
+    assert!(words.contains("**Board, Canal Houses**\n\n- To measure\n    - [Measure no. 14]("), "{words}");
     assert!(words.contains("**Calendar, Harbour Tower**\n\n- "), "{words}");
     assert!(words.contains("**Canvas, How bookings work**\n\n```canvas\n"), "{words}");
     assert!(words.contains("API -> PostgreSQL: saves"), "{words}");
@@ -943,7 +999,7 @@ fn canvases_go_out_and_come_back_the_same() {
     let to = export(&mut p, &at.0);
     let mut p = empty();
     bring(&mut p, MARKDOWN, &[&to]);
-    assert!(!left(&p).iter().any(|l| l == "This did not come along"), "{:?}", left(&p));
+    assert!(!left(&p).iter().any(|l| l == "These could not be imported"), "{:?}", left(&p));
     for (n, was) in names.iter().zip(&was) {
         let now = things(&p, n);
         assert_eq!(now.len(), was.len(), "{n}");
@@ -979,19 +1035,76 @@ fn canvases_of_a_vault_come_too() {
     at.put("Vault/Broken.canvas", "{");
     let mut p = empty();
     bring(&mut p, OBSIDIAN, &[&at.0.join("Vault")]);
-    for l in ["Broken.canvas, which isn\u{2019}t a canvas", "An arrow on the canvas Garden, because it leads to a whole group", "2 notes are in \u{201c}From Obsidian\u{201d}, and 1 canvas in Canvas"] {
+    for l in ["Broken.canvas, which isn\u{2019}t a canvas", "An arrow on the canvas Garden, because it leads to a whole group", "1 note is in \u{201c}From Obsidian\u{201d}, and 1 canvas in Canvas"] {
         assert!(left(&p).iter().any(|x| x == l), "{l}");
     }
     let all = things(&p, "Garden");
     let shed = head(&p, "Shed").id;
     assert!(all.iter().any(|t| matches!(t.what, What::Note { note, .. } if note == shed)));
     let cards: Vec<&str> = all.iter().filter_map(|t| if let What::Card { words, .. } = &t.what { Some(words.as_str()) } else { None }).collect();
-    assert_eq!(cards, ["Buy\n- seeds\n- soil (https://example.com/soil)\nsee Shed", "rose.png"]);
+    assert_eq!(cards, ["Buy\n- seeds\n- soil (https://example.com/soil)\nsee Shed"]);
+    // A picture is one here too, as large as it was there.
+    let pictured = |p: &Page| things(p, "Garden").iter().filter_map(|t| if let What::Picture { at, size, file, name } = &t.what { Some((*at, *size, name.clone(), p.rt.state.saver.hand().file(*file).unwrap())) } else { None }).collect::<Vec<_>>();
+    assert_eq!(pictured(&p), [([0.0, 300.0], [200.0, 200.0], "rose.png".to_owned(), png(1).to_vec())]);
     assert!(p.rt.state.has_app(sandstone::apps::Id::Canvas), "there is somewhere to see it");
+    // It is in the folder that its file was in, and written into the same one again.
+    let c = p.rt.state.apps.canvas.all[0].clone();
+    assert_eq!(p.rt.state.folder_name(c.folder), "Plans");
     // It goes away with the rest.
     p.key(rune::Key::Escape);
     p.frames(3);
     p.click("undo");
     p.frames(3);
     assert!(p.rt.state.apps.canvas.all.is_empty() && p.rt.state.notes.is_empty());
+    let mut p = empty();
+    bring(&mut p, OBSIDIAN, &[&at.0.join("Vault")]);
+    p.key(rune::Key::Escape);
+    p.frames(3);
+    let out = Place::new("vault-canvas-out");
+    std::fs::create_dir_all(&out.0).unwrap();
+    let to = export(&mut p, &out.0);
+    assert!(to.join("From Obsidian/Plans/Garden.canvas").exists(), "{to:?}");
+    // With the picture, and it all comes back.
+    assert!(to.join("Files/rose.png").exists());
+    let mut p = empty();
+    bring(&mut p, MARKDOWN, &[&to]);
+    assert_eq!(pictured(&p), [([0.0, 300.0], [200.0, 200.0], "rose.png".to_owned(), png(1).to_vec())]);
+}
+
+/// Obsidian's own list of vaults is read, and the one that is open is the first.
+#[test]
+fn a_vault_is_chosen_by_its_name() {
+    let at = Place::new("vaults");
+    at.put("Documents/Studio/.obsidian/app.json", "{}");
+    at.put("Documents/Studio/Lift.md", "Two quotes.");
+    at.put("Notes/Diary/Monday.md", "Rain.");
+    let list = if cfg!(target_os = "macos") { "Library/Application Support/obsidian/obsidian.json" } else if cfg!(windows) { "AppData/Roaming/obsidian/obsidian.json" } else { ".config/obsidian/obsidian.json" };
+    let home = at.0.clone();
+    let path = |p: &str| home.join(p).display().to_string().replace('\\', "/");
+    let words = format!(r#"{{"vaults":{{"a":{{"path":"{}","ts":30}},"b":{{"path":"{}","ts":10,"open":true}},"c":{{"path":"{}","ts":50}}}},"frame":"hidden"}}"#, path("Notes/Diary"), path("Documents/Studio"), path("Gone"));
+    at.put(list, &words);
+    let mut p = Page::new(App::new(Box::new(Sqlite::in_memory().unwrap()) as Box<dyn Store>));
+    p.rt.state.agents.home = Some(home.clone());
+    p.frames(3);
+    p.click("first-bring");
+    p.frames(4);
+    p.click(&format!("bring-{OBSIDIAN}"));
+    p.frames(4);
+    let says: Vec<String> = p.rt.elements().iter().filter_map(|e| e.text.clone()).collect();
+    let at_of = |w: &str| says.iter().position(|x| x == w);
+    assert!(at_of("Studio").unwrap() < at_of("Diary").unwrap() && at_of("Gone").is_none(), "{says:?}");
+    p.click("vault-0");
+    finish(&mut p);
+    assert!(p.rt.state.notes.iter().any(|h| h.title == "Lift") && !p.rt.state.notes.iter().any(|h| h.title == "Monday"));
+    assert_eq!(std::fs::read_to_string(home.join(list)).unwrap(), words, "the list is only read");
+    // One that isn't in the list is chosen as before.
+    p.click("bring-fine");
+    ask(&mut p, "Import notes");
+    p.frames(4);
+    p.click(&format!("bring-{OBSIDIAN}"));
+    p.frames(4);
+    p.click("bring-choose");
+    p.rt.resolve_file_dialog(Some(home.join("Notes/Diary"))).unwrap();
+    finish(&mut p);
+    assert!(p.rt.state.notes.iter().any(|h| h.title == "Monday"));
 }

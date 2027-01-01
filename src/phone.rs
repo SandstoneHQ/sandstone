@@ -19,6 +19,7 @@ use crate::popup::{self, At, Menu};
 use crate::spaces::Within;
 use crate::theme::{self, Theme};
 use crate::{account, agents, beside, editor, find, format, icons, list, looks, news, past, pictures, public, quick, remarks, share, side, walk, web};
+use crate::ui::SoftEdge;
 
 /// Narrower than this is a phone, and so is one that lies on its side.
 const WIDE: f32 = 600.0;
@@ -163,6 +164,8 @@ pub fn back(s: &mut App, tx: &mut Tx) -> bool {
         past::close(s, tx);
     } else if s.seek.is_some() {
         s.seek = None;
+    } else if s.peek.is_some() {
+        crate::peek::back(s, tx);
     } else if s.trail.stops.len() > 1 {
         let left = s.trail.stops.pop();
         s.trail.moved = Some(Instant::now());
@@ -214,7 +217,7 @@ fn pull(s: &mut App, d: &mut Drag, tx: &mut Tx) {
     let far = d.dx.clamp(0.0, w);
     match d.phase {
         Phase::Down => {
-            if s.trail.stops.len() < 2 || s.web.is_some() || s.past.is_some() {
+            if s.trail.stops.len() < 2 || s.web.is_some() || s.past.is_some() || s.peek.is_some() {
                 return tx.live_only();
             }
             s.trail.pull = Some(0.0);
@@ -230,7 +233,7 @@ fn pull(s: &mut App, d: &mut Drag, tx: &mut Tx) {
                 return;
             }
             // Without a screen to pull, what lies over the note goes.
-            if was.is_some() || s.web.is_some() || s.past.is_some() {
+            if was.is_some() || s.web.is_some() || s.past.is_some() || s.peek.is_some() {
                 back(s, tx);
             }
         }
@@ -245,7 +248,7 @@ fn below(s: &App) -> Option<Stop> {
 
 /// The way back of an Android phone, which shows where it goes while the finger is still down.
 pub fn gesture(s: &mut App, e: BackGestureEvent, tx: &mut Tx) -> bool {
-    let over = s.menu.is_some() || s.find.is_some() || s.quick.here || s.over.is_some() || s.web.is_some() || s.past.is_some() || s.seek.is_some() || s.remarks.open.is_some();
+    let over = s.menu.is_some() || s.find.is_some() || s.quick.here || s.over.is_some() || s.web.is_some() || s.past.is_some() || s.seek.is_some() || s.remarks.open.is_some() || s.peek.is_some();
     match e {
         // Not taken, the phone leaves the app.
         BackGestureEvent::Started { .. } => return over || s.trail.stops.len() > 1,
@@ -281,7 +284,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
 
     let over = |root: El| root.children(past::view(s, t, win)).children(beside::view(s)).children(format::view(s, t)).children(crate::planned::view(s, t)).children(remarks::view(s, t, win))
         .children(popup::view(s, t)).children(crate::over::view(s, t, win)).children(find::view(s, t, win)).children(quick::view(s, t, win))
-        .children(agents::view::card(s, t, win)).children(popup::toast(s, t, win)).children(walk::next_view(s, t, win)).children(walk::letters_view(s, win)).children(crate::tray::view(s, t, win)).children(crate::drag::view(s, t, win));
+        .children(agents::view::card(s, t, win)).children(crate::safe::card(s, t, win)).children(popup::toast(s, t, win)).children(walk::next_view(s, t, win)).children(walk::letters_view(s, win)).children(crate::tray::view(s, t, win)).children(crate::drag::view(s, t, win));
     let root = el().key("root").w_full().h(win.1).fill(t.paper).on_edge_drag(SwipeEdge::Left, 24.0, pull);
     if s.web.is_some() {
         return over(root.child(web::view(s, t, win)));
@@ -312,12 +315,13 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
             .instant_entrances().transition(come).offset(x, 0.0).offset_motion(if s.trail.pull.is_some() { Spring::NONE } else { COMES })
             .children(what).hidden(i + 1 < top);
         let e = if on && i > 0 { e.shadow(0.0, 18.0, Color::BLACK.alpha(if t.dark { 0.5 } else { 0.1 })) } else { e };
-        if on { e } else { e.inert().a11y_hidden() }
+        if on && s.peek.is_none() { e } else { e.inert().a11y_hidden() }
     };
     // Search and New note stay where they are while lists come and go, and a note comes over them.
     let note = |i: &usize| matches!(stops[*i], Stop::Note(_));
     let root = root.children((0..=top).filter(|i| !note(i)).map(screen)).children((!crate::plug::stage::is_page(s) || matches!(stops[top], Stop::Note(_))).then(|| dock(t, win, room))).children((0..=top).filter(note).map(screen));
-    let root = if crate::plug::stage::is_page(s) { root.on_paste(|s: &mut App, text, tx| { crate::plug::stage::paste(s, text, tx); }) } else { root };
+    let root = if crate::plug::stage::is_page(s) { root.on_paste_content(|s: &mut App, c: &rune::ClipboardContent, tx: &mut Tx| crate::plug::stage::paste(s, c, tx)) } else { root };
+    let root = root.children(crate::peek::view(s, win));
     let root = match &s.link {
         Some(bar) => root.child(editor::link_bar(s, bar, t)),
         None => root,
@@ -354,14 +358,14 @@ fn home(s: &App, t: Theme) -> El {
     let name = s.shown_name().to_owned();
     let title_el = row().key("space").min_w(0.0).shrink().h(48.0).gap(6.0).items_center().child(text(name.clone()).font(theme::UI_BIG).color(t.ink).min_w(0.0).truncate());
     let title_el = title_el.child(icon(&icons::DOWN, 20.0).color(t.soft)).role("button").label(format!("Space: {name}")).focusable(true).focus_ring(2.0, 2.0, t.ink)
-        .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Spaces { at: At::Key("space".into()) }, tx));
+        .on_press(|s: &mut App, tx: &mut Tx| popup::open(s, Menu::Spaces { at: At::Key("space".into()), keys: false }, tx));
     let people = match s.within {
         Within::Only(Some(id)) if s.can_sync() => Some(tool("space-people", &icons::PEOPLE, "People", t).on_press(move |s: &mut App, tx: &mut Tx| share::open_people(s, id, tx))),
         _ => None,
     };
     let head = row().w_full().h(52.0).mt(6.0).items_center().child(row().grow(1.0).min_w(0.0).child(title_el))
         .child(row().mr(-11.0).children(people).children(news::bell(s, t)).child(tool("themes", &icons::PALETTE, "Themes", t).on_press(looks::open)));
-    let last: Vec<El> = s.notes.iter().filter(|h| h.trashed.is_none() && s.within.has(h.space)).take(3).map(|h| recent(s, t, h)).collect();
+    let last: Vec<El> = s.notes.iter().filter(|h| h.trashed.is_none() && s.shown().has(h.space)).take(3).map(|h| recent(s, t, h)).collect();
     let last = (!last.is_empty()).then(|| col().w_full().child(label(t, "Recent")).children(last));
     let st = account::state(s);
     let sync = row().key("sync-state").w_full().h(44.0).gap(12.0).items_center().role("button").label(st.words).focusable(true).focus_ring(2.0, -2.0, t.ink)
@@ -372,7 +376,7 @@ fn home(s: &App, t: Theme) -> El {
         .on_press(|s: &mut App, tx: &mut Tx| agents::open(s, agents::Tab::Who, tx))
         .child(icon(&icons::PLUG, 20.0).color(t.ink)).child(text("Agents").font(t.ui()).color(t.ink));
     let busy = agents::view::busy(s, t).map(|b| row().w_full().h(44.0).items_center().child(b));
-    let body = col().w_full().px(20.0).pb(end(s)).child(head).children(crate::picks::bar(s, t, false)).children(crate::bring::view::progress(s, t)).children(last).children(crate::count::notice(s, t)).child(label(t, "Library")).child(side::rows(s, t))
+    let body = col().w_full().px(20.0).pb(end(s)).child(head).children(crate::picks::bar(s, t, false)).children(crate::bring::view::progress(s, t)).children(last).children(crate::safe::notice(s, t).or_else(|| crate::count::notice(s, t))).child(label(t, "Library")).child(side::rows(s, t))
         .child(col().w_full().pt(20.0).children(busy).child(agents).child(sync).children(crate::tell::line(s, t)));
     col().key("home").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).always_bounce_y(true).child(body)
 }
@@ -551,7 +555,7 @@ pub fn sheet(s: &App, t: Theme, key: &'static str, body: El, close: fn(&mut App,
             _ => tx.live_only(),
         })
         .child(grip)
-        .child(col().key("sheet-scroll").w_full().shrink().min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false })
+        .child(col().key("sheet-scroll").w_full().shrink().min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge()
             .child(col().w(win.0).pb(12.0 + room.bottom).pl(6.0 + room.left).pr(6.0 + room.right).child(body.w_full())));
     let shade = Color::BLACK.alpha(if t.dark { 0.58 } else { 0.18 });
     el().key(format!("{key}-shade")).absolute(0.0, 0.0).w(win.0).h(win.1).fill(shade).child(body.modal_tx(true, close))

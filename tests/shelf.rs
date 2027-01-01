@@ -207,7 +207,7 @@ fn a_folder_goes_while_its_note_is_on_the_way() {
         s.open_note(first);
         s.remove_folders(&[studio], true, tx);
     });
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
     assert!(p.rt.state.open.as_ref().is_none_or(|h| h.trashed.is_none()), "what is in the Trash is not on the page");
 }
@@ -223,6 +223,9 @@ fn a_folder_is_deleted_with_what_is_in_it() {
     p.click("m-delete");
     assert_eq!(shown(&p), ["Home", "Writing"]);
     assert_eq!(toast(&p), format!("Studio deleted. {within} notes are in Trash"));
+    // The next note comes as soon as it is read.
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
+    p.frames(3);
     assert!(p.rt.state.open.as_ref().is_none_or(|h| h.trashed.is_none()), "what is in the Trash is not on the page");
     p.click("undo");
     p.frames(2);

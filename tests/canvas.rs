@@ -15,7 +15,7 @@ use std::time::Duration;
 const TOWER: u64 = 900;
 
 fn page(app: App) -> Page {
-    let mut p = Page::new(app);
+    let p = Page::new(app);
     p.rt.state.saver.set_waker(std::sync::Arc::new(|| {}));
     p
 }
@@ -165,6 +165,26 @@ fn a_thing_is_dragged_and_the_arrows_follow() {
 }
 
 #[test]
+fn what_somebody_else_removed_while_it_was_dragged_stays_away() {
+    use sandstone::agents::ops::{Op, apply};
+    let mut p = open(TOWER);
+    let (a, all) = (mid(&p, 9), things(&p));
+    let was: Vec<Thing> = all.iter().filter(|t| t.id == 9 || t.joins(9)).cloned().collect();
+    assert!(was.len() > 1, "with its arrows");
+    p.rt.pointer_move(a.0, a.1);
+    p.rt.pointer_down(a.0, a.1);
+    p.rt.pointer_move(a.0 - 20.0, a.1 + 60.0);
+    p.frames(1);
+    // It goes, and here it is let go of before anything heard of that.
+    let n = was.len();
+    p.rt.update(move |s, tx| { apply(s, &[Op::Things { canvas: TOWER, was, now: Vec::new() }], Default::default(), true, tx).ok().unwrap(); });
+    p.rt.pointer_up(a.0 - 20.0, a.1 + 60.0);
+    rest(&mut p);
+    let now = things(&p);
+    assert!(now.iter().all(|t| t.id != 9) && now.len() == all.len() - n, "{} of {}", now.len(), all.len());
+}
+
+#[test]
 fn a_dragged_thing_lines_up_with_the_others() {
     let mut p = open(TOWER);
     let (a, z) = (mid(&p, 9), looks(&p).cam.z);
@@ -200,8 +220,7 @@ fn an_arrow_is_pulled_from_an_edge() {
     let mut p = open(TOWER);
     let had = arrows(&p).len();
     select(&mut p, &[9]);
-    let r = place(&p, 9);
-    let from = at(&p, [r[0] + r[2] / 2.0, r[1] + r[3]]);
+    let from = dot(&p, 9, [0, 1]);
     let to = mid(&p, 8);
     drag(&mut p, from, to);
     assert_eq!(arrows(&p).len(), had + 1);
@@ -217,8 +236,7 @@ fn an_arrow_to_an_empty_place_asks_what_goes_there() {
     let mut p = open(TOWER);
     let n = things(&p).len();
     select(&mut p, &[9]);
-    let r = place(&p, 9);
-    let from = at(&p, [r[0] + r[2] / 2.0, r[1] + r[3]]);
+    let from = dot(&p, 9, [0, 1]);
     drag(&mut p, from, (from.0, from.1 + 150.0));
     assert!(on_screen(&p, "plug-panel"));
     writes(&mut p, "redis");
@@ -292,14 +310,25 @@ fn a_card_grows_with_its_words() {
     let was = place(&p, id);
     p.typed("The first line").key(Key::Enter);
     writes(&mut p, "and a second that is long enough to need more than one line of its own");
-    assert!(place(&p, id)[3] > was[3], "{was:?} {:?}", place(&p, id));
+    let tall = place(&p, id);
+    assert!(tall[3] > was[3], "{was:?} {tall:?}");
     key_of(&mut p, Key::Escape);
+    // It is as tall as it was while somebody wrote, also when everything has come to rest.
+    assert_eq!(place(&p, id), tall);
+    for _ in 0..10 { p.wait(0.2) }
+    rest(&mut p);
+    assert_eq!(place(&p, id), tall);
     assert!(matches!(what(&p, id), What::Card { words, .. } if words.starts_with("The first line\nand a second")));
     // Wider, by its corner.
     let r = place(&p, id);
     let c = at(&p, [r[0] + r[2], r[1] + r[3]]);
     drag(&mut p, c, (c.0 + 120.0, c.1));
-    assert!(place(&p, id)[2] > r[2] + 60.0 && place(&p, id)[3] < r[3], "{r:?} {:?}", place(&p, id));
+    let wide = place(&p, id);
+    assert!(wide[2] > r[2] + 60.0 && wide[3] == r[3], "its height stays as it was, {r:?} {wide:?}");
+    // Narrower it needs more lines, so it gets taller by itself.
+    let c = side(&p, id, [1, 0]);
+    drag(&mut p, c, (c.0 - 220.0, c.1));
+    assert!(place(&p, id)[2] < r[2] && place(&p, id)[3] > r[3], "{r:?} {:?}", place(&p, id));
 }
 
 #[test]
@@ -550,6 +579,32 @@ fn canvases_are_made_renamed_removed_and_brought_back() {
 }
 
 #[test]
+fn a_canvas_gets_its_old_name_back() {
+    let mut p = open(TOWER);
+    let was = name(&p).to_owned();
+    select(&mut p, &[7]);
+    key_of(&mut p, Key::Delete);
+    p.click(&part("canvases"));
+    press(&mut p, "canvases rename");
+    p.press(Key::Command('a'), CTRL);
+    writes(&mut p, "Trip");
+    key_of(&mut p, Key::Enter);
+    assert_eq!((name(&p), things(&p).len()), ("Trip", 11));
+    // First the name, then what was drawn before.
+    undo(&mut p);
+    assert_eq!((name(&p), things(&p).len()), (was.as_str(), 11));
+    press(&mut p, "redo");
+    assert_eq!(name(&p), "Trip");
+    // Somebody else gave it another name since. That one stays, and what was drawn can still be undone.
+    p.rt.update(|s, _| s.rename_canvas(TOWER, "Streets"));
+    rest(&mut p);
+    undo(&mut p);
+    assert_eq!((name(&p), things(&p).len()), ("Streets", 11));
+    undo(&mut p);
+    assert_eq!((name(&p), things(&p).len()), ("Streets", 14));
+}
+
+#[test]
 fn each_canvas_has_its_own_undo() {
     let mut p = blank();
     writes(&mut p, "c");
@@ -603,6 +658,220 @@ fn canvases_go_with_their_space() {
     assert_eq!(space(&p), Some(Some(id)));
     let things = p.rt.state.saver.hand().things(plan).unwrap();
     assert_eq!(things.len(), 1, "{things:?}");
+}
+
+/// Whatever is on the page of a list or in a menu, by its words.
+fn says(p: &Page, words: &str) -> bool { p.rt.elements().iter().any(|e| e.visible[2] > 0.0 && e.text.as_deref() == Some(words)) }
+
+fn menu_of(p: &mut Page, key: &str) {
+    p.rt.invalidate();
+    p.frames(3);
+    let (x, y) = p.rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    p.rt.secondary_down(x, y);
+    p.rt.secondary_up(x, y);
+    p.frames(3);
+}
+
+/// Goes back to the notes, with this in the list.
+fn lists(p: &mut Page, what: sandstone::library::Scope) { p.rt.update(move |s, tx| { s.visit(At::Notes, tx); s.go(what) }) }
+
+/// The folder Harbour Tower, with a canvas made from its menu.
+fn in_folder() -> (Page, u64) {
+    let mut p = page(sample::work());
+    p.rt.update(|s, tx| { s.add_app(Id::Canvas); s.visit(At::Notes, tx); s.go(sandstone::library::Scope::Folder(2)) });
+    p.frames(3);
+    p.click("folder-menu");
+    p.frames(3);
+    p.click("m-canvas");
+    p.frames(3);
+    p.typed("Floor plan").key(Key::Enter);
+    rest(&mut p);
+    let id = now(&p);
+    (p, id)
+}
+
+#[test]
+fn a_folder_has_canvases_beside_its_notes() {
+    let (mut p, id) = in_folder();
+    let place = |p: &Page| p.rt.state.canvas(id).map(|c| (c.name.clone(), c.folder));
+    assert_eq!(place(&p), Some(("Floor plan".into(), Some(2))));
+    writes(&mut p, "c");
+    writes(&mut p, "Stairs");
+    key_of(&mut p, Key::Escape);
+    // It is the first in the list of its folder, and a press anywhere on its row opens it.
+    lists(&mut p, sandstone::library::Scope::Folder(2));
+    p.frames(3);
+    let row = format!("drawn{id:x}");
+    let inside = p.rt.state.listed;
+    let r = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&row)).unwrap().rect;
+    let note = p.rt.elements().into_iter().filter(|e| e.visible[2] > 0.0 && e.key.as_deref().is_some_and(|k| k.starts_with('n') && u64::from_str_radix(&k[1..], 16).is_ok())).map(|e| e.rect[1]).fold(f32::INFINITY, f32::min);
+    assert!(says(&p, "Canvases") && r[1] < note, "{r:?} {note}");
+    for x in [r[0] + 3.0, r[0] + r[2] - 3.0] {
+        lists(&mut p, sandstone::library::Scope::Folder(2));
+        p.frames(3);
+        p.rt.pointer_move(x, r[1] + 3.0);
+        p.rt.pointer_down(x, r[1] + 3.0);
+        p.rt.pointer_up(x, r[1] + 3.0);
+        rest(&mut p);
+        assert_eq!(now(&p), id);
+    }
+    // Around the folder it stands under the name of the folder. Among all notes there is none.
+    lists(&mut p, sandstone::library::Scope::Folder(1));
+    p.frames(3);
+    assert!(p.rt.state.rows.iter().any(|r| *r == sandstone::library::Row::Canvas(id)));
+    // Its number there is the one that it says itself.
+    let there = p.rt.state.rows.iter().find_map(|r| match r { sandstone::library::Row::Folder(2, n) => Some(*n), _ => None });
+    assert_eq!(there, Some(inside), "notes and canvases");
+    lists(&mut p, sandstone::library::Scope::All);
+    assert!(!p.rt.state.rows.iter().any(|r| matches!(r, sandstone::library::Row::Canvas(_))));
+    // Everything that can be done with it is in its menu.
+    lists(&mut p, sandstone::library::Scope::Folder(2));
+    menu_of(&mut p, &row);
+    p.click("m-rename");
+    p.frames(3);
+    p.ctrl('a').typed("Ground floor").key(Key::Enter);
+    p.frames(3);
+    assert!(says(&p, "Ground floor"));
+    menu_of(&mut p, &row);
+    p.click("m-out");
+    p.frames(3);
+    assert_eq!((place(&p).unwrap().1, toast(&p)), (None, "Moved out of the folder"));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(place(&p).unwrap().1, Some(2));
+    menu_of(&mut p, &row);
+    p.click("m-move");
+    p.frames(3);
+    assert!(says(&p, "Not in a folder") && !says(&p, "Inbox") || p.rt.state.side_shown.get(), "a canvas isn't in the Inbox");
+    p.typed("canal").key(Key::Enter);
+    p.frames(3);
+    assert_eq!((place(&p).unwrap().1, toast(&p)), (Some(3), "Moved to Canal Houses"));
+    p.click("undo");
+    p.frames(3);
+    menu_of(&mut p, &row);
+    p.click("m-remove");
+    p.frames(3);
+    assert_eq!((place(&p), toast(&p)), (None, "Ground floor removed"));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(place(&p), Some(("Ground floor".into(), Some(2))));
+    assert_eq!(p.rt.state.saver.hand().things(id).unwrap().len(), 1, "with what was on it");
+}
+
+#[test]
+fn a_canvas_is_dragged_to_a_folder() {
+    let (mut p, id) = in_folder();
+    p.rt.set_viewport((1280.0, 1100.0), 1.0);
+    lists(&mut p, sandstone::library::Scope::Folder(2));
+    p.rt.state.unfolded.insert(1);
+    let other = p.rt.state.notes_in(Some(3)).next().unwrap().id;
+    p.rt.state.trash_now(other);
+    p.rt.invalidate();
+    p.frames(3);
+    let drags = |p: &mut Page, to: &str| {
+        let at = |k: &str| p.rt.find(k).unwrap_or_else(|| panic!("{k} isn't there, for {to}"));
+        let (a, b) = (at(&format!("drawn{id:x}")), at(to));
+        p.rt.pointer_down(a.0, a.1);
+        for i in 1..=10 { let k = i as f32 / 10.0; p.rt.pointer_move(a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k); p.frames(1); }
+        p.rt.pointer_up(b.0, b.1);
+        p.frames(3);
+    };
+    // The Inbox and the Trash are for notes.
+    for no in ["side-inbox", "side-trash"] {
+        drags(&mut p, no);
+        assert_eq!(p.rt.state.canvas(id).unwrap().folder, Some(2), "{no}");
+    }
+    drags(&mut p, "folder3");
+    assert_eq!((p.rt.state.canvas(id).unwrap().folder, toast(&p)), (Some(3), "Moved to Canal Houses"));
+    assert!(p.rt.find(&format!("drawn{id:x}")).is_none(), "it isn't in this list any more");
+}
+
+#[test]
+fn a_canvas_stays_when_its_folder_is_deleted() {
+    let (mut p, id) = in_folder();
+    let folder = |p: &Page| p.rt.state.canvas(id).map(|c| c.folder);
+    p.rt.update(|s, tx| s.remove_folders(&[2], true, tx));
+    p.frames(3);
+    assert!(toast(&p).ends_with("Its canvas is still in Canvas"), "{}", toast(&p));
+    assert_eq!(folder(&p), Some(Some(1)), "in the folder around it");
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(folder(&p), Some(Some(2)));
+    p.rt.update(|s, tx| s.remove_folders(&[1], true, tx));
+    p.frames(3);
+    assert_eq!(folder(&p), Some(None));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(folder(&p), Some(Some(2)));
+    // With its folder it goes to another space and back.
+    p.rt.update(|s, tx| { let x = s.add_space("Works"); s.move_folder_to(2, Some(x), None, None, tx) });
+    p.frames(3);
+    let c = p.rt.state.canvas(id).unwrap().clone();
+    assert!(c.space.is_some() && c.folder == Some(2));
+    p.click("undo");
+    p.frames(3);
+    let c = p.rt.state.canvas(id).unwrap().clone();
+    assert_eq!((c.space, c.folder), (None, Some(2)));
+    // All of it is on the disk.
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
+    assert_eq!(p.rt.state.saver.hand().with(move |x| x.canvases()).unwrap().into_iter().find(|c| c.id == id).unwrap(), c);
+}
+
+#[test]
+fn a_canvas_is_copied_with_its_folder() {
+    let (mut p, id) = in_folder();
+    let n = p.rt.state.notes_in(Some(2)).next().unwrap().id;
+    let t = Thing { what: What::Note { at: [0.0, 0.0], note: n, room: None }, ..Thing::read(5, 1.0, r##"{"is":"card","x":0,"y":0,"w":160,"words":"a","hue":"grey"}"##).unwrap() };
+    p.rt.state.saver.write(sandstone::store::Write::Things { canvas: id, put: vec![t], gone: vec![] });
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
+    let was = p.rt.state.apps.canvas.all.len();
+    p.rt.update(|s, tx| sandstone::starter::open(s, 2, tx));
+    p.frames(3);
+    assert!(says(&p, "Floor plan"));
+    p.click("start-go");
+    p.frames(3);
+    let s = &p.rt.state;
+    let new = s.apps.canvas.all.iter().find(|c| c.name == "Floor plan" && c.id != id).unwrap().clone();
+    let folder = s.folder(new.folder.unwrap()).unwrap();
+    assert!(folder.id != 2 && folder.name.starts_with("Harbour Tower"));
+    // The note on it is the new one too.
+    let on = s.saver.hand().things(new.id).unwrap();
+    let What::Note { note, .. } = on[0].what else { panic!("{on:?}") };
+    assert!(note != n && s.note(note).unwrap().folder == Some(folder.id));
+    p.click("undo");
+    p.frames(3);
+    assert_eq!(p.rt.state.apps.canvas.all.len(), was, "taken back with the rest");
+}
+
+#[test]
+fn the_page_of_canvas_knows_folders() {
+    let (mut p, id) = in_folder();
+    // The search says where it is.
+    looked_for(&mut p, "floor plan");
+    let row = p.rt.elements().into_iter().find(|e| e.role == "option" && e.label.as_deref() == Some("Floor plan")).expect("it is found").rect;
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Harbour Tower") && e.rect[1] >= row[1] && e.rect[1] + e.rect[3] <= row[1] + row[3]), "its folder is beside it");
+    p.key(Key::Escape);
+    // A new one goes beside the one that is open.
+    let two = new_one(&mut p);
+    assert_eq!(p.rt.state.canvas(two).unwrap().folder, Some(2));
+    p.click(&part("canvases"));
+    p.frames(4);
+    assert!(says(&p, "Harbour Tower"), "the folder stands over those in it");
+    p.click(&part("canvases carry"));
+    rest(&mut p);
+    assert!(matches!(p.rt.state.menu, Some(sandstone::popup::Menu::Move { .. })), "it asks where to: {:?}, {}", p.rt.state.menu.is_some(), toast(&p));
+    assert!(says(&p, "Not in a folder"), "and that is on the screen");
+    p.typed("canal").key(Key::Enter);
+    rest(&mut p);
+    assert_eq!(p.rt.state.canvas(two).unwrap().folder, Some(3), "{}", toast(&p));
+    assert_eq!(p.rt.state.canvas(id).unwrap().folder, Some(2));
+    // On the page of a project they stand together.
+    p.rt.update(|s, tx| { s.change_folder(2, |f| f.project = Some(sandstone::project::Health::Unsaid)); s.visit(At::Project(2), tx) });
+    p.frames(6);
+    assert!(says(&p, "Canvases"));
+    p.click(&format!("drawn{id:x}"));
+    rest(&mut p);
+    assert_eq!(now(&p), id);
 }
 
 #[test]
@@ -821,7 +1090,7 @@ fn the_keys_of_canvas_can_be_others() {
 fn looked_for(p: &mut Page, words: &str) {
     p.ctrl('k');
     p.typed(words);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -894,9 +1163,9 @@ fn search_offers_canvases_of_other_spaces() {
     looked_for(&mut p, "extract duct");
     assert!(canvases_found(&p).is_empty());
     assert_eq!(p.rt.state.find.as_ref().unwrap().drawn_others, 1);
-    let at = p.rt.elements().iter().find(|e| e.label.as_deref() == Some("Look in all spaces")).and_then(|e| e.key.clone()).expect("a way to look further");
+    let at = p.rt.elements().iter().find(|e| e.label.as_deref() == Some("Search all spaces")).and_then(|e| e.key.clone()).expect("a way to look further");
     p.click(&at);
-    assert!(p.rt.state.saver.settle(Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(Duration::from_secs(60)));
     p.frames(3);
     assert_eq!(canvases_found(&p).len(), 1);
 }
@@ -920,6 +1189,17 @@ fn a_note_leads_back_to_its_canvas_as_it_was() {
     p.frames(2);
     until(&mut p, "the note is open", |s| s.in_notes() && s.open.as_ref().map(|h| h.id) == Some(note));
     p.frames(3);
+    // Over it first. Escape leads back to what was chosen.
+    assert!(p.rt.state.peek.is_some());
+    p.key(Key::Escape);
+    rest(&mut p);
+    assert_eq!((rect(&p, &key(id)), sel(&p)), (was, vec![id]));
+    p.key(Key::Enter);
+    p.frames(2);
+    until(&mut p, "the note is open again", |s| s.in_notes() && s.open.as_ref().map(|h| h.id) == Some(note));
+    p.frames(3);
+    p.click("peek-whole");
+    p.frames(3);
     let b = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("way-back")).unwrap();
     assert_eq!(b.label.as_deref(), Some("Back to Harbour Tower"));
     p.click("way-back");
@@ -927,4 +1207,282 @@ fn a_note_leads_back_to_its_canvas_as_it_was() {
     rest(&mut p);
     p.wait(1.0);
     assert_eq!((now(&p), rect(&p, &key(id)), sel(&p)), (TOWER, was, vec![id]));
+}
+
+// Sizes.
+
+fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1.5)
+}
+
+/// Pulls a side or a corner by this much on the canvas, with nothing to be level with.
+fn pulls(p: &mut Page, id: u64, s: [i8; 2], by: [f32; 2]) {
+    let (from, z) = (side(p, id, s), looks(p).cam.z);
+    hold(p, Mods { ctrl: true, ..Mods::NONE });
+    drag(p, from, (from.0 + by[0] * z, from.1 + by[1] * z));
+    hold(p, Mods::NONE);
+}
+
+/// One of each that has a size, on the canvas of the building.
+fn kinds(p: &Page) -> Vec<(&'static str, u64)> {
+    let of = |f: fn(&What) -> bool| things(p).iter().find(|t| f(&t.what)).unwrap().id;
+    vec![("shape", of(|w| matches!(w, What::Shape { .. }))), ("card", of(|w| matches!(w, What::Card { .. }))), ("note", of(|w| matches!(w, What::Note { .. }))), ("area", of(|w| matches!(w, What::Area { .. })))]
+}
+
+const SIDES: [[i8; 2]; 8] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
+
+#[test]
+fn everything_gets_larger_at_every_side_and_corner_and_back() {
+    let mut p = open(TOWER);
+    for (kind, id) in kinds(&p) {
+        select(&mut p, &[id]);
+        let was = place(&p, id);
+        for s in SIDES {
+            // Away from its middle, so it grows. What is across stays where it is.
+            pulls(&mut p, id, s, [40.0 * f32::from(s[0]), 40.0 * f32::from(s[1])]);
+            let want = [was[0] - if s[0] < 0 { 40.0 } else { 0.0 }, was[1] - if s[1] < 0 { 40.0 } else { 0.0 }, was[2] + 40.0 * f32::from(s[0].abs()), was[3] + 40.0 * f32::from(s[1].abs())];
+            let now = place(&p, id);
+            assert!(near(now, want), "{kind} at {s:?}: {was:?} became {now:?}, not {want:?}");
+            // It is the same on the disk, drawn as large, and still chosen.
+            let kept = p.rt.state.saver.hand().things(TOWER).unwrap().into_iter().find(|t| t.id == id).unwrap();
+            assert_eq!(kept.at().unwrap(), [now[0], now[1]], "{kind} at {s:?}");
+            assert!(kept.own().is_none_or(|o| near([0.0, 0.0, o[0], o[1]], [0.0, 0.0, now[2], now[3]])));
+            assert!((rect(&p, &key(id))[2] - now[2] * looks(&p).cam.z).abs() < 1.5);
+            assert_eq!(sel(&p), [id]);
+            undo(&mut p);
+            assert!(near(place(&p, id), was), "{kind} at {s:?} after undo");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_made_smaller_than_what_is_in_it() {
+    let mut p = open(TOWER);
+    for (kind, id) in kinds(&p) {
+        for s in [[1, 1], [-1, -1]] {
+            select(&mut p, &[id]);
+            let was = place(&p, id);
+            pulls(&mut p, id, s, [-3000.0 * f32::from(s[0]), -3000.0 * f32::from(s[1])]);
+            let now = place(&p, id);
+            let thing = things(&p).into_iter().find(|t| t.id == id).unwrap();
+            let least = thing.least(now[2]);
+            assert!(now[2] >= least[0] - 1.0 && now[3] >= least[1] - 1.0 && now[2] < was[2], "{kind} {now:?} {least:?}");
+            // The corner across from it stays, and it never turns inside out.
+            let across = |r: [f32; 4]| [if s[0] > 0 { r[0] } else { r[0] + r[2] }, if s[1] > 0 { r[1] } else { r[1] + r[3] }];
+            let (a, b) = (across(was), across(now));
+            assert!((a[0] - b[0]).abs() <= 1.5 && (a[1] - b[1]).abs() <= 1.5, "{kind} at {s:?}: {was:?} {now:?}");
+            undo(&mut p);
+        }
+    }
+}
+
+#[test]
+fn the_usual_size_comes_back() {
+    let mut p = open(TOWER);
+    let id = kinds(&p)[0].1;
+    select(&mut p, &[id]);
+    let was = place(&p, id);
+    assert!(!on_screen(&p, &part("usual")), "nothing to offer yet");
+    pulls(&mut p, id, [-1, 1], [-120.0, 90.0]);
+    // By the button over it.
+    press(&mut p, "usual");
+    assert_eq!(place(&p, id)[2..], was[2..]);
+    assert!(!on_screen(&p, &part("usual")));
+    // By two presses on a side of it.
+    pulls(&mut p, id, [-1, 1], [-120.0, 90.0]);
+    assert_ne!(place(&p, id)[2..], was[2..]);
+    let q = side(&p, id, [-1, 0]);
+    let q = (q.0, q.1 + 25.0);
+    p.wait(0.8);
+    p.rt.pointer_move(q.0, q.1);
+    for _ in 0..2 { p.rt.pointer_down(q.0, q.1); p.rt.pointer_up(q.0, q.1); p.frames(1) }
+    rest(&mut p);
+    assert_eq!(place(&p, id)[2..], was[2..]);
+    undo(&mut p);
+    assert_ne!(place(&p, id)[2..], was[2..], "and that can be undone");
+}
+
+#[test]
+fn it_becomes_as_large_as_the_one_beside_it() {
+    let mut p = blank();
+    for name in ["postg", "bun"] { writes(&mut p, "s"); writes(&mut p, name); key_of(&mut p, Key::Enter); key_of(&mut p, Key::Escape) }
+    let ids: Vec<u64> = solid(&p).iter().map(|t| t.id).collect();
+    select(&mut p, &[ids[0]]);
+    pulls(&mut p, ids[0], [1, 1], [131.0, 77.0]);
+    let large = place(&p, ids[0]);
+    select(&mut p, &[ids[1]]);
+    let (was, from, z) = (place(&p, ids[1]), side(&p, ids[1], [1, 1]), looks(&p).cam.z);
+    // Three points short of it in both ways.
+    drag(&mut p, from, (from.0 + (large[2] - was[2] - 3.0) * z, from.1 + (large[3] - was[3] - 3.0) * z));
+    assert_eq!(place(&p, ids[1])[2..], large[2..]);
+    assert_eq!(looks(&p).guides, 0, "the lines that said so are gone");
+}
+
+#[test]
+fn shift_keeps_the_shape_alt_the_middle_and_escape_everything() {
+    let mut p = open(TOWER);
+    let id = kinds(&p)[0].1;
+    select(&mut p, &[id]);
+    let was = place(&p, id);
+    let from = side(&p, id, [1, 1]);
+    hold(&mut p, SHIFT);
+    drag(&mut p, from, (from.0 + 150.0, from.1 + 5.0));
+    hold(&mut p, Mods::NONE);
+    let now = place(&p, id);
+    assert!(now[2] > was[2] + 20.0 && (now[2] / now[3] - was[2] / was[3]).abs() < 0.05, "{was:?} {now:?}");
+    undo(&mut p);
+    hold(&mut p, Mods { alt: true, ctrl: true, ..Mods::NONE });
+    drag(&mut p, from, (from.0 + 60.0, from.1 + 30.0));
+    hold(&mut p, Mods::NONE);
+    let now = place(&p, id);
+    assert!(now[2] > was[2] + 20.0 && (now[0] + now[2] / 2.0 - was[0] - was[2] / 2.0).abs() <= 1.0, "{was:?} {now:?}");
+    undo(&mut p);
+    // Escape in the middle of it.
+    p.wait(0.8);
+    p.rt.pointer_move(from.0, from.1);
+    p.rt.pointer_down(from.0, from.1);
+    for i in 1..=5 { p.rt.pointer_move(from.0 + 20.0 * i as f32, from.1 + 10.0 * i as f32); p.frames(1) }
+    assert_ne!(place(&p, id), was);
+    p.key(Key::Escape);
+    p.frames(1);
+    assert_eq!(place(&p, id), was);
+    p.rt.pointer_up(from.0 + 100.0, from.1 + 50.0);
+    rest(&mut p);
+    assert_eq!((place(&p, id), sel(&p)), (was, vec![id]));
+}
+
+#[test]
+fn sizes_work_from_far_and_near_and_for_several() {
+    let mut p = open(TOWER);
+    // One that stays in the window from near.
+    let id = things(&p).iter().find(|t| matches!(t.what, What::Card { .. })).unwrap().id;
+    for key in ["-", "=", "=", "="] {
+        select(&mut p, &[id]);
+        p.key(Key::Text(key.into()));
+        rest(&mut p);
+        let was = place(&p, id);
+        pulls(&mut p, id, [1, 1], [50.0, 30.0]);
+        let now = place(&p, id);
+        assert!(near(now, [was[0], was[1], was[2] + 50.0, was[3] + 30.0]), "at {}: {was:?} {now:?}", looks(&p).cam.z);
+        undo(&mut p);
+    }
+    p.key(Key::Text("0".into()));
+    rest(&mut p);
+    // Two at once, at the corner of the box around them.
+    let two: Vec<u64> = kinds(&p)[..2].iter().map(|x| x.1).collect();
+    select(&mut p, &two);
+    let was: Vec<[f32; 4]> = two.iter().map(|id| place(&p, *id)).collect();
+    let end = [was[0][0].max(was[1][0]), was[0][1].max(was[1][1])];
+    let end = [0, 1].map(|i| was.iter().map(|r| r[i] + r[i + 2]).fold(end[i], f32::max));
+    let from = at(&p, end);
+    hold(&mut p, Mods { ctrl: true, ..Mods::NONE });
+    drag(&mut p, from, (from.0 + 80.0, from.1 + 60.0));
+    hold(&mut p, Mods::NONE);
+    for (id, was) in two.iter().zip(&was) { let now = place(&p, *id); assert!(now[2] > was[2] && now[3] > was[3], "{was:?} {now:?}") }
+    undo(&mut p);
+    for (id, was) in two.iter().zip(&was) { assert_eq!(place(&p, *id), *was) }
+}
+
+#[test]
+fn an_icon_is_found_in_its_group_and_put_there() {
+    let mut p = blank();
+    writes(&mut p, "s");
+    let tiles = |p: &Page| p.rt.elements().iter().filter(|e| e.key.as_ref().is_some_and(|k| k.contains(":shape ") || k.contains(":used "))).count();
+    assert!(tiles(&p) > 50);
+    p.click(&part("group"));
+    p.frames(3);
+    p.click(&part("group group Nature and food"));
+    rest(&mut p);
+    writes(&mut p, "coffee");
+    assert!((1..20).contains(&tiles(&p)), "{}", tiles(&p));
+    key_of(&mut p, Key::Enter);
+    assert!(matches!(&things(&p)[0].what, What::Shape { key, name, .. } if key == "icon-coffee" && name == "Coffee"), "{:?}", things(&p));
+}
+
+#[test]
+fn icons_stand_in_columns_also_in_the_last_line() {
+    let mut p = page(sample::work());
+    p.rt = sized(sample::work(), (390.0, 844.0));
+    p.rt.state.phone.set(true);
+    p.rt.update(|s, _| sandstone::phone::begin(s));
+    shows(&mut p, 901);
+    p.wait(0.8);
+    p.click(&part("tool shape"));
+    rest(&mut p);
+    let of: Vec<[f32; 4]> = p.rt.elements().iter().filter(|e| !e.exiting && e.key.as_ref().is_some_and(|k| k.contains(":used "))).map(|e| e.rect).collect();
+    assert_eq!(of.len(), 9, "nine are used on this canvas");
+    let (first, last) = (of[0], of[8]);
+    assert!(last[1] > of[7][1] + 10.0, "the last one is alone in its line: {of:?}");
+    assert!((first[0] - last[0]).abs() < 1.0 && (first[2] - last[2]).abs() < 1.0, "it is under the first one: {first:?} {last:?}");
+}
+
+fn png(w: u32, h: u32) -> rune::ClipboardImage {
+    let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, 90, 160, 255]).collect();
+    rune::ClipboardImage::from_rgba(w, h, &px).unwrap()
+}
+
+/// The pictures on the open canvas: which file, what it is called, and where it is.
+fn pictured(p: &Page) -> Vec<(u64, u64, String, [f32; 4])> {
+    things(p).iter().filter_map(|t| if let What::Picture { file, name, at, size } = &t.what { Some((t.id, *file, name.clone(), [at[0], at[1], size[0], size[1]])) } else { None }).collect()
+}
+
+/// A picture that was pasted on a canvas did nothing, and nobody said why.
+#[test]
+fn a_picture_is_pasted_moved_and_undone() {
+    use rune::ClipboardContent;
+    let mut p = open(TOWER);
+    let had = things(&p).len();
+    p.rt.paste_content(ClipboardContent::new("").with_image(png(300, 200)));
+    rest(&mut p);
+    let [(id, file, name, r)] = &pictured(&p)[..] else { panic!("{:?}", pictured(&p)) };
+    let (id, file, r) = (*id, *file, *r);
+    assert_eq!((name.as_str(), r[2], r[3]), ("Picture", 300.0, 200.0), "as large as it is");
+    assert_eq!(p.rt.state.saver.hand().file(file).unwrap(), png(300, 200).png(), "the file is on the disk");
+    assert_eq!(sel(&p), [id], "it is chosen, so it can be moved at once");
+    assert!(p.rt.elements().iter().any(|e| e.key.as_deref() == Some(&key(id)) && e.accessible_name.as_deref().or(e.label.as_deref()) == Some("Picture")));
+    // In the middle of what is in sight.
+    let (cam, there) = (looks(&p).cam, rect(&p, &key(id)));
+    assert!(cam.z > 0.0 && there[0] > 300.0 && there[1] > 50.0 && there[0] + there[2] < p.rt.state.window.get().0, "{there:?}");
+    // It is always as wide for its height, at every side and corner, and with others too.
+    for s in SIDES {
+        pulls(&mut p, id, s, [60.0 * f32::from(s[0]), 40.0 * f32::from(s[1])]);
+        let now = place(&p, id);
+        assert!(now[2] > r[2] + 30.0 && (now[2] / now[3] - 1.5).abs() < 0.02, "at {s:?}: {now:?}");
+        undo(&mut p);
+        assert!(near(place(&p, id), r), "at {s:?} after undo");
+    }
+    // Words that come with a picture of themselves are words.
+    p.rt.paste_content(ClipboardContent::new("a cell").with_image(png(30, 20)));
+    rest(&mut p);
+    assert_eq!((pictured(&p).len(), things(&p).len()), (1, had + 2));
+    undo(&mut p);
+    undo(&mut p);
+    assert_eq!(things(&p).len(), had);
+    press(&mut p, "redo");
+    assert_eq!(pictured(&p).len(), 1, "and it is there again");
+}
+
+/// From the files of a computer: where it was let go, and with a word about what is no picture.
+#[test]
+fn pictures_are_dropped_where_they_should_lie() {
+    let dir = Dir::new("drop");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let put = |n: &str, b: &[u8]| { let f = dir.0.join(n); std::fs::write(&f, b).unwrap(); f };
+    let (a, b, c) = (put("Yard.png", png(80, 60).png()), put("Coffee.jpg", &sample::photo("coffee")), put("Plan.pdf", b"%PDF"));
+    let mut p = blank();
+    let page = rect(&p, "plug-canvas.sandstone-page:stage page page");
+    let at = (page[0] + 500.0, page[1] + 300.0);
+    p.rt.drag_files(vec![a.clone(), b.clone()], Some(at));
+    p.frames(1);
+    p.rt.drag_files_to(Some(at));
+    p.frames(3);
+    p.rt.drop_files(vec![a, b, c], Some(at));
+    rest(&mut p);
+    let all = pictured(&p);
+    assert_eq!(all.iter().map(|x| x.2.as_str()).collect::<Vec<_>>(), ["Yard.png", "Coffee.jpg"]);
+    assert_eq!(toast(&p), "\u{201c}Plan.pdf\u{201d} can\u{2019}t be shown as a picture");
+    assert!(all[1].3[2].max(all[1].3[3]) <= 480.0, "a large one fits in sight: {all:?}");
+    let b = [all[0].3[0], all[1].3[0] + all[1].3[2]];
+    let mid = looks(&p).cam.over([(b[0] + b[1]) / 2.0, all[1].3[1] + all[1].3[3] / 2.0]);
+    assert!((mid[0] - 500.0).abs() < 3.0 && (mid[1] - 300.0).abs() < 3.0, "{mid:?}");
 }

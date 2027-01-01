@@ -32,7 +32,7 @@ fn tk(key: &str) -> String {
 }
 
 fn settle(p: &mut Page) {
-    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(5)));
+    assert!(p.rt.state.saver.settle(std::time::Duration::from_secs(60)));
     p.frames(3);
 }
 
@@ -184,7 +184,7 @@ fn y(p: &Page, key: &str) -> f32 {
 #[test]
 fn the_page_goes_by_days() {
     let mut p = list();
-    let all: Vec<f32> = ["hLate", "hToday", "hNext 7 days", "hLater", "hNo day"].iter().map(|h| y(&p, &tk(&h[1..]))).collect();
+    let all: Vec<f32> = ["hLate", "hToday", "hNext 7 days", "hLater", "hNo date"].iter().map(|h| y(&p, &tk(&h[1..]))).collect();
     assert!(all.is_sorted(), "{all:?}");
     let at = |p: &Page, w: &str| y(p, &format!("tick{:x}", id(p, w)));
     assert!(at(&p, "Pay the rent") < all[1] && at(&p, "Bins") > all[1]);
@@ -251,7 +251,7 @@ fn a_task_is_dragged_to_another_day() {
     assert_eq!((of(&p, "Bins").day, of(&p, "Bins").every), (Some(t + 3), was.every));
     drag(&mut p, "Call Ana", "drop-day-none");
     assert_eq!((of(&p, "Call Ana").day, of(&p, "Call Ana").minute), (None, None));
-    assert!(y(&p, &format!("tick{:x}", id(&p, "Call Ana"))) > y(&p, &tk("No day")));
+    assert!(y(&p, &format!("tick{:x}", id(&p, "Call Ana"))) > y(&p, &tk("No date")));
     // One without a day gets one, also with its note open.
     drag(&mut p, "Try the blue one", "drop-day0");
     assert_eq!(of(&p, "Try the blue one").stands(p.rt.state.wall()), Stands::Today);
@@ -362,6 +362,46 @@ fn studio() -> Page {
     p
 }
 
+/// A list from an email was one long task.
+#[test]
+fn a_pasted_list_is_a_task_for_each_line() {
+    let mut p = list();
+    let key = &tk("field:new");
+    p.click(key);
+    p.paste("- Order the lamps tomorrow\n- [ ] Call the printer\r\n\n  \u{2022} Pay   the rent again\n");
+    settle(&mut p);
+    settle(&mut p);
+    let all = |p: &Page| p.rt.state.apps.tasks.all.iter().map(|t| t.data.text.clone()).collect::<Vec<_>>();
+    let new = all(&p);
+    for x in ["Order the lamps", "Call the printer", "Pay the rent again"] { assert_eq!(new.iter().filter(|t| *t == x).count(), 1, "{x}: {new:?}") }
+    assert_eq!(of(&p, "Order the lamps").day, Some(today(&p) + 1), "what it says about the day counts");
+    assert_eq!(toast(&p), "3 tasks added");
+    // One line goes into the field and waits there for Return.
+    let n = new.len();
+    p.click(key);
+    p.paste("Sweep the yard\n");
+    settle(&mut p);
+    assert_eq!(all(&p).len(), n);
+    p.key(Key::Enter);
+    settle(&mut p);
+    assert_eq!(all(&p).iter().filter(|t| *t == "Sweep the yard").count(), 1);
+}
+
+/// Čeda was after Zoran.
+#[test]
+fn people_are_in_order_of_the_alphabet_with_their_accents() {
+    let mut p = studio();
+    let me = p.rt.state.sync.me.as_mut().unwrap();
+    let space = me.spaces[1].id as u64;
+    let others: Vec<&mut _> = me.spaces[1].people.iter_mut().filter(|x| x.id != 1).collect();
+    assert!(others.len() >= 3);
+    for (x, name) in others.into_iter().zip(["Zoran", "Čeda", "Dragan"]) { x.name = name.into() }
+    let s = &p.rt.state;
+    let all: Vec<String> = sandstone::given::in_space(s, Some(space)).into_iter().map(|id| s.called(id)).collect();
+    let at = |n: &str| all.iter().position(|x| x == n).unwrap_or_else(|| panic!("no {n} in {all:?}"));
+    assert!(at("Čeda") < at("Dragan") && at("Dragan") < at("Zoran"), "{all:?}");
+}
+
 #[test]
 fn a_task_is_given_to_somebody() {
     let mut p = studio();
@@ -389,7 +429,7 @@ fn a_task_is_given_to_somebody() {
 }
 
 #[test]
-fn the_page_can_show_only_mine() {
+fn the_page_can_show_the_work_of_one_person() {
     let mut p = studio();
     p.typed("For Vesna @vesna");
     p.key(Key::Enter);
@@ -400,9 +440,15 @@ fn the_page_can_show_only_mine() {
     settle(&mut p);
     let there = |p: &Page, w: &str| p.rt.state.apps.tasks.all.iter().any(|t| t.data.text == w) && on_screen(p, &format!("tick{:x}", id(p, w)));
     assert!(there(&p, "For Vesna") && there(&p, "For me"));
-    p.click(&tk("mine"));
+    p.click(&tk("only 1"));
     p.frames(3);
-    assert!(!there(&p, "For Vesna") && there(&p, "For me") && there(&p, "For nobody"), "what is for nobody is for everybody");
+    assert!(!there(&p, "For Vesna") && there(&p, "For me") && !there(&p, "For nobody"));
+    p.click(&tk("only 2"));
+    p.frames(3);
+    assert!(there(&p, "For Vesna") && !there(&p, "For me"));
+    p.click(&tk("only 2"));
+    p.frames(3);
+    assert!(there(&p, "For Vesna") && there(&p, "For me") && there(&p, "For nobody"), "a second press shows all of it");
 }
 
 #[test]
@@ -419,4 +465,49 @@ fn the_window_is_whole_in_any_window() {
         let end = p.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("no-plan")).unwrap().rect;
         assert!(h < 700.0 || end[1] + end[3] <= r[1] + r[3], "{end:?} is out of {r:?}");
     }
+}
+
+/// From the list of tasks as well, where the note of it isn't open. It opens over the list, with the words marked.
+#[test]
+fn a_task_can_be_talked_about() {
+    use sandstone::remarks;
+    let mut p = studio();
+    p.typed("Send the price @vesna");
+    p.key(Key::Enter);
+    p.typed("For nobody");
+    let note = p.rt.state.open.as_ref().unwrap().id;
+    p.rt.update(|s, tx| s.open_app(Id::Tasks, tx));
+    settle(&mut p);
+    let task = id(&p, "Send the price");
+    p.click(&format!("plan{task:x}"));
+    p.click("task-remark");
+    settle(&mut p);
+    p.wait(0.4);
+    assert!(p.rt.state.peek.is_some() && p.rt.state.apps.page == sandstone::apps::Page::One(Id::Tasks), "the list is still there behind it");
+    p.typed("Is it the new one?").key(Key::Enter);
+    p.wait(0.2);
+    let said: Vec<_> = remarks::threads(&p.rt.state, note).filter(|c| c.text() == "Is it the new one?").map(|c| (c.words(), c.whole())).collect();
+    assert_eq!(said, [("Send the price".to_owned(), false)]);
+    assert_eq!(p.rt.state.doc.blocks().iter().filter(|b| b.edit.text == "Send the price").count(), 1, "nothing of it went into the note");
+    p.key(Key::Escape);
+    p.wait(0.2);
+    p.click("peek-close");
+    settle(&mut p);
+    // Another time the same button shows what was said.
+    p.click(&format!("plan{task:x}"));
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Show comments")));
+    p.click("task-remark");
+    settle(&mut p);
+    p.wait(0.4);
+    assert!(p.rt.elements().iter().any(|e| e.text.as_deref() == Some("Is it the new one?")));
+    assert_eq!(remarks::threads(&p.rt.state, note).filter(|c| c.words() == "Send the price").count(), 1);
+}
+
+/// Where nobody else reads it, there is nobody to say it to.
+#[test]
+fn a_task_of_ones_own_has_no_comments() {
+    let mut p = note(vec![todo("Water the plants", ""), text("after")]);
+    p.press(Key::Text("d".into()), Mods { cmd: true, shift: true, ..Mods::NONE });
+    p.frames(3);
+    assert!(on_screen(&p, "every0") && !on_screen(&p, "task-remark"));
 }

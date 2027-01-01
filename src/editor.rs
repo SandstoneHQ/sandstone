@@ -61,7 +61,7 @@ fn bar(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
     // What the right side takes: the buttons, who else is here, and what a guest may do.
     let may = s.allowed(id, h.space, h.folder);
     let taken = start - 10.0 + crate::way::width(s, pane) + if chip.is_some() { 340.0 } else { 190.0 } + crate::beside::faces_width(s, pane < 520.0) + remarks::width(s) + if may == Level::Edit { 0.0 } else if pane < 520.0 { 30.0 } else { 95.0 };
-    let most = ((pane - taken) / parts as f32 - 24.0).clamp(48.0, 180.0);
+    let most = ((pane - taken) / parts as f32 - 24.0).clamp(34.0, 180.0);
     let mut left = row().shrink().min_w(0.0).gap(4.0).items_center().opacity(dim);
     let crumb = |key: String, name: &str| {
         el().key(key).h(26.0).min_w(0.0).shrink().px(6.0).radius(6.0).center().hover_fill(t.wash).role("button").label(name.to_owned())
@@ -116,11 +116,43 @@ fn bar(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
         .children(h.trashed.is_none().then(|| lit(past, s.past.is_some(), t))).child(lit(more, matches!(s.menu, Some(Menu::More { .. })), t)))
 }
 
+/// Whether there is no note in the spaces that show, and this person may write one.
+pub fn begins(s: &App) -> bool {
+    let spaces = s.shown_spaces();
+    !s.notes.iter().any(|h| h.trashed.is_none() && spaces.contains(&h.space)) && s.may_add(s.new_space(), s.new_goes_to())
+}
+
+/// What a space with nothing in it can begin with.
+pub fn begin(s: &App, t: Theme) -> El {
+    let home = s.new_space();
+    // Who is in a space is for whoever owns it. Your own has nobody else in it.
+    let invite = home.filter(|id| s.can_sync() && s.owns(Some(*id)) && !s.is_private(Some(*id)));
+    let first = |key, i, name, about| crate::ui::first(t, key, i, name, about);
+    col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(row().w_full().justify_center().px(if t.phone { 8.0 } else { 24.0 }).pt(if t.phone { 28.0 } else { 72.0 }).pb(if t.phone { crate::phone::end(s) } else { 40.0 }).child(col().w_full().max_w(460.0).gap(2.0)
+        .child(text("Nothing here yet").font(theme::UI_BIG).color(t.ink).role("heading").px(12.0))
+        .child(text("Begin with one of these.").font(theme::UI_LINE).color(t.soft).px(12.0).pb(12.0))
+        .child(first("begin-note", &icons::NOTES, "Write a note", "It is saved as you type.").on_press(|s: &mut App, tx: &mut Tx| s.new_note(tx)))
+        .child(first("begin-project", &icons::FLAG, "Start a project", "Something to finish, with a due date, tasks and a page that shows what is late.")
+            .on_press(move |s: &mut App, tx: &mut Tx| popup::name(s, popup::Naming::NewProject(home), At::Key("begin-project".into()), tx)))
+        .child(first("begin-import", &icons::DOWNLOAD, "Import notes", "From Notion, Evernote, Obsidian and others.").on_press(|s: &mut App, tx: &mut Tx| crate::bring::open(s, tx)))
+        .children(invite.map(|id| first("begin-people", &icons::INVITE, "Invite people", "Everybody you invite sees what is in this space.").on_press(move |s: &mut App, tx: &mut Tx| share::open_people(s, id, tx))))))
+}
+
 /// Where a note would be, before one is chosen. On a phone there is no list beside it with New note over it.
 fn nothing(s: &App, t: Theme) -> El {
-    let any = s.notes.iter().any(|h| h.trashed.is_none());
+    let spaces = s.shown_spaces();
+    let any = s.notes.iter().any(|h| h.trashed.is_none() && spaces.contains(&h.space));
     let here = s.may_add(s.new_space(), s.new_goes_to());
-    let words = if any { "Choose one from the list, or begin a new one." } else { "What you write is saved as you type." };
+    // On a phone, and where the list is empty, there is nothing to choose from.
+    let words = match (any, s.rows.is_empty() || t.phone, here) {
+        (true, false, true) => "Choose one from the list, or write a new one.",
+        (true, false, false) => "Choose one from the list.",
+        (true, true, true) => "Write a new one, or open one from another folder.",
+        (true, true, false) => "Open one from another folder.",
+        // Only somebody who can't write here sees this. The others get what to begin with.
+        (false, ..) => "You can read here. Notes show up when somebody writes one.",
+    };
+    if begins(s) { return begin(s, t) }
     col().w_full().grow(1.0).center().px(24.0).pb(if t.phone { 60.0 } else { 90.0 }).child(col().w_full().max_w(340.0).items_center().gap(6.0)
         .child(icon(&icons::NOTES, 26.0).color(t.soft)).child(text(if any { "No note is open" } else { "No notes yet" }).font(theme::UI_PART).color(t.ink).pt(8.0))
         .child(text(words).font(theme::UI).color(t.soft).w_full().wrap().align(rune::Align::Center))
@@ -151,6 +183,7 @@ pub fn let_go(s: &mut App) {
 
 /// Done writing: keys do things now, and `actions::write` goes back to where the caret was.
 pub fn leave(s: &mut App, tx: &mut Tx) {
+    if s.peek.is_some() { return crate::peek::close(s, tx) }
     let_go(s);
     vim::left(s);
     s.left = true;
@@ -176,14 +209,24 @@ pub fn take_back_after(s: &mut App, tx: &mut Tx) {
 
 pub fn view(s: &App, t: Theme, narrow: bool, dim: f32) -> El {
     let bar = if t.phone { crate::phone::note_bar(s, t) } else { bar(s, t, narrow, dim) };
-    let page = if s.open.is_some() { page(s, t) } else { nothing(s, t) };
+    let page = paper(s, t);
     let page = if t.phone { crate::phone::page(page) } else { page };
     col().key("main").grow(1.0).min_w(0.0).h_full().child(bar).child(page).children(if t.phone { crate::phone::tools(s, t) } else { None }).children(seek::view(s, t))
 }
 
+/// The note itself, without what is over it.
+pub fn paper(s: &App, t: Theme) -> El {
+    // What was here goes at once. Fading out it would stand over the words of the next one.
+    let paper = if s.open.is_some() { page(s, t) } else { nothing(s, t).key("no-note") };
+    paper.transition_motion(rune::Anim::INSTANT, rune::Anim::INSTANT)
+}
+
 fn page(s: &App, t: Theme) -> El {
     // Blocks take their new places at once: easing them would trail behind the typing.
-    let page = col().key("page").instant_changes().w_full().grow(1.0).min_h(0.0).fill(t.paper)
+    let page = col().key("page").instant_changes().w_full().min_h(0.0).fill(t.paper);
+    // Over an app it is as tall as what is in it.
+    let page = match s.peek.is_some() && !t.phone { true => page.max_h(crate::peek::tall(s)), false => page.grow(1.0) };
+    let page = page
         .scroll(ScrollSpec { stick_bottom: false })
         .on_scroll_offset_state(move |s: &mut App, at, tx| {
             let y = at.offset[1];
@@ -210,7 +253,7 @@ fn page(s: &App, t: Theme) -> El {
     let Some(body) = body(s, t) else {
         return page.children(trouble);
     };
-    let tail = el().key("tail").label("Write at the end").w_full().h(if t.phone { (s.window.get().1 * 0.5).max(200.0) } else { 320.0 }).cursor(Cursor::Text).on_press(|s: &mut App, tx: &mut Tx| {
+    let tail = el().key("tail").label("Write at the end").w_full().h(if t.phone { (s.window.get().1 * 0.5).max(200.0) } else if s.peek.is_some() { 96.0 } else { 320.0 }).cursor(Cursor::Text).on_press(|s: &mut App, tx: &mut Tx| {
         if s.reads() {
             return;
         }
@@ -226,7 +269,7 @@ fn page(s: &App, t: Theme) -> El {
             after(s, None, tx);
         }
     });
-    page.children(trouble).child(col().w_full().items_center().pt(if t.phone { 8.0 } else { 28.0 }).child(body).children(links::mentioned(s, t)).child(tail))
+    page.children(trouble).children(crate::templates::bar(s, t)).child(col().w_full().items_center().pt(if t.phone || s.peek.is_some() { 8.0 } else { 28.0 }).child(body).children(crate::templates::offer(s, t)).children(links::mentioned(s, t)).child(tail))
 }
 
 /// The title and the words under it.
@@ -291,7 +334,7 @@ fn shape(s: &App, t: Theme, i: usize) -> El {
     let step = b.kind.level().unwrap_or(0) as f32 * t.indent();
     match b.kind {
         Kind::Title => {
-            outer.child(field(s, t, i, b)).children(s.open.as_ref().filter(|_| s.web.is_none()).and_then(|h| crate::who::card(s, t, h))).children(if s.web.is_some() { web::by(s, t) } else { s.open.as_ref().map(|h| details::view(s, t, h, about(s))) })
+            outer.child(field(s, t, i, b)).children(s.open.as_ref().filter(|_| s.web.is_none()).and_then(|h| crate::who::card(s, t, h))).children(if s.web.is_some() { web::by(s, t) } else { s.open.as_ref().map(|h| if s.peek.is_some() { details::rows(s, t, h) } else { details::view(s, t, h, about(s)) }) })
         }
         Kind::Quote => outer.child(col().w_full().pl(t.quote_pad()).child(field(s, t, i, b))),
         Kind::Code => outer.child(col().w_full().px(18.0).py(16.0).radius(8.0).fill(t.wash).child(field(s, t, i, b))),
@@ -412,8 +455,11 @@ fn field(s: &App, t: Theme, i: usize, b: &Block) -> El {
             true
         })
         .on_submit(move |s: &mut App, tx| enter(s, tx))
+        // When the button is let go where it went down, so that words of a link can still be selected.
+        // A link to a note was already followed when it was pressed.
+        .on_link(|s: &mut App, to, tx| if crate::links::note(to).is_none() && !crate::mention::is(to) && tx.open_url(to).is_err() { s.say("That link could not be opened", None, tx) })
         .on_hover_offset(move |s: &mut App, at, tx| {
-            let over = at.and_then(|at| s.doc.link_at(id, at)).is_some_and(|url| s.web.is_some() || links::note(&url).is_some()).then_some(id);
+            let over = at.and_then(|at| s.doc.link_at(id, at)).is_some().then_some(id);
             // Leaving one block is told after entering the next.
             if s.on_link == over || (over.is_none() && s.on_link != Some(id)) { tx.live_only() } else { s.on_link = over }
         });
@@ -428,6 +474,12 @@ fn field(s: &App, t: Theme, i: usize, b: &Block) -> El {
         _ => None,
     }).collect();
     let mut spans = if b.kind == Kind::Code { code_spans(s, t, b) } else { spans };
+    if b.kind != Kind::Code {
+        for r in crate::links::bare(&b.edit.text, b.edit.marks()) {
+            spans.push(Span::new(r.start, r.end).underline(ink.alpha(0.65)));
+            f = f.link(rune::Link::new(r.clone(), b.edit.text[r].to_owned()));
+        }
+    }
     spans.extend(remarks::lines(s, t, id));
     if !spans.is_empty() {
         f = f.spans(spans);
@@ -525,6 +577,14 @@ pub fn link_bar(s: &App, bar: &LinkBar, t: Theme) -> El {
             })).child(remove()))
             .modal_tx(true, close_link);
     }
+    if let Some(who) = bar.mate {
+        return sheet().child(crate::people::mark(s, who, 20.0)).child(text(s.called(who)).font(theme::UI).color(t.ink).max_w((s.window.get().0 - 240.0).clamp(60.0, 240.0)).truncate())
+            .child(row().gap(2.0).mr(-6.0).child(button("open-link", "Open").on_press(move |s: &mut App, tx: &mut Tx| {
+                close_link(s, tx);
+                crate::mate::open(s, who, tx);
+            })).child(remove()))
+            .modal_tx(true, close_link);
+    }
     let field = text_input(&bar.edit, theme::UI).key("link").grow(1.0).min_w(0.0).h_full().align_y(rune::Align::Center).color(t.ink)
         .single_line()
         .caret(t.accent, t.selection)
@@ -610,11 +670,12 @@ pub fn open_link(s: &mut App, tx: &mut Tx) {
     edit.anchor = 0;
     edit.focus = edit.text.len();
     let note = link.as_deref().and_then(links::note);
-    edit.focused = note.is_none();
+    let mate = link.as_deref().filter(|l| crate::mention::is(l)).map(|l| crate::mention::read(l).map_or(0, |to| to.who));
+    edit.focused = note.is_none() && mate.is_none();
     // The selection stays, it is what the link is for.
     let_go(s);
-    s.link = Some(LinkBar { edit, at, had_link: link.is_some(), note });
-    if note.is_some() {
+    s.link = Some(LinkBar { edit, at, had_link: link.is_some(), note, mate });
+    if note.is_some() || mate.is_some() {
         tx.focus_when_shown("open-link", false);
     }
 }
@@ -652,7 +713,7 @@ pub fn paste(s: &mut App, c: &ClipboardContent, plain: bool, tx: &mut Tx) {
         new = clip::from_html(html);
     }
     if new.is_empty() {
-        new = if in_code { vec![Data::new(Kind::Code, words.replace("\r\n", "\n"))] } else { clip::from_text(words) };
+        new = if in_code { vec![Data::new(Kind::Code, words.replace("\r\n", "\n"))] } else if plain { clip::from_plain(words) } else { clip::from_text(words) };
     }
     s.doc.paste(new, now);
     after(s, was, tx);
@@ -668,6 +729,9 @@ fn press(s: &mut App, id: u64, p: &InputPress, tx: &mut Tx) -> bool {
     // A link to a note opens with a plain click. Shift still selects through it.
     if let Some(to) = url.as_deref().and_then(links::note).filter(|_| !p.mods().shift) {
         links::follow(s, to, tx);
+        return true;
+    }
+    if !p.mods().shift && url.as_deref().is_some_and(|u| crate::mention::follow(s, u, tx)) {
         return true;
     }
     if (p.mods().cmd || s.web.is_some() && !p.mods().shift)

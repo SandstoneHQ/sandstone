@@ -10,6 +10,7 @@ use crate::store::{Given, Head};
 use crate::sync::wire::Role;
 use crate::theme::{self, Theme};
 use crate::{icons, people, when};
+use crate::ui::SoftEdge;
 
 /// Those a note is for, oneself first. Without an account nobody is known, and who can't open it any more isn't told.
 pub fn on(s: &App, h: &Head) -> Vec<i64> {
@@ -30,7 +31,7 @@ pub fn could(s: &App, h: &Head) -> Vec<i64> {
     all.extend(s.guests_of(h.id, h.space, h.folder).map(|g| g.0.id));
     // A guest isn't told who else is, and is one of them.
     all.extend(s.me().filter(|m| !m.is_agent()).map(|m| m.id));
-    all.sort_by_key(|p| (!s.is_me(*p), s.called(*p).to_lowercase(), *p));
+    all.sort_by_cached_key(|p| (!s.is_me(*p), crate::words::fold(&s.called(*p)), *p));
     all.dedup();
     all
 }
@@ -39,7 +40,7 @@ pub fn could(s: &App, h: &Head) -> Vec<i64> {
 pub fn in_space(s: &App, space: crate::spaces::Id) -> Vec<i64> {
     let Some(x) = s.shared(space) else { return Vec::new() };
     let mut all: Vec<i64> = x.people.iter().filter(|p| p.role != Role::Guest).map(|p| p.id).collect();
-    all.sort_by_key(|p| (!s.is_me(*p), s.called(*p).to_lowercase(), *p));
+    all.sort_by_cached_key(|p| (!s.is_me(*p), crate::words::fold(&s.called(*p)), *p));
     all
 }
 
@@ -62,12 +63,14 @@ pub fn faces(s: &App, t: Theme, over: Color, all: &[i64], size: f32, most: usize
 impl App {
     pub fn give(&mut self, id: u64, who: i64, on: bool) {
         let by = self.me().map_or(0, |m| m.id);
-        self.place(id, |h| {
+        let was = self.place(id, |h| {
             h.people.retain(|p| p.who != who);
             if on {
                 h.people.push(Given { who, by, at: when::now() });
             }
         });
+        let words = format!("{} {}", if on { "Assigned" } else { "Unassigned" }, self.called(who));
+        crate::back::note(self, was, words);
     }
 }
 
@@ -84,12 +87,12 @@ pub fn menu(s: &App, t: Theme, id: u64) -> Option<El> {
             .children(has.then(|| icon(&icons::CHECK, 15.0).color(t.soft)))
     });
     Some(list(t, "People").min_w(230.0).max_w(t.most(300.0))
-        .child(rune::col().key("give-all").w_full().max_h(t.most(330.0)).scroll(rune::ScrollSpec { stick_bottom: false }).children(rows.collect::<Vec<_>>()))
+        .child(rune::col().key("give-all").w_full().max_h(t.most(330.0)).scroll(rune::ScrollSpec { stick_bottom: false }).soft_edge().children(rows.collect::<Vec<_>>()))
         .children(some.then(|| line(t)))
-        .children(some.then(|| act("give-none", &icons::X, "Take everybody off", t, move |s: &mut App, tx: &mut Tx| {
+        .children(some.then(|| act("give-none", &icons::X, "Unassign everybody", t, move |s: &mut App, tx: &mut Tx| {
             popup::close(s, tx);
             if let Some(was) = s.place(id, |h| h.people.clear()) {
-                s.say("Nobody has this note now", Some(Undo::notes(vec![was])), tx);
+                s.say("Nobody is assigned to this note now", Some(Undo::notes(vec![was])), tx);
             }
         }))))
 }

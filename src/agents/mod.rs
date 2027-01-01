@@ -348,7 +348,10 @@ impl App {
         if let Some(l) = to {
             a.levels.push((at, l));
         }
-        if far::is(who) { far::tell(self, who) } else { self.keep_agents() }
+        if far::is(who) {
+            far::give(self, who, at, to.is_some_and(|l| l > Level::Off));
+            far::tell(self, who);
+        } else { self.keep_agents() }
         settle(self);
         was
     }
@@ -416,7 +419,7 @@ pub(crate) fn meet(s: &mut App, who: &str, name: &str, changes: bool, tx: &mut T
             return Err("Too many agents are connected to Sandstone".into());
         }
         s.connect_agent(who, &name);
-        s.say_for(format!("{name} is here. Choose what it may do"), Some(Undo::Agents), 12.0, tx);
+        s.say_for(format!("{name} is connected. Choose what it may do"), Some(Undo::Agents), 12.0, tx);
     }
     if s.agents.paused {
         return Err("The person has paused all agents in Sandstone. They can turn this back on under Agents".into());
@@ -434,7 +437,7 @@ pub(crate) fn meet(s: &mut App, who: &str, name: &str, changes: bool, tx: &mut T
     if blind {
         return Err(format!("{name} may not see anything in Sandstone yet. The person chooses what it may read and change under Agents, for each space or folder"));
     }
-    let until = tx.clock() + 2.5;
+    let until = s.now(tx) + 2.5;
     s.agents.busy = Some(Busy { who: who.into(), changes, until });
     tx.wake_at(until);
     Ok(())

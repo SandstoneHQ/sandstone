@@ -3,12 +3,28 @@
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August",
     "September", "October", "November", "December"];
 
-/// How far from the real time the sample notes are. Nothing else changes it.
+/// How far from the real time the sample notes are. Only they and a test change it.
 static AWAY: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub fn now() -> i64 {
-    std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64) + AWAY.load(std::sync::atomic::Ordering::Relaxed)
+    std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64) + AWAY.load(std::sync::atomic::Ordering::Relaxed) + ahead()
 }
+
+/// Lets a test live at another moment. Only in a build for testing.
+#[cfg(debug_assertions)]
+pub fn be(at: i64) {
+    pretend(at);
+}
+
+/// So many days ahead with `SANDSTONE_DAYS_AHEAD`, so that the tests can be run on any day of a year. Only in a build for testing.
+#[cfg(debug_assertions)]
+fn ahead() -> i64 {
+    static AHEAD: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *AHEAD.get_or_init(|| std::env::var("SANDSTONE_DAYS_AHEAD").ok().and_then(|d| d.parse::<i64>().ok()).unwrap_or(0) * 86_400)
+}
+
+#[cfg(not(debug_assertions))]
+fn ahead() -> i64 { 0 }
 
 /// Pretends that it is `at`, so that a picture taken next month looks the same.
 pub(crate) fn pretend(at: i64) {
@@ -81,10 +97,11 @@ pub fn month_name(m: i64) -> &'static str {
     MONTHS[(m - 1).rem_euclid(12) as usize]
 }
 
-/// "Sat 14 Nov", with the year when it isn't this one.
+/// "Sat 14 Nov", with the year when it could be meant for another one. In December nobody needs it to know which January is next.
 pub fn day_words(d: i64, today: i64) -> String {
     let (y, m, n) = date(d);
-    let year = if y == date(today).0 { String::new() } else { format!(" {y}") };
+    let near = (-45..=183).contains(&(d - today));
+    let year = if near || y == date(today).0 { String::new() } else { format!(" {y}") };
     format!("{} {n} {}{year}", &DAYS[weekday(d)][..3], &month_name(m)[..3])
 }
 
@@ -180,7 +197,7 @@ pub fn read_time(s: &str) -> Option<u16> {
     (h < 24 && m < 60).then(|| h * 60 + m)
 }
 
-/// "14:05" today, "Yesterday", "12 Nov", or "12 Nov 2025".
+/// "14:05" today, "Yesterday", "12 Nov", or "12 Nov 2025". In January nobody needs the year to know which December was last.
 pub fn short(t: i64, now: i64, offset: i64) -> String {
     let (t, now) = (t + offset, now + offset);
     let (day, today) = (t.div_euclid(86_400), now.div_euclid(86_400));
@@ -193,7 +210,7 @@ pub fn short(t: i64, now: i64, offset: i64) -> String {
     }
     let (y, m, d) = date(day);
     let month = &MONTHS[m as usize - 1][..3];
-    if y == date(today).0 { format!("{d} {month}") } else { format!("{d} {month} {y}") }
+    if y == date(today).0 || (0..=183).contains(&(today - day)) { format!("{d} {month}") } else { format!("{d} {month} {y}") }
 }
 
 /// The heading a note is under in a list.
@@ -231,7 +248,9 @@ mod tests {
             let (y, m, n) = date(d);
             assert_eq!(day(y, m, n), if y > 0 { Some(d) } else { None });
         }
-        assert_eq!(day_words(day(2027, 1, 2).unwrap(), today), "Sat 2 Jan 2027");
+        assert_eq!(day_words(day(2027, 1, 2).unwrap(), today), "Sat 2 Jan", "the next January needs no year");
+        assert_eq!(day_words(day(2027, 11, 2).unwrap(), today), "Tue 2 Nov 2027");
+        assert_eq!(day_words(day(2025, 8, 4).unwrap(), today), "Mon 4 Aug 2025");
     }
 
     #[test]
@@ -254,5 +273,10 @@ mod tests {
         assert_eq!(short(noon - 86_400, noon, 0), "Yesterday");
         assert_eq!(short(noon - 40 * 86_400, noon, 0), "15 Nov");
         assert_eq!(short(951_782_400, noon, 0), "29 Feb 2000");
+        // On 1 January the last days are still without a year, and half a year back they get one.
+        let new_year = noon + 7 * 86_400;
+        assert_eq!(short(noon, new_year, 0), "25 Dec");
+        assert_eq!(short(new_year - 183 * 86_400, new_year, 0), "2 Jul");
+        assert_eq!(short(new_year - 184 * 86_400, new_year, 0), "1 Jul 2026");
     }
 }
